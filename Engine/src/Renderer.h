@@ -23,7 +23,8 @@ enum class DirtyState
   SceneEnvMap    = 0x10,
   RenderSettings = 0x20,
   Textures       = 0x40,
-  SceneMeshData  = 0x80
+  SceneMeshData  = 0x80,
+  Water          = 0x100
 };
 
 struct RenderPassTiming

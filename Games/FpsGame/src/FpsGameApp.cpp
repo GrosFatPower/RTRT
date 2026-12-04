@@ -2294,10 +2294,16 @@ int FpsGameApp::UpdateGame()
     }
   }
 
-  if ( !_Paused && ( FpsPhotoModeState::Inactive == _PhotoModeState ) && ( 0 != UpdateBoids() ) )
+  if ( !_Paused && ( FpsPhotoModeState::Inactive == _PhotoModeState ) )
   {
-    EndCpuTiming(CpuUpdateGame);
-    return 1;
+    if ( _Scene )
+      _SceneBinding.UpdateWaterTime(*_Scene, static_cast<float>(_DeltaTime));
+
+    if ( 0 != UpdateBoids() )
+    {
+      EndCpuTiming(CpuUpdateGame);
+      return 1;
+    }
   }
 
   EndCpuTiming(CpuUpdateGame);

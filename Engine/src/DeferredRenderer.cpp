@@ -91,6 +91,9 @@ DeferredRenderer::DeferredRenderer(Scene& iScene, RenderSettings& iSettings)
 // ----------------------------------------------------------------------------
 DeferredRenderer::~DeferredRenderer()
 {
+  if ( _OceanSim )
+    _OceanSim -> Done();
+
   for ( auto & timerIDs : _TimerIDs )
   {
     if ( timerIDs[0] )
@@ -173,6 +176,10 @@ int DeferredRenderer::Initialize()
     return 1;
   }
 
+  _OceanSim = std::make_unique<OceanSimulationGL>();
+  _OceanSim -> Initialize();
+  BuildDeferredDrawLists();
+
   UpdateShadowState();
   if ( 0 != InitializeShadowMap() )
   {
@@ -216,7 +223,7 @@ int DeferredRenderer::Update()
       return 1;
   }
 
-  if ( _DirtyStates & ( (unsigned long)DirtyState::SceneMaterials | (unsigned long)DirtyState::SceneInstances ) )
+  if ( _DirtyStates & ( (unsigned long)DirtyState::SceneMaterials | (unsigned long)DirtyState::SceneInstances | (unsigned long)DirtyState::Water ) )
     BuildDeferredDrawLists();
 
   if ( _DirtyStates & ( (unsigned long)DirtyState::SceneInstances | (unsigned long)DirtyState::SceneMeshData ) )
@@ -375,6 +382,7 @@ int DeferredRenderer::GetRenderPassTimings( std::vector<RenderPassTiming> & oTim
   oTimings.push_back({ "SSR", _PassTimes[TimingSSR], true, _PassEnabled[TimingSSR] });
   oTimings.push_back({ "Lighting", _PassTimes[TimingLighting], true, _PassEnabled[TimingLighting] });
   oTimings.push_back({ "Refraction source copy", _PassTimes[TimingRefractionSourceCopy], true, _PassEnabled[TimingRefractionSourceCopy] });
+  oTimings.push_back({ "Ocean water", _PassTimes[TimingWater], true, _PassEnabled[TimingWater] });
   oTimings.push_back({ "Transparency", _PassTimes[TimingTransparency], true, _PassEnabled[TimingTransparency] });
   oTimings.push_back({ "Wireframe", _PassTimes[TimingWireframe], true, _PassEnabled[TimingWireframe] });
   oTimings.push_back({ "SSR source copy", _PassTimes[TimingSSRSourceCopy], true, _PassEnabled[TimingSSRSourceCopy] });
@@ -525,6 +533,8 @@ void DeferredRenderer::BuildDeferredDrawLists()
 
   const std::vector<MeshInstance> & instances = _Scene.GetMeshInstances();
   const std::vector<Material> & materials = _Scene.GetMaterials();
+  const std::vector<WaterSurface> & waterSurfaces = _Scene.GetWaterSurfaces();
+  const bool useGpuOcean = _OceanSim && _OceanSim -> IsSupported() && _OceanWaterShader;
   _OpaqueMeshInstanceIDs.reserve(instances.size());
   _TransparentMeshInstanceIDs.reserve(instances.size());
 
@@ -533,6 +543,21 @@ void DeferredRenderer::BuildDeferredDrawLists()
     const MeshInstance & inst = instances[i];
     if ( !inst._Visible )
       continue;
+
+    if ( useGpuOcean )
+    {
+      bool skippedFallback = false;
+      for ( const WaterSurface & water : waterSurfaces )
+      {
+        if ( water._Enabled && ( water._FallbackInstanceID == i ) )
+        {
+          skippedFallback = true;
+          break;
+        }
+      }
+      if ( skippedFallback )
+        continue;
+    }
 
     if ( IsTransparentMaterial( inst._MaterialID ) )
     {
@@ -1607,6 +1632,17 @@ int DeferredRenderer::RecompileShaders()
   if ( !transparentProg )
     return 1;
   _TransparentShader.reset(transparentProg);
+
+  ShaderSource oceanVert = Shader::LoadShader(PathUtils::GetShaderPath("vertex_OceanWater.glsl"));
+  ShaderSource oceanFrag = Shader::LoadShader(PathUtils::GetShaderPath("fragment_OceanWater.glsl"));
+  ShaderProgram* oceanProg = ShaderProgram::LoadShaders(oceanVert, oceanFrag);
+  if ( oceanProg )
+    _OceanWaterShader.reset(oceanProg);
+  else
+    std::cout << "DeferredRenderer : Ocean water shader compilation failed; falling back to basic water plane." << std::endl;
+
+  if ( _OceanSim && _OceanSim -> IsSupported() )
+    _OceanSim -> RecompileShaders();
  
   return 0;
 }
@@ -2059,6 +2095,104 @@ int DeferredRenderer::UpdateUniforms()
     _TransparentShader -> StopUsing();
   }
 
+  if ( _OceanWaterShader )
+  {
+    _OceanWaterShader -> Use();
+    _OceanWaterShader -> SetUniform("u_Camera._Pos", camPos);
+    _OceanWaterShader -> SetUniform("u_Camera._Up", camUp);
+    _OceanWaterShader -> SetUniform("u_Camera._Right", camRight);
+    _OceanWaterShader -> SetUniform("u_Camera._Forward", camForward);
+    _OceanWaterShader -> SetUniform("u_Camera._FOV", camFov);
+    _OceanWaterShader -> SetUniform("u_Camera._Projection", camProjection);
+    _OceanWaterShader -> SetUniform("u_Camera._OrthographicHeight", camOrthographicHeight);
+    _OceanWaterShader -> SetUniform("u_CameraPos", camPos);
+    _OceanWaterShader -> SetUniform("u_View", V);
+    _OceanWaterShader -> SetUniform("u_Proj", P);
+    _OceanWaterShader -> SetUniform("u_EnvMapRotation", _Settings._SkyBoxRotation / 360.f);
+
+    _OceanWaterShader -> SetUniform("u_Displacement0", (int)DeferredWaterPassTexSlot::_Displacement0);
+    _OceanWaterShader -> SetUniform("u_NormalFoam0",   (int)DeferredWaterPassTexSlot::_NormalFoam0);
+    _OceanWaterShader -> SetUniform("u_Displacement1", (int)DeferredWaterPassTexSlot::_Displacement1);
+    _OceanWaterShader -> SetUniform("u_NormalFoam1",   (int)DeferredWaterPassTexSlot::_NormalFoam1);
+    _OceanWaterShader -> SetUniform("u_EnvMap",        (int)DeferredWaterPassTexSlot::_EnvMap);
+    _OceanWaterShader -> SetUniform("u_BRDFLUT",       (int)DeferredWaterPassTexSlot::_BRDFLUT);
+    _OceanWaterShader -> SetUniform("u_ShadowCubeMaps",(int)DeferredWaterPassTexSlot::_ShadowCubeMap);
+    _OceanWaterShader -> SetUniform("u_Shadow2DMaps",  (int)DeferredWaterPassTexSlot::_Shadow2DMap);
+    _OceanWaterShader -> SetUniform("u_SceneColor",    (int)DeferredWaterPassTexSlot::_SceneColor);
+    _OceanWaterShader -> SetUniform("u_GDepth",        (int)DeferredWaterPassTexSlot::_GDepth);
+    _OceanWaterShader -> SetUniform("u_GPosition",     (int)DeferredWaterPassTexSlot::_GPosition);
+
+    if ( _DirtyStates & (unsigned long)DirtyState::SceneLights )
+    {
+      int waterNbLights = 0;
+      for ( int i = 0; i < _Scene.GetNbLights(); ++i )
+      {
+        Light * curLight = _Scene.GetLight(i);
+        if ( !curLight )
+          continue;
+
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_Pos"),      curLight -> _Pos);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_Emission"), curLight -> _Emission * curLight -> _Intensity);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_DirU"),     curLight -> _DirU);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_DirV"),     curLight -> _DirV);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_Radius"),   curLight -> _Radius);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_Area"),     curLight -> _Area);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_Lights", i, "_Type"),     curLight -> _Type);
+
+        waterNbLights++;
+        if ( waterNbLights >= 32 )
+          break;
+      }
+      _OceanWaterShader -> SetUniform("u_NbLights", waterNbLights);
+    }
+
+    if ( _DirtyStates & (unsigned long)DirtyState::RenderSettings )
+    {
+      _OceanWaterShader -> SetUniform("u_EnvMapRes", (float)_Scene.GetEnvMap().GetWidth(), (float)_Scene.GetEnvMap().GetHeight());
+      _OceanWaterShader -> SetUniform("u_EnableEnvMap", (int)_Settings._EnableSkybox);
+      _OceanWaterShader -> SetUniform("u_EnablePBRDirectLighting", _Settings._PBRDirectLighting ? 1 : 0);
+      _OceanWaterShader -> SetUniform("u_DirectLightIntensity", _Settings._DirectLightIntensity);
+      _OceanWaterShader -> SetUniform("u_SpecularIBLMaxRoughness", _Settings._SpecularIBLMaxRoughness);
+      _OceanWaterShader -> SetUniform("u_Resolution", (float)RenderWidth(), (float)RenderHeight());
+      _OceanWaterShader -> SetUniform("u_EnableRefraction", _Settings._Refraction ? 1 : 0);
+      _OceanWaterShader -> SetUniform("u_EnableSSR", _Settings._SSR ? 1 : 0);
+      _OceanWaterShader -> SetUniform("u_SceneColorMipCount", std::floor(std::log2((float)std::max(RenderWidth(), RenderHeight()))) + 1.f);
+      float waterEnvMipCount = 1.f;
+      if ( _Scene.GetEnvMap().GetWidth() > 0 && _Scene.GetEnvMap().GetHeight() > 0 )
+      {
+        int maxDim = std::max(_Scene.GetEnvMap().GetWidth(), _Scene.GetEnvMap().GetHeight());
+        waterEnvMipCount = std::floor(std::log2((float)maxDim)) + 1.0f;
+      }
+      _OceanWaterShader -> SetUniform("u_EnvMapMipCount", waterEnvMipCount);
+    }
+
+    if ( ( _DirtyStates & (unsigned long)DirtyState::RenderSettings )
+      || ( _DirtyStates & (unsigned long)DirtyState::SceneLights )
+      || ( _DirtyStates & (unsigned long)DirtyState::SceneCamera )
+      || ( _DirtyStates & (unsigned long)DirtyState::Textures )
+      || ( _DirtyStates & (unsigned long)DirtyState::SceneInstances ) )
+    {
+      _OceanWaterShader -> SetUniform("u_EnableShadowMapping", ( _Settings._ShadowMapping && _HasShadowLight ) ? ( 1 ) : ( 0 ));
+      _OceanWaterShader -> SetUniform("u_NbShadowCasters", static_cast<int>(_ShadowCasters.size()));
+      _OceanWaterShader -> SetUniform("u_ShadowBias", _Settings._ShadowBias);
+      for ( int i = 0; i < static_cast<int>(_ShadowCasters.size()); ++i )
+      {
+        const ShadowCaster & caster = _ShadowCasters[i];
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_LightIndex"), caster._LightIndex);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_Type"), (int)caster._Type);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_Layer"), caster._Layer);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_Far"), caster._Far);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_Pos"), caster._Pos);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_Dir"), caster._Dir);
+        _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_DirectionalViewProj"), caster._DirectionalViewProj);
+        for ( int face = 0; face < 6; ++face )
+          _OceanWaterShader -> SetUniform(GLUtil::UniformArrayElementName("u_ShadowCasters", i, "_CubeViewProj[" + std::to_string(face) + "]"), caster._CubeViewProj[face]);
+      }
+    }
+
+    _OceanWaterShader -> StopUsing();
+  }
+
   if ( _CompositeShader )
   {
     _CompositeShader -> Use();
@@ -2257,6 +2391,105 @@ int DeferredRenderer::UpdateSceneColorSource( bool iGenerateMipMaps )
 }
 
 // ----------------------------------------------------------------------------
+// HasActiveOceanWater
+// ----------------------------------------------------------------------------
+bool DeferredRenderer::HasActiveOceanWater() const
+{
+  if ( !_OceanSim || !_OceanSim -> IsSupported() || !_OceanWaterShader )
+    return false;
+
+  for ( const WaterSurface & water : _Scene.GetWaterSurfaces() )
+  {
+    if ( water._Enabled )
+      return true;
+  }
+  return false;
+}
+
+// ----------------------------------------------------------------------------
+// RenderWater
+// ----------------------------------------------------------------------------
+int DeferredRenderer::RenderWater()
+{
+  if ( !HasActiveOceanWater() || !_LightingFBO._Handle || !_GDepthTEX._Handle )
+    return 0;
+
+  const std::vector<WaterSurface> & waterSurfaces = _Scene.GetWaterSurfaces();
+
+  glBindFramebuffer(GL_FRAMEBUFFER, _LightingFBO._Handle);
+  glViewport(0, 0, RenderWidth(), RenderHeight());
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, _GDepthTEX._Handle, 0);
+
+  glEnable(GL_DEPTH_TEST);
+  glDepthFunc(GL_LEQUAL);
+  glDepthMask(GL_TRUE);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+  for ( const WaterSurface & water : waterSurfaces )
+  {
+    if ( !water._Enabled )
+      continue;
+
+    _OceanSim -> Update(water._Settings, water._SimulationTime);
+    _OceanSim -> EnsureGridMesh(water._Settings._MeshResolution);
+
+    // Re-bind lighting FBO after compute pass / mipmap generation
+    glBindFramebuffer(GL_FRAMEBUFFER, _LightingFBO._Handle);
+    glViewport(0, 0, RenderWidth(), RenderHeight());
+
+    _OceanWaterShader -> Use();
+
+    glActiveTexture(GL_TEXTURE0 + DeferredWaterPassTexSlot::_Displacement0);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetDisplacementTex(0));
+    glActiveTexture(GL_TEXTURE0 + DeferredWaterPassTexSlot::_NormalFoam0);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetNormalFoamTex(0));
+    glActiveTexture(GL_TEXTURE0 + DeferredWaterPassTexSlot::_Displacement1);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetDisplacementTex(1));
+    glActiveTexture(GL_TEXTURE0 + DeferredWaterPassTexSlot::_NormalFoam1);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetNormalFoamTex(1));
+
+    GLUtil::ActivateTexture(_EnvMapTEX, DeferredWaterPassTexSlot::_EnvMap);
+    GLUtil::ActivateTexture(_BRDFLUTTEX, DeferredWaterPassTexSlot::_BRDFLUT);
+    GLUtil::ActivateTexture(_ShadowCubeMapTEX, DeferredWaterPassTexSlot::_ShadowCubeMap);
+    GLUtil::ActivateTexture(_Shadow2DMapTEX, DeferredWaterPassTexSlot::_Shadow2DMap);
+    GLUtil::ActivateTexture(_SSRSourceTEX, DeferredWaterPassTexSlot::_SceneColor);
+    GLUtil::ActivateTexture(_GDepthTEX, DeferredWaterPassTexSlot::_GDepth);
+    GLUtil::ActivateTexture(_GPositionTEX, DeferredWaterPassTexSlot::_GPosition);
+
+    _OceanWaterShader -> SetUniform("u_WaterCenter", water._Center);
+    _OceanWaterShader -> SetUniform("u_WaterSize", water._Size);
+    _OceanWaterShader -> SetUniform("u_WaterLevel", water._WaterLevel);
+    _OceanWaterShader -> SetUniform("u_PatchSize0", _OceanSim -> GetCascadePatchSize(0));
+    _OceanWaterShader -> SetUniform("u_PatchSize1", _OceanSim -> GetCascadePatchSize(1));
+    _OceanWaterShader -> SetUniform("u_Choppiness", water._Settings._Choppiness);
+    _OceanWaterShader -> SetUniform("u_Time", water._SimulationTime);
+
+    _OceanWaterShader -> SetUniform("u_ShallowColor", water._Settings._ShallowColor);
+    _OceanWaterShader -> SetUniform("u_DeepColor", water._Settings._DeepColor);
+    _OceanWaterShader -> SetUniform("u_Absorption", water._Settings._Absorption);
+    _OceanWaterShader -> SetUniform("u_ScatterColor", water._Settings._ScatterColor);
+    _OceanWaterShader -> SetUniform("u_ScatterIntensity", water._Settings._ScatterIntensity);
+    _OceanWaterShader -> SetUniform("u_Roughness", water._Settings._Roughness);
+    _OceanWaterShader -> SetUniform("u_IOR", water._Settings._IOR);
+    _OceanWaterShader -> SetUniform("u_FoamThreshold", water._Settings._FoamThreshold);
+    _OceanWaterShader -> SetUniform("u_FoamShoreDepth", water._Settings._FoamShoreDepth);
+    _OceanWaterShader -> SetUniform("u_DepthFade", water._Settings._DepthFade);
+    _OceanWaterShader -> SetUniform("u_RefractionStrength", water._Settings._RefractionStrength);
+
+    _OceanSim -> DrawGrid();
+    _OceanWaterShader -> StopUsing();
+  }
+
+  glDisable(GL_BLEND);
+  glDepthMask(GL_TRUE);
+  glDisable(GL_DEPTH_TEST);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  return 0;
+}
+
+// ----------------------------------------------------------------------------
 // RenderTransparent
 // ----------------------------------------------------------------------------
 int DeferredRenderer::RenderTransparent()
@@ -2450,7 +2683,8 @@ int DeferredRenderer::RenderToTexture()
     EndTimer(TimingLighting);
   }
 
-  const bool refractionPassEnabled = _Settings._Transparency && _Settings._Refraction && _HasRefractiveInstances;
+  const bool oceanWaterEnabled = HasActiveOceanWater();
+  const bool refractionPassEnabled = ( _Settings._Transparency && _Settings._Refraction && _HasRefractiveInstances ) || oceanWaterEnabled;
   if ( refractionPassEnabled )
   {
     BeginTimer(TimingRefractionSourceCopy);
@@ -2459,6 +2693,15 @@ int DeferredRenderer::RenderToTexture()
   }
   else
     SetTimingEnabled(TimingRefractionSourceCopy, false);
+
+  if ( oceanWaterEnabled )
+  {
+    BeginTimer(TimingWater);
+    RenderWater();
+    EndTimer(TimingWater);
+  }
+  else
+    SetTimingEnabled(TimingWater, false);
 
   BeginTimer(TimingTransparency);
   RenderTransparent();

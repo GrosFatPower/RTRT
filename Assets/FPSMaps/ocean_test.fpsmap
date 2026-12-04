@@ -1,0 +1,63 @@
+# Ocean water alignment test map (Deferred vs PathTracer)
+
+map "Ocean Water Test" {
+  environment "HDR/alps_field_2k.hdr"
+}
+
+player {
+  position -26.000000 5.500000 -24.000000
+  yaw 40.000000
+  pitch -10.000000
+  health 100
+  armor 50
+}
+
+terrain "Ocean Island" {
+  heightmap "Heightmap/heightmap_20261115110046_JL3L.png"
+  center 0.000000 0.000000 0.000000
+  size 160.000000 160.000000
+  min_elevation -8.000000
+  max_elevation 12.000000
+  resolution 129 129
+  smooth_passes 2
+  island_falloff true
+  water_enabled true
+  water_level 1.500000
+  water_material "water"
+  collidable true
+  visible true
+
+  water {
+    fft_resolution 128
+    mesh_resolution 192
+    patch_size 48.000000
+    detail_patch_scale 0.270000
+    seed 1337
+    wind_speed 12.000000
+    wind_direction 35.000000
+    amplitude 0.350000
+    choppiness 1.100000
+    small_wave_damping 0.050000
+    time_scale 1.000000
+    paused true
+    shallow_color 0.140000 0.480000 0.520000
+    deep_color 0.020000 0.100000 0.180000
+    absorption 0.450000 0.120000 0.080000
+    scatter_color 0.040000 0.340000 0.360000
+    scatter_intensity 0.350000
+    roughness 0.060000
+    ior 1.333000
+    foam_threshold 0.250000
+    foam_shore_depth 1.200000
+    depth_fade 1.500000
+    refraction_strength 0.350000
+  }
+}
+
+light {
+  type distant
+  direction 0.550000 0.650000 0.520000
+  emission 1.000000 0.960000 0.880000
+  intensity 3.200000
+  castshadow true
+}

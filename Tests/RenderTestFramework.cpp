@@ -8,6 +8,7 @@
 #include "FpsGame.h"
 #include "FpsGameMap.h"
 #include "FpsTerrain.h"
+#include "OceanSimulationGL.h"
 #include "ProceduralMesh.h"
 #include "Camera.h"
 #include "RenderSettings.h"
@@ -1418,6 +1419,131 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       std::cerr << "Unit test failed: terrain instance was not added to Scene." << std::endl;
       return false;
     }
+
+    return true;
+  }) )
+    return 1;
+
+  if ( !RunUnitTest("ocean_water", [iQuiet]() {
+    ScopedOutputSilencer outputSilencer(iQuiet);
+
+    // 1. Verify presets and resolution sanitization
+    WaterSettings ws;
+    ws.ApplyPreset(WaterPreset::StormyOcean);
+    if ( ( ws._WindSpeed < 15.f ) || ( ws._Choppiness < 1.0f ) )
+    {
+      std::cerr << "Unit test failed: WaterSettings::ApplyPreset(StormyOcean)." << std::endl;
+      return false;
+    }
+    if ( ( OceanSimulationGL::SanitizeFftResolution(32) != 64 )
+      || ( OceanSimulationGL::SanitizeFftResolution(128) != 128 )
+      || ( OceanSimulationGL::SanitizeFftResolution(512) != 256 ) )
+    {
+      std::cerr << "Unit test failed: OceanSimulationGL::SanitizeFftResolution." << std::endl;
+      return false;
+    }
+
+    // 2. Verify 2D IFFT twiddle table & reference IFFT (Hermitian symmetry + Parseval energy + cosine wave)
+    const int N = 16;
+    std::vector<Vec2> spectrum(static_cast<size_t>(N) * static_cast<size_t>(N), Vec2(0.f));
+    // Place Hermitian-symmetric pair at (1, 0) and (N-1, 0) -> pure real cosine 2*cos(2*pi*x/N)
+    spectrum[1] = Vec2(1.f, 0.f);
+    spectrum[N - 1] = Vec2(1.f, 0.f);
+    double freqEnergy = 0.0;
+    for ( const Vec2 & c : spectrum )
+      freqEnergy += static_cast<double>(c.x * c.x + c.y * c.y);
+
+    if ( !OceanSimulationGL::EvaluateReferenceIFFT2D(N, spectrum) )
+    {
+      std::cerr << "Unit test failed: EvaluateReferenceIFFT2D returned false." << std::endl;
+      return false;
+    }
+
+    double spatialEnergy = 0.0;
+    for ( int y = 0; y < N; ++y )
+    {
+      for ( int x = 0; x < N; ++x )
+      {
+        const Vec2 & v = spectrum[static_cast<size_t>(y) * N + x];
+        spatialEnergy += static_cast<double>(v.x * v.x + v.y * v.y);
+        const float expectedRe = 2.f * std::cos(TWO_PI * static_cast<float>(x) / static_cast<float>(N));
+        if ( ( std::abs(v.x - expectedRe) > 1e-3f ) || ( std::abs(v.y) > 1e-3f ) )
+        {
+          std::cerr << "Unit test failed: EvaluateReferenceIFFT2D cosine mismatch." << std::endl;
+          return false;
+        }
+      }
+    }
+    const double normalizedSpatialEnergy = spatialEnergy / static_cast<double>(N * N);
+    if ( std::abs(normalizedSpatialEnergy - freqEnergy) > 1e-3 )
+    {
+      std::cerr << "Unit test failed: EvaluateReferenceIFFT2D Parseval energy mismatch." << std::endl;
+      return false;
+    }
+
+    // 3. Verify .fpsmap round-trip serialization of terrain water block & Scene::GetWaterSurfaces() binding
+    FPS::FpsGameMap map;
+    FPS::FpsGameMapLoader::SeedDefaultMaterials(map);
+    FPS::FpsMapTerrain terrain;
+    terrain._Name = "Ocean Terrain";
+    terrain._HeightmapPath = "";
+    terrain._Size = Vec2(128.f, 128.f);
+    terrain._GridResolution = Vec2i(33, 33);
+    terrain._WaterEnabled = true;
+    terrain._WaterLevel = 0.5f;
+    terrain._Water.ApplyPreset(WaterPreset::StormyOcean);
+    terrain._Water._FftResolution = 256;
+    terrain._Water._MeshResolution = 160;
+    terrain._Water._Paused = true;
+    FPS::FpsTerrain::SeedDefaultLayers(terrain);
+    map._Terrains.push_back(terrain);
+
+    const std::filesystem::path tempMapPath = std::filesystem::temp_directory_path() / "rtrt_unit_ocean_water_test.fpsmap";
+    if ( !FPS::FpsGameMapLoader::Save(tempMapPath.string(), map) )
+    {
+      std::cerr << "Unit test failed: FpsGameMapLoader::Save with ocean water." << std::endl;
+      return false;
+    }
+    FPS::FpsGameMap loadedMap;
+    const bool loadOk = FPS::FpsGameMapLoader::Load(tempMapPath.string(), loadedMap);
+    std::error_code ec;
+    std::filesystem::remove(tempMapPath, ec);
+    if ( !loadOk || ( loadedMap._Terrains.size() != 1u )
+      || ( loadedMap._Terrains[0]._Water._FftResolution != 256 )
+      || ( loadedMap._Terrains[0]._Water._MeshResolution != 160 )
+      || !loadedMap._Terrains[0]._Water._Paused
+      || ( std::abs(loadedMap._Terrains[0]._Water._WindSpeed - terrain._Water._WindSpeed) > 1e-3f ) )
+    {
+      std::cerr << "Unit test failed: .fpsmap ocean water round-trip mismatch." << std::endl;
+      return false;
+    }
+
+    FPS::FpsGameSettings settings;
+    FPS::FpsGameWorld world;
+    if ( 0 != world.Initialize(settings, loadedMap) )
+      return false;
+
+    Scene scene;
+    FPS::FpsGameSceneBinding binding;
+    if ( 0 != binding.Attach(scene, world, settings, loadedMap) )
+      return false;
+
+    if ( ( scene.GetWaterSurfaces().size() != 1u )
+      || !scene.GetWaterSurfaces()[0]._Enabled
+      || ( scene.GetWaterSurfaces()[0]._FallbackInstanceID < 0 ) )
+    {
+      std::cerr << "Unit test failed: Scene::GetWaterSurfaces() was not populated." << std::endl;
+      return false;
+    }
+
+    // Paused water should not advance; unpaused water should advance
+    binding.UpdateWaterTime(scene, 0.5f);
+    if ( scene.GetWaterSurfaces()[0]._SimulationTime > 0.f )
+      return false;
+    scene.GetWaterSurfaces()[0]._Settings._Paused = false;
+    binding.UpdateWaterTime(scene, 0.05f);
+    if ( scene.GetWaterSurfaces()[0]._SimulationTime <= 0.f )
+      return false;
 
     return true;
   }) )

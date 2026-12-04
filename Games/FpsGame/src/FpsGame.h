@@ -321,6 +321,7 @@ struct FpsLoadedTerrain
   int   _AlbedoTexID = -1;
   int   _MetallicRoughnessTexID = -1;
   int   _WaterInstanceID = -1;
+  int   _WaterSurfaceIndex = -1;
   Vec2i _BuiltGridResolution = Vec2i(0, 0);
 };
 
@@ -337,6 +338,7 @@ public:
   int LoadProp( Scene & iScene, const FpsGameMap & iMap, int iPropIndex );
   int LoadTerrain( Scene & iScene, const FpsGameMap & iMap, const FpsGameWorld & iWorld, int iTerrainIndex );
   int SyncTerrain( Scene & iScene, const FpsGameMap & iMap, const FpsGameWorld & iWorld, int iTerrainIndex, bool iUpdateMesh = false, bool iUpdateTextures = false, bool * oTopologyChanged = nullptr );
+  void UpdateWaterTime( Scene & iScene, float iDeltaTime );
   int GetTerrainInstanceID( int iTerrainIndex ) const;
   int BuildPropCollisionColliders( Scene & iScene, const FpsGameMap & iMap, std::vector<FpsCollisionObb> & oColliders ) const;
   int BuildPropBoundsColliders( Scene & iScene, const FpsGameMap & iMap, int iPropIndex, std::vector<FpsMapPropCollider> & oColliders ) const;

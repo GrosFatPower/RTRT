@@ -980,6 +980,7 @@ bool FpsGameEditor::AddDroppedProp( FpsGameEditorContext & ioContext, const std:
   if ( ioContext._Renderer )
   {
     ioContext._Renderer -> Notify(DirtyState::SceneInstances);
+    ioContext._Renderer -> Notify(DirtyState::Water);
     ioContext._Renderer -> Notify(DirtyState::SceneMaterials);
     ioContext._Renderer -> Notify(DirtyState::Textures);
   }
@@ -1407,6 +1408,7 @@ void FpsGameEditor::SyncTerrain( FpsGameEditorContext & ioContext,
   if ( ioContext._Renderer )
   {
     ioContext._Renderer -> Notify(DirtyState::SceneInstances);
+    ioContext._Renderer -> Notify(DirtyState::Water);
     if ( topologyChanged )
     {
       ioContext._Renderer -> Notify(DirtyState::Textures);
@@ -2719,9 +2721,68 @@ void FpsGameEditor::DrawInspectorPanel( FpsGameEditorContext & ioContext )
       }
 
       ImGui::Separator();
-      ImGui::TextUnformatted("Water Plane (Elevation < Water Level)");
-      transformDirty |= ImGui::Checkbox("Enable water plane", &terrain._WaterEnabled);
+      ImGui::TextUnformatted("Ocean Water (Tessendorf FFT / Basic CPU Fallback)");
+      transformDirty |= ImGui::Checkbox("Enable water", &terrain._WaterEnabled);
       transformDirty |= ImGui::DragFloat("Water level", &terrain._WaterLevel, 0.05f, -100.f, 100.f, "%.2f");
+
+      if ( terrain._WaterEnabled )
+      {
+        if ( ImGui::Button("Calm Lake") )
+        {
+          terrain._Water.ApplyPreset(WaterPreset::CalmLake);
+          transformDirty = true;
+        }
+        ImGui::SameLine();
+        if ( ImGui::Button("Coastal Swell") )
+        {
+          terrain._Water.ApplyPreset(WaterPreset::CoastalSwell);
+          transformDirty = true;
+        }
+        ImGui::SameLine();
+        if ( ImGui::Button("Stormy Ocean") )
+        {
+          terrain._Water.ApplyPreset(WaterPreset::StormyOcean);
+          transformDirty = true;
+        }
+
+        if ( ImGui::TreeNode("FFT Wave Simulation") )
+        {
+          static const char * fftSizes[] = { "64", "128", "256" };
+          int fftIdx = ( terrain._Water._FftResolution <= 64 ) ? 0 : ( ( terrain._Water._FftResolution <= 128 ) ? 1 : 2 );
+          if ( ImGui::Combo("FFT resolution", &fftIdx, fftSizes, 3) )
+          {
+            terrain._Water._FftResolution = ( 0 == fftIdx ) ? 64 : ( ( 1 == fftIdx ) ? 128 : 256 );
+            transformDirty = true;
+          }
+          transformDirty |= ImGui::SliderInt("Water mesh resolution", &terrain._Water._MeshResolution, 32, 320);
+          transformDirty |= ImGui::DragFloat("Patch size (m)", &terrain._Water._PatchSize, 0.5f, 8.f, 256.f, "%.1f");
+          transformDirty |= ImGui::SliderFloat("Detail cascade ratio", &terrain._Water._DetailPatchScale, 0.10f, 0.75f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Wind speed (m/s)", &terrain._Water._WindSpeed, 0.5f, 40.f, "%.1f");
+          transformDirty |= ImGui::SliderFloat("Wind direction (deg)", &terrain._Water._WindDirection, 0.f, 360.f, "%.1f");
+          transformDirty |= ImGui::SliderFloat("Wave amplitude", &terrain._Water._Amplitude, 0.01f, 2.0f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Choppiness", &terrain._Water._Choppiness, 0.f, 2.5f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Small wave damping", &terrain._Water._SmallWaveDamping, 0.005f, 0.35f, "%.3f");
+          transformDirty |= ImGui::SliderFloat("Time scale", &terrain._Water._TimeScale, 0.f, 3.f, "%.2f");
+          transformDirty |= ImGui::Checkbox("Pause waves", &terrain._Water._Paused);
+          ImGui::TreePop();
+        }
+
+        if ( ImGui::TreeNode("Water Optics & Foam") )
+        {
+          transformDirty |= ImGui::ColorEdit3("Shallow color", &terrain._Water._ShallowColor.x);
+          transformDirty |= ImGui::ColorEdit3("Deep color", &terrain._Water._DeepColor.x);
+          transformDirty |= ImGui::DragFloat3("Absorption (RGB)", &terrain._Water._Absorption.x, 0.01f, 0.005f, 3.0f, "%.3f");
+          transformDirty |= ImGui::ColorEdit3("Scatter color", &terrain._Water._ScatterColor.x);
+          transformDirty |= ImGui::SliderFloat("Scatter intensity", &terrain._Water._ScatterIntensity, 0.f, 2.f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Water roughness", &terrain._Water._Roughness, 0.01f, 0.5f, "%.3f");
+          transformDirty |= ImGui::SliderFloat("Water IOR", &terrain._Water._IOR, 1.05f, 1.6f, "%.3f");
+          transformDirty |= ImGui::SliderFloat("Refraction strength", &terrain._Water._RefractionStrength, 0.f, 1.5f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Crest foam threshold", &terrain._Water._FoamThreshold, -0.5f, 1.0f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Shore foam depth", &terrain._Water._FoamShoreDepth, 0.f, 6.f, "%.2f");
+          transformDirty |= ImGui::SliderFloat("Shore wave fade depth", &terrain._Water._DepthFade, 0.05f, 8.f, "%.2f");
+          ImGui::TreePop();
+        }
+      }
 
       int waterMatIndex = 0;
       for ( int i = 0; i < static_cast<int>(ioContext._Map._Materials.size()); ++i )

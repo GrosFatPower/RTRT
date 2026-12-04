@@ -88,6 +88,7 @@ void Scene::Clear()
 
   _Lights.clear();
   _Materials.clear();
+  _WaterSurfaces.clear();
   _MaterialIDs.clear();
   _MeshInstances.clear();
   _PrimitiveNames.clear();

@@ -110,6 +110,9 @@ PathTracer::PathTracer( Scene & iScene, RenderSettings & iSettings )
 // ----------------------------------------------------------------------------
 PathTracer::~PathTracer()
 {
+  if ( _OceanSim )
+    _OceanSim -> Done();
+
   GLUtil::DeleteFBO(_RenderTargetFBO);
   GLUtil::DeleteFBO(_RenderTargetLowResFBO);
   GLUtil::DeleteFBO(_RenderTargetTileFBO);
@@ -155,6 +158,9 @@ int PathTracer::Initialize()
     return 1;
   }
 
+  _OceanSim = std::make_unique<OceanSimulationGL>();
+  _OceanSim -> Initialize();
+
   return 0;
 }
 
@@ -191,6 +197,35 @@ int PathTracer::Update()
 
   if ( _DirtyStates & (unsigned long)DirtyState::SceneEnvMap )
     this -> ReloadEnvMap();
+
+  _OceanWaterActive = false;
+  _OceanWaterMatID = -1;
+  if ( _OceanSim && _OceanSim -> IsSupported() )
+  {
+    const std::vector<WaterSurface> & surfaces = _Scene.GetWaterSurfaces();
+    const std::vector<MeshInstance> & instances = _Scene.GetMeshInstances();
+    for ( const WaterSurface & surface : surfaces )
+    {
+      if ( !surface._Enabled )
+        continue;
+
+      const int instID = surface._FallbackInstanceID;
+      if ( ( instID >= 0 ) && ( instID < static_cast<int>(instances.size()) ) && ( instances[instID]._MaterialID >= 0 ) )
+      {
+        const bool needOceanUpdate = ( _DirtyStates & (unsigned long)DirtyState::Water )
+                                  || ( std::abs(_LastOceanSimTime - surface._SimulationTime) > 1e-5f )
+                                  || ( _LastOceanSimTime < 0.f );
+        if ( needOceanUpdate )
+        {
+          _OceanSim -> Update(surface._Settings, surface._SimulationTime, 0 != ( _DirtyStates & (unsigned long)DirtyState::Water ));
+          _LastOceanSimTime = surface._SimulationTime;
+        }
+        _OceanWaterActive = true;
+        _OceanWaterMatID = instances[instID]._MaterialID;
+        break;
+      }
+    }
+  }
 
   this -> UpdatePathTraceUniforms();
   this -> UpdateAccumulateUniforms();
@@ -369,6 +404,32 @@ int PathTracer::UpdatePathTraceUniforms()
   _PathTraceShader -> SetUniform("u_FrameNum", (int)_FrameNum);
   _PathTraceShader -> SetUniform("u_NbCompleteFrames", (int)_NbCompleteFrames);
   _PathTraceShader -> SetUniform("u_EnvMapRotation", _Settings._SkyBoxRotation / 360.f);
+
+  _PathTraceShader -> SetUniform("u_HasOceanWater", _OceanWaterActive ? 1 : 0);
+  if ( _OceanWaterActive && _OceanSim )
+  {
+    const std::vector<WaterSurface> & surfaces = _Scene.GetWaterSurfaces();
+    for ( const WaterSurface & surface : surfaces )
+    {
+      if ( !surface._Enabled )
+        continue;
+      _PathTraceShader -> SetUniform("u_OceanWaterMatID", _OceanWaterMatID);
+      _PathTraceShader -> SetUniform("u_OceanNormalFoam0", (int)PathTracerTexSlot::_OceanNormalFoam0);
+      _PathTraceShader -> SetUniform("u_OceanNormalFoam1", (int)PathTracerTexSlot::_OceanNormalFoam1);
+      _PathTraceShader -> SetUniform("u_OceanPatchSize0", _OceanSim -> GetCascadePatchSize(0));
+      _PathTraceShader -> SetUniform("u_OceanPatchSize1", _OceanSim -> GetCascadePatchSize(1));
+      _PathTraceShader -> SetUniform("u_OceanTime", surface._SimulationTime);
+      _PathTraceShader -> SetUniform("u_OceanShallowColor", surface._Settings._ShallowColor);
+      _PathTraceShader -> SetUniform("u_OceanDeepColor", surface._Settings._DeepColor);
+      _PathTraceShader -> SetUniform("u_OceanAbsorption", surface._Settings._Absorption);
+      _PathTraceShader -> SetUniform("u_OceanRoughness", surface._Settings._Roughness);
+      _PathTraceShader -> SetUniform("u_OceanIOR", surface._Settings._IOR);
+      _PathTraceShader -> SetUniform("u_OceanFoamThreshold", surface._Settings._FoamThreshold);
+      _PathTraceShader -> SetUniform("u_OceanFoamShoreDepth", surface._Settings._FoamShoreDepth);
+      _PathTraceShader -> SetUniform("u_OceanDepthFade", surface._Settings._DepthFade);
+      break;
+    }
+  }
 
   if ( _DirtyStates & (unsigned long)DirtyState::RenderSettings )
   {
@@ -562,6 +623,14 @@ int PathTracer::BindPathTraceTextures()
   GLUtil::ActivateTexture(_TLASTransformsIDTEX);
   GLUtil::ActivateTexture(_EnvMapTEX);
   GLUtil::ActivateTexture(_EnvMapCDFTEX);
+
+  if ( _OceanWaterActive && _OceanSim )
+  {
+    glActiveTexture(GL_TEXTURE0 + PathTracerTexSlot::_OceanNormalFoam0);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetNormalFoamTex(0));
+    glActiveTexture(GL_TEXTURE0 + PathTracerTexSlot::_OceanNormalFoam1);
+    glBindTexture(GL_TEXTURE_2D, _OceanSim -> GetNormalFoamTex(1));
+  }
 
   return 0;
 }
@@ -1300,6 +1369,12 @@ int PathTracer::RecompileShaders()
     return 1;
   _DenoiserShader.reset(newShader);
 #endif
+
+  if ( _OceanSim && _OceanSim -> IsSupported() )
+  {
+    _OceanSim -> RecompileShaders();
+    _LastOceanSimTime = -1.f;
+  }
 
   return 0;
 }

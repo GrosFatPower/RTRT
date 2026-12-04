@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RTRT Ocean Water Rendering — Technical Presentation</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --content: #f1f5f9;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --primary: #0284c7;
+      --primary-foreground: #ffffff;
+      --code-foreground: #0369a1;
+      --success: #16a34a;
+      --warning: #d97706;
+      --chart-1: #0284c7;
+      --chart-2: #0d9488;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --card: #111827;
+        --content: #1e293b;
+        --border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --primary: #38bdf8;
+        --primary-foreground: #082f49;
+        --code-foreground: #7dd3fc;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --chart-1: #38bdf8;
+        --chart-2: #2dd4bf;
+        --chart-3: #fbbf24;
+        --chart-4: #a78bfa;
+        --chart-5: #f87171;
+      }
+    }
+    .slide { display: none; }
+    .slide.active { display: block; }
+    svg text { font-family: inherit; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-4 min-w-0">
+
+    <!-- Top Presentation Bar -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-xs uppercase tracking-wider text-[var(--muted-foreground)] font-semibold">RTRT Engine · Technical Architecture</div>
+        <h1 class="text-base sm:text-lg font-bold text-[var(--foreground)] truncate">Tessendorf FFT Ocean Water Simulation &amp; Rendering</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="prevBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:opacity-85 transition cursor-pointer">← Prev</button>
+        <span id="slideCounter" class="text-xs font-mono tabular-nums px-2 text-[var(--muted-foreground)]">1 / 6</span>
+        <button id="nextBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">Next →</button>
+      </div>
+    </header>
+
+    <!-- Slide Navigation Strip -->
+    <nav id="slideTabs" class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1 text-xs">
+      <button data-slide="0" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">1. Architecture</button>
+      <button data-slide="1" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">2. Phillips Spectrum</button>
+      <button data-slide="2" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">3. GPU 2D IFFT</button>
+      <button data-slide="3" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">4. Choppiness &amp; Foam</button>
+      <button data-slide="4" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">5. Optics &amp; Depth</button>
+      <button data-slide="5" class="slide-tab px-3 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer transition">6. Backends &amp; Tests</button>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 1: ARCHITECTURE & CROSS-BACKEND STRATEGY                        -->
+    <!-- ===================================================================== -->
+    <section class="slide active space-y-4" data-index="0">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">1. Hybrid Cross-Backend Architecture (Option B)</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">WaterSettings.h · Scene.h · OceanSimulationGL</span>
+        </div>
+        <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+          Each terrain in <code class="text-[var(--code-foreground)]">FpsGame</code> registers both a lightweight fallback quad (<code class="text-[var(--code-foreground)]">_FallbackInstanceID</code>) and a rich <code class="text-[var(--code-foreground)]">Scene::WaterSurface</code> descriptor. Each renderer backend consumes the representation best suited to its compute budget.
+        </p>
+
+        <!-- Architecture SVG Diagram -->
+        <div class="w-full overflow-x-auto bg-[var(--content)] border border-[var(--border)] rounded-lg p-3">
+          <svg viewBox="0 0 920 310" class="w-full min-w-[680px] h-auto" role="img" aria-label="Ocean Water Architecture Diagram">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" />
+              </marker>
+            </defs>
+
+            <!-- Left Column: FpsGame -->
+            <rect x="16" y="34" width="185" height="96" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="108" y="60" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">FpsMapTerrain</text>
+            <text x="108" y="80" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">.fpsmap + WaterSettings</text>
+            <text x="108" y="100" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">FpsGameEditor Presets</text>
+
+            <rect x="16" y="176" width="185" height="92" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="108" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">FpsGameSceneBinding</text>
+            <text x="108" y="222" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">SyncTerrain()</text>
+            <text x="108" y="242" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">UpdateWaterTime(dt)</text>
+
+            <line x1="108" y1="130" x2="108" y2="172" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+
+            <!-- Middle Column: Scene -->
+            <rect x="255" y="54" width="195" height="84" rx="10" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2" />
+            <text x="352" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Scene::WaterSurface</text>
+            <text x="352" y="100" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Center, Size, WaterLevel</text>
+            <text x="352" y="118" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">SimTime + WaterSettings</text>
+
+            <rect x="255" y="182" width="195" height="82" rx="10" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.5" stroke-dasharray="5 3" />
+            <text x="352" y="208" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Fallback Quad Instance</text>
+            <text x="352" y="228" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">_FallbackInstanceID</text>
+            <text x="352" y="246" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">2 Triangles · "water" Mat</text>
+
+            <line x1="201" y1="205" x2="251" y2="108" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+            <line x1="201" y1="224" x2="251" y2="224" stroke="var(--muted-foreground)" stroke-width="1.5" marker-end="url(#arrow)" />
+
+            <!-- Right Column: 3 Renderers -->
+            <rect x="520" y="16" width="380" height="84" rx="10" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2" />
+            <text x="538" y="40" font-size="13" font-weight="700" fill="var(--chart-1)">DeferredRenderer (OpenGL 4.5 Compute)</text>
+            <text x="538" y="60" font-size="12" fill="var(--foreground)">2-Cascade GPU FFT → 192×192 Displaced Grid</text>
+            <text x="538" y="78" font-size="12" fill="var(--muted-foreground)">Skips fallback quad · Beer-Lambert + SSR/IBL + Foam</text>
+
+            <rect x="520" y="114" width="380" height="84" rx="10" fill="var(--card)" stroke="var(--chart-2)" stroke-width="2" />
+            <text x="538" y="138" font-size="13" font-weight="700" fill="var(--chart-2)">PathTracer (GPU Raytracing + OIDN)</text>
+            <text x="538" y="158" font-size="12" fill="var(--foreground)">2-Cascade GPU FFT → NormalFoam Maps on Quad</text>
+            <text x="538" y="176" font-size="12" fill="var(--muted-foreground)">Zero BVH rebuilds · Vertical BVH depth probe + Fresnel</text>
+
+            <rect x="520" y="212" width="380" height="82" rx="10" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.5" />
+            <text x="538" y="236" font-size="13" font-weight="700" fill="var(--chart-3)">SoftwareRasterizer (CPU SIMD)</text>
+            <text x="538" y="256" font-size="12" fill="var(--foreground)">Renders basic flat fallback quad directly</text>
+            <text x="538" y="274" font-size="12" fill="var(--muted-foreground)">Zero CPU FFT cost · Keeps CPU framerate high</text>
+
+            <line x1="450" y1="84" x2="516" y2="58" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="450" y1="112" x2="516" y2="146" stroke="var(--chart-2)" stroke-width="1.8" marker-end="url(#arrow)" />
+            <line x1="450" y1="210" x2="516" y2="168" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+            <line x1="450" y1="234" x2="516" y2="252" stroke="var(--chart-3)" stroke-width="1.8" marker-end="url(#arrow)" />
+          </svg>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Two Non-Harmonic Cascades</div>
+            <p class="text-[var(--muted-foreground)]">Primary swell (<code class="text-[var(--code-foreground)]">L0 = 64m</code>) + detail ripples (<code class="text-[var(--code-foreground)]">L1 = 0.27 × L0 = 17.28m</code>) eliminate visible tiling on 1000×1000m worlds.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Lazy Spectrum Re-Init</div>
+            <p class="text-[var(--muted-foreground)]"><code class="text-[var(--code-foreground)]">h0(k)</code> only recomputes when wind, patch size, amplitude, or seed changes. Normal frames only run time evolution + IFFT + combine.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">Graceful Fallback</div>
+            <p class="text-[var(--muted-foreground)]">If OpenGL compute is unavailable (e.g. macOS 4.1), <code class="text-[var(--code-foreground)]">OceanSimulationGL::IsSupported()</code> returns false and the flat quad renders cleanly.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 2: PHILLIPS SPECTRUM & DISPERSION (INTERACTIVE GRAPH)           -->
+    <!-- ===================================================================== -->
+    <section class="slide space-y-4" data-index="1">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">2. Tessendorf Frequency Domain: Phillips Spectrum &amp; Dispersion</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">compute_OceanSpectrumInit.glsl · compute_OceanSpectrumTime.glsl</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold">Initial Complex Wave Field h₀(k)</div>
+            <div class="font-mono text-[var(--code-foreground)]">h₀(k) = (ξr + i·ξi) · √(P_h(k) / 2)</div>
+            <div class="font-mono text-[var(--code-foreground)]">P_h(k) = A · exp(-1/(kL)²) / k⁴ · |k̂·ŵ|² · exp(-k²l²)</div>
+            <p class="text-[var(--muted-foreground)]">L = V²/g is the largest wave size sustained by wind speed V; l suppresses sub-grid capillary aliasing.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="font-semibold">Time Evolution &amp; Deep-Water Dispersion</div>
+            <div class="font-mono text-[var(--code-foreground)]">h(k, t) = h₀(k)·e^(iωt) + h₀*(-k)·e^(-iωt)</div>
+            <div class="font-mono text-[var(--code-foreground)]">ω(k) = √(g · |k|)   (g = 9.81 m/s²)</div>
+            <p class="text-[var(--muted-foreground)]">Hermitian symmetry guarantees a real spatial heightfield. Longer swells travel faster than short ripples.</p>
+          </div>
+        </div>
+
+        <!-- Interactive Controls -->
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 flex flex-wrap items-center gap-4 text-xs">
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Wind Speed V
+            <input id="windSlider" type="range" min="3" max="30" step="0.5" value="12" class="accent-[var(--primary)]" />
+            <span id="windVal" class="font-mono tabular-nums text-[var(--foreground)] w-14">12.0 m/s</span>
+          </label>
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Amplitude A
+            <input id="ampSlider" type="range" min="0.1" max="1.2" step="0.05" value="0.35" class="accent-[var(--primary)]" />
+            <span id="ampVal" class="font-mono tabular-nums text-[var(--foreground)] w-10">0.35</span>
+          </label>
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Damping l
+            <input id="dampSlider" type="range" min="0.01" max="0.25" step="0.01" value="0.05" class="accent-[var(--primary)]" />
+            <span id="dampVal" class="font-mono tabular-nums text-[var(--foreground)] w-12">0.05 m</span>
+          </label>
+          <span id="peakReadout" class="ml-auto font-mono text-[var(--primary)]">L = 14.7 m</span>
+        </div>
+
+        <canvas id="spectrumCanvas" class="w-full rounded-lg border border-[var(--border)] bg-[var(--content)]" height="240"></canvas>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 3: GPU COMPUTE 2D IFFT PIPELINE                                 -->
+    <!-- ===================================================================== -->
+    <section class="slide space-y-4" data-index="2">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">3. GPU Compute Pipeline &amp; 2D Radix-2 Butterfly IFFT</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">OceanSimulationGL.cpp · compute_OceanFFT.glsl</span>
+        </div>
+
+        <!-- 4-Pass Compute Flow SVG -->
+        <div class="w-full overflow-x-auto bg-[var(--content)] border border-[var(--border)] rounded-lg p-3">
+          <svg viewBox="0 0 920 155" class="w-full min-w-[680px] h-auto" role="img" aria-label="4-Pass Compute Pipeline">
+            <rect x="12" y="20" width="195" height="115" rx="10" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <text x="110" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-1)">Pass 1 · SpectrumInit</text>
+            <text x="110" y="66" text-anchor="middle" font-size="12" fill="var(--foreground)">Box-Muller RNG</text>
+            <text x="110" y="84" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Outputs h₀(k), h₀*(-k)</text>
+            <text x="110" y="106" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">RGBA32F (on change)</text>
+
+            <rect x="242" y="20" width="205" height="115" rx="10" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <text x="344" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-2)">Pass 2 · SpectrumTime</text>
+            <text x="344" y="66" text-anchor="middle" font-size="12" fill="var(--foreground)">Evolve h(k, t)</text>
+            <text x="344" y="84" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Pack (Dy, Dx) &amp; (Dz, 0)</text>
+            <text x="344" y="106" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">2 × RGBA32F / frame</text>
+
+            <rect x="482" y="20" width="205" height="115" rx="10" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.8" />
+            <text x="584" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-4)">Pass 3 · Radix-2 IFFT</text>
+            <text x="584" y="66" text-anchor="middle" font-size="12" fill="var(--foreground)">log₂N H + log₂N V</text>
+            <text x="584" y="84" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Twiddle LUT (log₂N × N)</text>
+            <text x="584" y="106" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">2 complex ops / vec4</text>
+
+            <rect x="722" y="20" width="186" height="115" rx="10" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.8" />
+            <text x="815" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-5)">Pass 4 · Combine</text>
+            <text x="815" y="66" text-anchor="middle" font-size="12" fill="var(--foreground)">(-1)^(x+y) · 1/N norm</text>
+            <text x="815" y="84" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Normals + Jacobian J</text>
+            <text x="815" y="106" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">2 × RGBA16F + Mips</text>
+
+            <line x1="207" y1="78" x2="238" y2="78" stroke="var(--muted-foreground)" stroke-width="1.6" marker-end="url(#arrow)" />
+            <line x1="447" y1="78" x2="478" y2="78" stroke="var(--muted-foreground)" stroke-width="1.6" marker-end="url(#arrow)" />
+            <line x1="687" y1="78" x2="718" y2="78" stroke="var(--muted-foreground)" stroke-width="1.6" marker-end="url(#arrow)" />
+          </svg>
+        </div>
+
+        <!-- Interactive Butterfly Diagram & Performance Table -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold">8-Point Radix-2 Butterfly Stages</span>
+              <div class="flex gap-1">
+                <button data-stage="0" class="stage-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">Stage 0</button>
+                <button data-stage="1" class="stage-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">Stage 1</button>
+                <button data-stage="2" class="stage-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">Stage 2</button>
+              </div>
+            </div>
+            <canvas id="butterflyCanvas" class="w-full rounded bg-[var(--card)] border border-[var(--border)]" height="175"></canvas>
+            <p class="text-xs text-[var(--muted-foreground)]">Stage 0 applies bit-reversal indexing; each stage computes <code class="text-[var(--code-foreground)]">p + W·q</code> in parallel for both <code class="text-[var(--code-foreground)]">(Dy, Dx)</code> inside one <code class="text-[var(--code-foreground)]">vec4</code>.</p>
+          </div>
+
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-2">
+            <div class="text-xs font-semibold">Resolution Scaling (2 Cascades, Unitary 1/N Normalization)</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                    <th class="py-1.5 pr-2">FFT N</th>
+                    <th class="py-1.5 pr-2">Stages (2×log₂N)</th>
+                    <th class="py-1.5 pr-2">Workgroups (16²)</th>
+                    <th class="py-1.5">VRAM (2 cascades)</th>
+                  </tr>
+                </thead>
+                <tbody class="font-mono tabular-nums">
+                  <tr class="border-b border-[var(--border)]">
+                    <td class="py-2 pr-2 font-sans font-medium">64 × 64</td>
+                    <td class="py-2 pr-2">12</td>
+                    <td class="py-2 pr-2">4 × 4</td>
+                    <td class="py-2">~1.1 MB</td>
+                  </tr>
+                  <tr class="border-b border-[var(--border)] bg-[var(--card)]">
+                    <td class="py-2 pr-2 font-sans font-semibold text-[var(--primary)]">128 × 128 (Default)</td>
+                    <td class="py-2 pr-2">14</td>
+                    <td class="py-2 pr-2">8 × 8</td>
+                    <td class="py-2">~4.4 MB</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-2 font-sans font-medium">256 × 256</td>
+                    <td class="py-2 pr-2">16</td>
+                    <td class="py-2 pr-2">16 × 16</td>
+                    <td class="py-2">~17.5 MB</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] pt-1">
+              Why 3 channels instead of 5? Instead of running extra IFFTs for slopes and Jacobian partials, <code class="text-[var(--code-foreground)]">compute_OceanCombine.glsl</code> derives normals &amp; Jacobian directly via wrapped central differences on the tileable displacement map.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 4: CHOPPINESS & JACOBIAN CREST FOAM (LIVE ANIMATION)            -->
+    <!-- ===================================================================== -->
+    <section class="slide space-y-4" data-index="3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">4. Horizontal Choppiness &amp; Jacobian Whitecap Foam</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">compute_OceanCombine.glsl · vertex_OceanWater.glsl</span>
+        </div>
+
+        <p class="text-sm text-[var(--muted-foreground)]">
+          Pure vertical heightfields look sinusoidal and soft. Adding horizontal displacement <code class="text-[var(--code-foreground)]">x' = x + λ·D(x, t)</code> sharpens wave crests into realistic trochoids. When <code class="text-[var(--code-foreground)]">λ</code> is large enough that adjacent surface parcels compress or fold, the Jacobian determinant <code class="text-[var(--code-foreground)]">J</code> drops below <code class="text-[var(--code-foreground)]">FoamThreshold</code>, triggering whitecap foam.
+        </p>
+
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 flex flex-wrap items-center gap-4 text-xs">
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Choppiness λ
+            <input id="chopSlider" type="range" min="0" max="2.2" step="0.05" value="1.10" class="accent-[var(--primary)]" />
+            <span id="chopVal" class="font-mono tabular-nums text-[var(--foreground)] w-10">1.10</span>
+          </label>
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Foam Threshold
+            <input id="foamSlider" type="range" min="-0.2" max="0.8" step="0.05" value="0.25" class="accent-[var(--primary)]" />
+            <span id="foamVal" class="font-mono tabular-nums text-[var(--foreground)] w-10">0.25</span>
+          </label>
+          <button id="wavePlayBtn" class="px-3 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">Pause</button>
+          <span id="minJacReadout" class="ml-auto font-mono tabular-nums text-[var(--muted-foreground)]">min J = 0.28</span>
+        </div>
+
+        <canvas id="waveCanvas" class="w-full rounded-lg border border-[var(--border)] bg-[var(--content)]" height="235"></canvas>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 font-mono">
+            <div class="font-sans font-semibold mb-1 text-[var(--foreground)]">Jacobian Determinant (2D Surface Compression)</div>
+            <div class="text-[var(--code-foreground)]">J = (1 + λ·∂Dx/∂x)(1 + λ·∂Dz/∂z) - λ²·(∂Dx/∂z)(∂Dz/∂x)</div>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 font-mono">
+            <div class="font-sans font-semibold mb-1 text-[var(--foreground)]">Crest + Shoreline Foam Mask</div>
+            <div class="text-[var(--code-foreground)]">crest = (1 - smoothstep(T - 0.38, T, J)) · noise</div>
+            <div class="text-[var(--code-foreground)]">shore = (1 - smoothstep(0, D_shore, depth)) · ripple</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 5: OPTICAL SHADING — FRESNEL & BEER-LAMBERT                     -->
+    <!-- ===================================================================== -->
+    <section class="slide space-y-4" data-index="4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">5. Water Optics: Schlick Fresnel &amp; Beer-Lambert Absorption</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">fragment_OceanWater.glsl · fragment_PathTracer.glsl</span>
+        </div>
+
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 flex flex-wrap items-center gap-4 text-xs">
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Water IOR
+            <input id="iorSlider" type="range" min="1.05" max="1.60" step="0.01" value="1.33" class="accent-[var(--primary)]" />
+            <span id="iorVal" class="font-mono tabular-nums text-[var(--foreground)] w-12">1.33</span>
+          </label>
+          <label class="flex items-center gap-2 text-[var(--muted-foreground)]">
+            Absorption Scale
+            <input id="absSlider" type="range" min="0.3" max="2.5" step="0.1" value="1.0" class="accent-[var(--primary)]" />
+            <span id="absVal" class="font-mono tabular-nums text-[var(--foreground)] w-12">1.0×</span>
+          </label>
+          <span id="f0Readout" class="ml-auto font-mono text-[var(--primary)]">F₀ = 2.0%</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1.5">
+            <div class="text-xs font-semibold">Schlick Fresnel Reflectance F(θ)</div>
+            <canvas id="fresnelCanvas" class="w-full rounded bg-[var(--card)] border border-[var(--border)]" height="200"></canvas>
+            <p class="text-xs text-[var(--muted-foreground)]">Looking straight down (0°), water reflects only ~2% and transmits 98%. At grazing angles (&gt;70°), it becomes a near-mirror reflecting the sky.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1.5">
+            <div class="text-xs font-semibold">Beer-Lambert RGB Transmittance T(d) = exp(-σ·d)</div>
+            <canvas id="beerCanvas" class="w-full rounded bg-[var(--card)] border border-[var(--border)]" height="200"></canvas>
+            <p class="text-xs text-[var(--muted-foreground)]">Default σ = (0.45, 0.12, 0.08): red wavelengths absorb rapidly within 2–3m, leaving turquoise in shallows and deep navy in open water.</p>
+          </div>
+        </div>
+
+        <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 text-xs text-[var(--muted-foreground)]">
+          <strong class="text-[var(--foreground)]">Depth &amp; Shoreline Contact:</strong>
+          In <code class="text-[var(--code-foreground)]">DeferredRenderer</code>, water depth is read from <code class="text-[var(--code-foreground)]">_GPosition</code> / <code class="text-[var(--code-foreground)]">_GDepth</code> (<code class="text-[var(--code-foreground)]">&lt; 0.999999</code>) with above-water refraction rejection and a 12cm shoreline alpha feather. In <code class="text-[var(--code-foreground)]">PathTracer</code>, primary water hits shoot a single downward BVH probe ray (<code class="text-[var(--code-foreground)]">bedHit</code>) to compute exact depth and seabed albedo without shadowed-seabed artifacts.
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE 6: BACKEND COMPARISON & AUTOMATED REGRESSION                    -->
+    <!-- ===================================================================== -->
+    <section class="slide space-y-4" data-index="5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h2 class="text-lg font-bold">6. Cross-Backend Comparison &amp; Automated Validation</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">Tests/RenderTests.Ocean.json · unit_ocean_water</span>
+        </div>
+
+        <div class="overflow-x-auto bg-[var(--content)] border border-[var(--border)] rounded-lg p-3">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 pr-3">Stage</th>
+                <th class="py-2 pr-3 text-[var(--chart-1)]">DeferredRenderer</th>
+                <th class="py-2 pr-3 text-[var(--chart-2)]">PathTracer (Photo Mode)</th>
+                <th class="py-2 text-[var(--chart-3)]">SoftwareRasterizer (CPU)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="border-b border-[var(--border)]">
+                <td class="py-2 pr-3 font-semibold">Wave Simulation</td>
+                <td class="py-2 pr-3">2-Cascade GPU Compute FFT (every frame)</td>
+                <td class="py-2 pr-3">2-Cascade GPU Compute FFT (on time/param change)</td>
+                <td class="py-2 text-[var(--muted-foreground)]">Skipped (0 CPU cost)</td>
+              </tr>
+              <tr class="border-b border-[var(--border)]">
+                <td class="py-2 pr-3 font-semibold">Geometry</td>
+                <td class="py-2 pr-3">192×192 vertex-displaced grid</td>
+                <td class="py-2 pr-3">Flat quad + 1.45× normal slope compensation</td>
+                <td class="py-2 text-[var(--muted-foreground)]">Flat fallback quad</td>
+              </tr>
+              <tr class="border-b border-[var(--border)]">
+                <td class="py-2 pr-3 font-semibold">Depth &amp; Absorption</td>
+                <td class="py-2 pr-3">G-buffer <code class="text-[var(--code-foreground)]">_GPosition</code> + Beer-Lambert</td>
+                <td class="py-2 pr-3">Downward BVH depth probe + seabed albedo</td>
+                <td class="py-2 text-[var(--muted-foreground)]">Alpha-blended flat tint</td>
+              </tr>
+              <tr class="border-b border-[var(--border)]">
+                <td class="py-2 pr-3 font-semibold">Reflection</td>
+                <td class="py-2 pr-3">Schlick Fresnel + IBL + SSR + GGX sun + SSS</td>
+                <td class="py-2 pr-3">Disney BSDF dielectric + clearcoat + OIDN</td>
+                <td class="py-2 text-[var(--muted-foreground)]">Basic PBR specular</td>
+              </tr>
+              <tr>
+                <td class="py-2 pr-3 font-semibold">Foam</td>
+                <td class="py-2 pr-3">Jacobian crest + animated shoreline foam</td>
+                <td class="py-2 pr-3">Identical Jacobian crest + shoreline foam</td>
+                <td class="py-2 text-[var(--muted-foreground)]">None</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold">unit_ocean_water</span>
+              <span class="px-2 py-0.5 rounded font-mono text-[var(--success)] border border-[var(--success)]">PASS</span>
+            </div>
+            <p class="text-[var(--muted-foreground)]">Validates presets, FFT twiddle LUT, 2D IFFT cosine reconstruction &amp; Parseval energy conservation, and <code class="text-[var(--code-foreground)]">.fpsmap</code> round-trip.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold">deferred &amp; pathtracer</span>
+              <span class="px-2 py-0.5 rounded font-mono text-[var(--success)] border border-[var(--success)]">PASS</span>
+            </div>
+            <p class="text-[var(--muted-foreground)]">1280×720 deterministic snapshot (<code class="text-[var(--code-foreground)]">t = 4.2s</code>) on <code class="text-[var(--code-foreground)]">ocean_test.fpsmap</code> with <code class="text-[var(--code-foreground)]">alps_field_2k.hdr</code>.</p>
+          </div>
+          <div class="bg-[var(--content)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold">Cross-Backend Diff</span>
+              <span class="px-2 py-0.5 rounded font-mono text-[var(--success)] border border-[var(--success)]">PASS</span>
+            </div>
+            <p class="text-[var(--muted-foreground)]"><code class="text-[var(--code-foreground)]">deferred_vs_pathtracer_ocean_water</code> compares both renders directly and caught the reversed <code class="text-[var(--code-foreground)]">smoothstep</code> bug.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2 px-1">
+      <span>Use ← / → arrow keys or tabs to navigate slides</span>
+      <span class="font-mono">RTRT · Ocean Water System</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const tabs = Array.from(document.querySelectorAll('.slide-tab'));
+      const counter = document.getElementById('slideCounter');
+      let currentSlide = 0;
+
+      function getCssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888888';
+      }
+
+      function setSlide(idx) {
+        currentSlide = (idx + slides.length) % slides.length;
+        slides.forEach((s, i) => s.classList.toggle('active', i === currentSlide));
+        tabs.forEach((t, i) => {
+          if (i === currentSlide) {
+            t.style.background = 'var(--primary)';
+            t.style.color = 'var(--primary-foreground)';
+            t.style.borderColor = 'var(--primary)';
+          } else {
+            t.style.background = 'var(--card)';
+            t.style.color = 'var(--muted-foreground)';
+            t.style.borderColor = 'var(--border)';
+          }
+        });
+        counter.textContent = `${currentSlide + 1} / ${slides.length}`;
+        redrawAll();
+      }
+
+      document.getElementById('prevBtn').addEventListener('click', () => setSlide(currentSlide - 1));
+      document.getElementById('nextBtn').addEventListener('click', () => setSlide(currentSlide + 1));
+      tabs.forEach((t) => t.addEventListener('click', () => setSlide(parseInt(t.dataset.slide, 10))));
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowRight') setSlide(currentSlide + 1);
+        if (e.key === 'ArrowLeft') setSlide(currentSlide - 1);
+      });
+
+      function setupCanvas(canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(300, Math.floor(rect.width || 600));
+        const h = parseInt(canvas.getAttribute('height'), 10) || 220;
+        if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w, h };
+      }
+
+      // -----------------------------------------------------------------------
+      // Slide 2: Phillips Spectrum Canvas
+      // -----------------------------------------------------------------------
+      const windSlider = document.getElementById('windSlider');
+      const ampSlider = document.getElementById('ampSlider');
+      const dampSlider = document.getElementById('dampSlider');
+
+      function drawSpectrum() {
+        const canvas = document.getElementById('spectrumCanvas');
+        if (!canvas || !canvas.offsetParent) return;
+        const { ctx, w, h } = setupCanvas(canvas);
+
+        const V = parseFloat(windSlider.value);
+        const A = parseFloat(ampSlider.value);
+        const l = parseFloat(dampSlider.value);
+        const g = 9.81;
+        const L = (V * V) / g;
+
+        document.getElementById('windVal').textContent = `${V.toFixed(1)} m/s`;
+        document.getElementById('ampVal').textContent = A.toFixed(2);
+        document.getElementById('dampVal').textContent = `${l.toFixed(2)} m`;
+        document.getElementById('peakReadout').textContent = `L = V²/g = ${L.toFixed(1)} m`;
+
+        const fg = getCssVar('--foreground');
+        const muted = getCssVar('--muted-foreground');
+        const border = getCssVar('--border');
+        const c1 = getCssVar('--chart-1');
+        const c2 = getCssVar('--chart-2');
+
+        ctx.clearRect(0, 0, w, h);
+
+        const padL = 52, padR = 24, padT = 20, padB = 34;
+        const pw = w - padL - padR;
+        const ph = h - padT - padB;
+
+        // Grid & axes
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) {
+          const y = padT + (ph * i) / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+        }
+
+        // Compute Phillips energy E(k) = P_h(k) * k^2 over log-spaced k in [0.02, 10]
+        const samples = 220;
+        const kMin = 0.02, kMax = 10.0;
+        const pts = [];
+        let maxP = 1e-6;
+        for (let i = 0; i < samples; i++) {
+          const t = i / (samples - 1);
+          const k = kMin * Math.pow(kMax / kMin, t);
+          const kL = k * L;
+          const P = (A * 0.025) * (Math.exp(-1 / Math.max(kL * kL, 1e-6)) / Math.pow(k, 4)) * Math.exp(-k * k * l * l);
+          const radial = P * k * k;
+          if (radial > maxP) maxP = radial;
+          pts.push({ t, k, val: radial, omega: Math.sqrt(g * k) });
+        }
+
+        // Fill under Phillips curve
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const x = padL + p.t * pw;
+          const y = padT + ph - (p.val / maxP) * ph * 0.9;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.lineTo(padL + pw, padT + ph);
+        ctx.lineTo(padL, padT + ph);
+        ctx.closePath();
+        ctx.fillStyle = c1;
+        ctx.globalAlpha = 0.18;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        // Stroke Phillips curve
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const x = padL + p.t * pw;
+          const y = padT + ph - (p.val / maxP) * ph * 0.9;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = c1;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Stroke dispersion omega(k) = sqrt(gk)
+        const maxOmega = Math.sqrt(g * kMax);
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const x = padL + p.t * pw;
+          const y = padT + ph - (p.omega / maxOmega) * ph * 0.85;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = c2;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Cascade markers (L0 = 64m -> k0 = 2pi/64, L1 = 17.28m -> k1 = 2pi/17.28)
+        const cascades = [
+          { label: 'Cascade 0 (64m)', k: (2 * Math.PI) / 64.0 },
+          { label: 'Cascade 1 (17.3m)', k: (2 * Math.PI) / 17.28 }
+        ];
+        cascades.forEach((cas) => {
+          const t = Math.log(cas.k / kMin) / Math.log(kMax / kMin);
+          if (t >= 0 && t <= 1) {
+            const x = padL + t * pw;
+            ctx.strokeStyle = muted;
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = fg;
+            ctx.font = '12px sans-serif';
+            ctx.fillText(cas.label, Math.min(x + 4, padL + pw - 110), padT + 14);
+          }
+        });
+
+        // Labels
+        ctx.fillStyle = muted;
+        ctx.font = '12px sans-serif';
+        ctx.fillText('k (rad/m, log scale)', padL + pw / 2 - 55, h - 8);
+        ctx.fillStyle = c1;
+        ctx.fillText('■ Spectral Energy P_h(k)·k²', padL + 8, padT + ph - 8);
+        ctx.fillStyle = c2;
+        ctx.fillText('--- Dispersion ω(k) = √(gk)', padL + 190, padT + ph - 8);
+      }
+
+      [windSlider, ampSlider, dampSlider].forEach((el) => el.addEventListener('input', drawSpectrum));
+
+      // -----------------------------------------------------------------------
+      // Slide 3: 8-Point Radix-2 Butterfly Diagram
+      // -----------------------------------------------------------------------
+      let activeStage = 0;
+      const stageBtns = Array.from(document.querySelectorAll('.stage-btn'));
+      function setStage(s) {
+        activeStage = s;
+        stageBtns.forEach((b, i) => {
+          if (i === s) {
+            b.style.background = 'var(--primary)';
+            b.style.color = 'var(--primary-foreground)';
+          } else {
+            b.style.background = 'var(--card)';
+            b.style.color = 'var(--muted-foreground)';
+          }
+        });
+        drawButterfly();
+      }
+      stageBtns.forEach((b) => b.addEventListener('click', () => setStage(parseInt(b.dataset.stage, 10))));
+
+      function drawButterfly() {
+        const canvas = document.getElementById('butterflyCanvas');
+        if (!canvas || !canvas.offsetParent) return;
+        const { ctx, w, h } = setupCanvas(canvas);
+
+        const fg = getCssVar('--foreground');
+        const muted = getCssVar('--muted-foreground');
+        const border = getCssVar('--border');
+        const c1 = getCssVar('--chart-1');
+        const c4 = getCssVar('--chart-4');
+
+        ctx.clearRect(0, 0, w, h);
+        const N = 8;
+        const cols = 4;
+        const padX = 48, padY = 18;
+        const colW = (w - padX * 2) / (cols - 1);
+        const rowH = (h - padY * 2) / (N - 1);
+        const bitRev = [0, 4, 2, 6, 1, 5, 3, 7];
+
+        for (let stage = 0; stage < 3; stage++) {
+          const span = 1 << stage;
+          const block = span << 1;
+          const x0 = padX + stage * colW;
+          const x1 = padX + (stage + 1) * colW;
+          const isCur = stage === activeStage;
+
+          for (let i = 0; i < N; i++) {
+            const k = i % block;
+            const partner = k < span ? i + span : i - span;
+            const y0 = padY + i * rowH;
+            const yPartner = padY + partner * rowH;
+
+            ctx.strokeStyle = isCur ? (k < span ? c1 : c4) : border;
+            ctx.lineWidth = isCur ? 1.8 : 1;
+            ctx.globalAlpha = isCur ? 0.95 : 0.55;
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, yPartner); ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 1.0;
+
+        // Nodes + labels
+        ctx.font = '12px monospace';
+        for (let c = 0; c < cols; c++) {
+          const x = padX + c * colW;
+          for (let i = 0; i < N; i++) {
+            const y = padY + i * rowH;
+            ctx.beginPath();
+            ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = (c === activeStage || c === activeStage + 1) ? c1 : muted;
+            ctx.fill();
+            if (c === 0) {
+              ctx.fillStyle = muted;
+              ctx.textAlign = 'right';
+              ctx.fillText(`X[${bitRev[i]}]`, x - 8, y + 4);
+            } else if (c === cols - 1) {
+              ctx.fillStyle = fg;
+              ctx.textAlign = 'left';
+              ctx.fillText(`h[${i}]`, x + 8, y + 4);
+            }
+          }
+        }
+        ctx.textAlign = 'left';
+      }
+
+      // -----------------------------------------------------------------------
+      // Slide 4: Live Trochoidal Choppiness & Jacobian Foam Canvas
+      // -----------------------------------------------------------------------
+      const chopSlider = document.getElementById('chopSlider');
+      const foamSlider = document.getElementById('foamSlider');
+      const wavePlayBtn = document.getElementById('wavePlayBtn');
+      let wavePlaying = true;
+      let wavePhase = 0;
+
+      wavePlayBtn.addEventListener('click', () => {
+        wavePlaying = !wavePlaying;
+        wavePlayBtn.textContent = wavePlaying ? 'Pause' : 'Play';
+      });
+
+      function drawWave() {
+        const canvas = document.getElementById('waveCanvas');
+        if (!canvas || !canvas.offsetParent) return;
+        const { ctx, w, h } = setupCanvas(canvas);
+
+        const lambda = parseFloat(chopSlider.value);
+        const foamThresh = parseFloat(foamSlider.value);
+        document.getElementById('chopVal').textContent = lambda.toFixed(2);
+        document.getElementById('foamVal').textContent = foamThresh.toFixed(2);
+
+        const fg = getCssVar('--foreground');
+        const muted = getCssVar('--muted-foreground');
+        const border = getCssVar('--border');
+        const c1 = getCssVar('--chart-1');
+        const c2 = getCssVar('--chart-2');
+        const warn = getCssVar('--warning');
+
+        ctx.clearRect(0, 0, w, h);
+
+        const baseY = h * 0.56;
+        const amp1 = 26, k1 = 0.022, w1 = 1.6;
+        const amp2 = 10, k2 = 0.058, w2 = 2.9;
+        const samples = 140;
+
+        // Baseline
+        ctx.strokeStyle = border;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(0, baseY); ctx.lineTo(w, baseY); ctx.stroke();
+        ctx.setLineDash([]);
+
+        let minJ = 10;
+        const pts = [];
+        for (let i = 0; i <= samples; i++) {
+          const x0 = (i / samples) * w;
+          const p1 = k1 * x0 - w1 * wavePhase;
+          const p2 = k2 * x0 - w2 * wavePhase * 1.2;
+          const dy = amp1 * Math.cos(p1) + amp2 * Math.cos(p2);
+          const dx = -(amp1 * Math.sin(p1) + amp2 * Math.sin(p2));
+          const dDx_dx = -(amp1 * k1 * Math.cos(p1) + amp2 * k2 * Math.cos(p2));
+          const J = 1.0 + lambda * dDx_dx;
+          if (J < minJ) minJ = J;
+          pts.push({ x: x0 + lambda * dx, y: baseY - dy, J });
+        }
+        document.getElementById('minJacReadout').textContent = `min J = ${minJ.toFixed(2)}`;
+
+        // Water body fill
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.lineTo(w + 40, h);
+        ctx.lineTo(-40, h);
+        ctx.closePath();
+        ctx.fillStyle = c1;
+        ctx.globalAlpha = 0.22;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        // Wave stroke with foam crest highlighting
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          const isFoam = p0.J < foamThresh;
+          ctx.strokeStyle = isFoam ? fg : c1;
+          ctx.lineWidth = isFoam ? 4.5 : 2.5;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+
+        // Jacobian curve at bottom
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const x = (i / samples) * w;
+          const y = h - 22 - Math.max(-0.5, Math.min(2.0, p.J)) * 22;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = c2;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Threshold line
+        const ty = h - 22 - foamThresh * 22;
+        ctx.strokeStyle = warn;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(w, ty); ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = '12px sans-serif';
+        ctx.fillStyle = fg;
+        ctx.fillText('Bold white crests = Jacobian foam (J < threshold)', 12, 20);
+        ctx.fillStyle = c2;
+        ctx.fillText('— Jacobian J(x)', 12, h - 8);
+        ctx.fillStyle = warn;
+        ctx.fillText('--- FoamThreshold', 120, h - 8);
+      }
+
+      // -----------------------------------------------------------------------
+      // Slide 5: Fresnel & Beer-Lambert Charts
+      // -----------------------------------------------------------------------
+      const iorSlider = document.getElementById('iorSlider');
+      const absSlider = document.getElementById('absSlider');
+
+      function drawOptics() {
+        const fCanvas = document.getElementById('fresnelCanvas');
+        const bCanvas = document.getElementById('beerCanvas');
+        if (!fCanvas || !fCanvas.offsetParent) return;
+
+        const ior = parseFloat(iorSlider.value);
+        const absScale = parseFloat(absSlider.value);
+        const F0 = Math.pow((ior - 1) / (ior + 1), 2);
+        document.getElementById('iorVal').textContent = ior.toFixed(2);
+        document.getElementById('absVal').textContent = `${absScale.toFixed(1)}×`;
+        document.getElementById('f0Readout').textContent = `F₀ = ${(F0 * 100).toFixed(1)}%`;
+
+        const muted = getCssVar('--muted-foreground');
+        const border = getCssVar('--border');
+        const c1 = getCssVar('--chart-1');
+        const c2 = getCssVar('--chart-2');
+        const c5 = getCssVar('--chart-5');
+
+        // Fresnel plot
+        {
+          const { ctx, w, h } = setupCanvas(fCanvas);
+          ctx.clearRect(0, 0, w, h);
+          const padL = 42, padR = 16, padT = 16, padB = 30;
+          const pw = w - padL - padR, ph = h - padT - padB;
+
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          for (let i = 0; i <= 4; i++) {
+            const y = padT + (ph * i) / 4;
+            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+          }
+
+          ctx.beginPath();
+          for (let deg = 0; deg <= 90; deg++) {
+            const cosT = Math.cos((deg * Math.PI) / 180);
+            const F = F0 + (1 - F0) * Math.pow(1 - cosT, 5);
+            const x = padL + (deg / 90) * pw;
+            const y = padT + ph - F * ph;
+            if (deg === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = c1;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.fillStyle = muted;
+          ctx.font = '12px sans-serif';
+          ctx.fillText('100%', 6, padT + 6);
+          ctx.fillText('0%', 16, padT + ph + 4);
+          ctx.fillText('0° (top-down)', padL, h - 8);
+          ctx.fillText('90° (grazing)', padL + pw - 74, h - 8);
+        }
+
+        // Beer-Lambert plot
+        {
+          const { ctx, w, h } = setupCanvas(bCanvas);
+          ctx.clearRect(0, 0, w, h);
+          const padL = 42, padR = 16, padT = 16, padB = 30;
+          const pw = w - padL - padR, ph = h - padT - padB;
+
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          for (let i = 0; i <= 4; i++) {
+            const y = padT + (ph * i) / 4;
+            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+          }
+
+          const channels = [
+            { sigma: 0.45 * absScale, color: c5, label: 'R (0.45)' },
+            { sigma: 0.12 * absScale, color: c2, label: 'G (0.12)' },
+            { sigma: 0.08 * absScale, color: c1, label: 'B (0.08)' }
+          ];
+          const maxD = 12.0;
+
+          channels.forEach((ch, idx) => {
+            ctx.beginPath();
+            for (let i = 0; i <= 100; i++) {
+              const d = (i / 100) * maxD;
+              const T = Math.exp(-ch.sigma * d);
+              const x = padL + (i / 100) * pw;
+              const y = padT + ph - T * ph;
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = ch.color;
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            ctx.fillStyle = ch.color;
+            ctx.font = '12px sans-serif';
+            ctx.fillText(ch.label, padL + pw - 62, padT + 14 + idx * 16);
+          });
+
+          ctx.fillStyle = muted;
+          ctx.font = '12px sans-serif';
+          ctx.fillText('1.0', 14, padT + 6);
+          ctx.fillText('0.0', 14, padT + ph + 4);
+          ctx.fillText('0 m', padL, h - 8);
+          ctx.fillText('Depth (12 m)', padL + pw - 74, h - 8);
+        }
+      }
+
+      [iorSlider, absSlider].forEach((el) => el.addEventListener('input', drawOptics));
+      [chopSlider, foamSlider].forEach((el) => el.addEventListener('input', drawWave));
+
+      function redrawAll() {
+        drawSpectrum();
+        drawButterfly();
+        drawWave();
+        drawOptics();
+      }
+
+      function tick() {
+        if (wavePlaying && currentSlide === 3) {
+          wavePhase += 0.025;
+          drawWave();
+        }
+        requestAnimationFrame(tick);
+      }
+
+      window.addEventListener('resize', redrawAll);
+      window.addEventListener('themechange', redrawAll);
+      if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawAll);
+      }
+      setStage(0);
+      setSlide(0);
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
