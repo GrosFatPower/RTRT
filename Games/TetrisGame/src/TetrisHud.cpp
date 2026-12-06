@@ -1843,13 +1843,17 @@ void TetrisHud::DrawMultiplayerGameplayOverlay( Scene & ioScene )
   const char * p2Name = _MpState->_IsOnlineMatch ? _MpState->_RemotePlayerName.c_str() : "PLAYER 2";
 
   // 1. 3D-Projected Board Headers, Hold/Next Labels, Garbage Danger Meters & Action Banners
-  DrawFrameLabel3DColored(ioScene, originP1 + Vec3( 0.0f, 21.35f, -0.2f), p1Name, _Fonts._HeaderFont, IM_COL32(0, 228, 245, 220), IM_COL32(180, 248, 255, 255));
-  DrawFrameLabel3DColored(ioScene, originP1 + Vec3(-8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, IM_COL32(0, 228, 245, 150));
-  DrawFrameLabel3DColored(ioScene, originP1 + Vec3( 8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, IM_COL32(0, 228, 245, 150));
+  const float sideLabelX     = TetrisSceneManager::kBoardHalfWidth + 3.0f;
+  const float holdNextLabelY = 19.5f * TetrisSceneManager::kCellPitch + 0.98f;
+  const float playerLabelY   = TetrisSceneManager::kBoardInnerTopY + 0.25f;
 
-  DrawFrameLabel3DColored(ioScene, originP2 + Vec3( 0.0f, 21.35f, -0.2f), p2Name, _Fonts._HeaderFont, IM_COL32(255, 150, 45, 220), IM_COL32(255, 230, 190, 255));
-  DrawFrameLabel3DColored(ioScene, originP2 + Vec3(-8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, IM_COL32(255, 150, 45, 150));
-  DrawFrameLabel3DColored(ioScene, originP2 + Vec3( 8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, IM_COL32(255, 150, 45, 150));
+  DrawFrameLabel3DColored(ioScene, originP1 + Vec3( 0.0f,        playerLabelY,   -0.2f), p1Name, _Fonts._HeaderFont, IM_COL32(0, 228, 245, 220), IM_COL32(180, 248, 255, 255));
+  DrawFrameLabel3DColored(ioScene, originP1 + Vec3(-sideLabelX,  holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, IM_COL32(0, 228, 245, 150));
+  DrawFrameLabel3DColored(ioScene, originP1 + Vec3( sideLabelX,  holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, IM_COL32(0, 228, 245, 150));
+
+  DrawFrameLabel3DColored(ioScene, originP2 + Vec3( 0.0f,        playerLabelY,   -0.2f), p2Name, _Fonts._HeaderFont, IM_COL32(255, 150, 45, 220), IM_COL32(255, 230, 190, 255));
+  DrawFrameLabel3DColored(ioScene, originP2 + Vec3(-sideLabelX,  holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, IM_COL32(255, 150, 45, 150));
+  DrawFrameLabel3DColored(ioScene, originP2 + Vec3( sideLabelX,  holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, IM_COL32(255, 150, 45, 150));
 
   DrawGarbageMeter3D(ioScene, originP1, _Logics[0].GetPendingGarbage(), _Fonts._HeaderFont);
   DrawGarbageMeter3D(ioScene, originP2, _Logics[1].GetPendingGarbage(), _Fonts._HeaderFont);
@@ -2010,8 +2014,10 @@ void TetrisHud::DrawGameplayOverlay( const TetrisGameLogic & iLogic, Scene & ioS
   }
 
   // Draw 3D-anchored "HOLD" and "NEXT" headers above the Hold and Next frames
-  DrawFrameLabel3D(ioScene, Vec3(-8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, _Theme);
-  DrawFrameLabel3D(ioScene, Vec3( 8.0f, 20.85f, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, _Theme);
+  const float sideLabelX     = TetrisSceneManager::kBoardHalfWidth + 3.0f;
+  const float holdNextLabelY = 19.5f * TetrisSceneManager::kCellPitch + 0.98f;
+  DrawFrameLabel3D(ioScene, Vec3(-sideLabelX, holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Hold), _Fonts._HeaderFont, _Theme);
+  DrawFrameLabel3D(ioScene, Vec3( sideLabelX, holdNextLabelY, -0.2f), Loc::Tr(LocId::Hud_Next), _Fonts._HeaderFont, _Theme);
 
   ImGuiIO & io = ImGui::GetIO();
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration
