@@ -915,6 +915,22 @@ int SoftwareRasterizer::ReloadScene()
   _InstanceRanges.resize(meshInstances.size());
   _Stats._InputInstances = meshInstances.size();
 
+  size_t totalVertices = 0;
+  size_t totalTriangles = 0;
+  for ( const MeshInstance & meshInst : meshInstances )
+  {
+    if ( ( meshInst._MeshID < 0 ) || ( meshInst._MeshID >= static_cast<int>(meshes.size()) ) )
+      continue;
+    Mesh * curMesh = meshes[meshInst._MeshID];
+    if ( !curMesh || !curMesh -> GetNbFaces() )
+      continue;
+    totalVertices  += curMesh -> GetVertices().size();
+    totalTriangles += curMesh -> GetIndices().size() / 3;
+  }
+  _VertexBuffer.reserve(totalVertices);
+  _VertexSources.reserve(totalVertices);
+  _Triangles.reserve(totalTriangles);
+
   for ( int instID = 0; instID < static_cast<int>(meshInstances.size()); ++instID )
   {
     const MeshInstance & meshInst = meshInstances[instID];
@@ -987,11 +1003,10 @@ int SoftwareRasterizer::ReloadScene()
 
       for ( int j = 0; j < 3; ++j )
       {
-        int idx = 0;
-        if (0 == VertexIDs.count(Vert[j]))
+        const int nextIdx = static_cast<int>(_VertexBuffer.size());
+        auto [it, inserted] = VertexIDs.emplace(Vert[j], nextIdx);
+        if ( inserted )
         {
-          idx = (int)_VertexBuffer.size();
-          VertexIDs[Vert[j]] = idx;
           _VertexBuffer.push_back(Vert[j]);
 
           RasterSourceVertex sourceVertex;
@@ -1001,10 +1016,8 @@ int SoftwareRasterizer::ReloadScene()
           sourceVertex._NormalID = Index[j].y;
           _VertexSources.push_back(sourceVertex);
         }
-        else
-          idx = VertexIDs[Vert[j]];
 
-        tri._Indices[j] = idx;
+        tri._Indices[j] = it -> second;
       }
 
       _Triangles.push_back(tri);

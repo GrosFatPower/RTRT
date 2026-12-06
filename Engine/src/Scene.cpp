@@ -8,6 +8,9 @@
 #include <chrono>
 #include <array>
 #include <algorithm>
+#include <atomic>
+#include <numeric>
+#include <thread>
 
 namespace RTRT
 {
@@ -657,9 +660,22 @@ void Scene::CompileMeshData( Vec2i iTextureArraySize, bool iBuildTextureArray, b
         _CompiledTextureBuckets[0]._Size = maxBucketSize;
       }
 
+      struct TextureBucketWorkItem
+      {
+        Texture * _Texture = nullptr;
+        int _TexID = -1;
+        int _BucketID = 0;
+        int _LayerID = 0;
+        int _ContentWidth = 0;
+        int _ContentHeight = 0;
+      };
+
+      std::vector<TextureBucketWorkItem> workItems;
+      workItems.reserve(MatTextures.size());
       std::array<int, S_TextureBucketCount> bucketLayerCounts = {};
       for ( Texture * curTexture : MatTextures )
       {
+        // 4 component-uchar only
         if ( 4 != curTexture -> GetNbComponents() )
           continue;
         if ( !curTexture -> GetUCData() )
@@ -677,76 +693,94 @@ void Scene::CompileMeshData( Vec2i iTextureArraySize, bool iBuildTextureArray, b
         const int sourceSize = std::max(sourceWidth, sourceHeight);
         const int targetSize = std::min(sourceSize, maxBucketSize);
         const int bucketID = iUseTextureBuckets ? GetTextureBucketID(targetSize) : 0;
-        bucketLayerCounts[bucketID]++;
+        const int bucketSize = _CompiledTextureBuckets[bucketID]._Size;
+        const float resizeScale = std::min(1.f, float(bucketSize) / float(sourceSize));
+        const int contentWidth = std::max(1, int(std::round(float(sourceWidth) * resizeScale)));
+        const int contentHeight = std::max(1, int(std::round(float(sourceHeight) * resizeScale)));
+        const int layerID = bucketLayerCounts[bucketID]++;
+
+        workItems.push_back({ curTexture, texID, bucketID, layerID, contentWidth, contentHeight });
       }
 
       for ( int i = 0; i < S_TextureBucketCount; ++i )
       {
         if ( bucketLayerCounts[i] > 0 )
         {
+          _CompiledTextureBuckets[i]._LayerCount = bucketLayerCounts[i];
           const size_t layerSize = static_cast<size_t>(_CompiledTextureBuckets[i]._Size) * _CompiledTextureBuckets[i]._Size * 4;
           _CompiledTextureBuckets[i]._Pixels.resize(static_cast<size_t>(bucketLayerCounts[i]) * layerSize, 0);
         }
       }
 
-      std::vector<unsigned char> resizedPixels;
-      for ( Texture * curTexture : MatTextures )
+      auto processWorkItem = [&]( const TextureBucketWorkItem & iItem, std::vector<unsigned char> & ioResizedPixels )
       {
-        // 4 component-uchar only
-        if ( 4 != curTexture -> GetNbComponents() )
-          continue;
-        unsigned char * texUCData = curTexture -> GetUCData();
-        if ( !texUCData )
-          continue;
-
-        const int sourceWidth = curTexture -> GetWidth();
-        const int sourceHeight = curTexture -> GetHeight();
-        const int sourceSize = std::max(sourceWidth, sourceHeight);
-        if ( ( sourceWidth <= 0 ) || ( sourceHeight <= 0 ) )
-          continue;
-
-        const int texID = curTexture -> GetTexID();
-        if ( ( texID < 0 ) || ( texID >= static_cast<int>(_TextureArrayMappings.size()) ) )
-          continue;
-
-        const int targetSize = std::min(sourceSize, maxBucketSize);
-        const int bucketID = iUseTextureBuckets ? GetTextureBucketID(targetSize) : 0;
-        CompiledTextureBucket & bucket = _CompiledTextureBuckets[bucketID];
+        const unsigned char * texUCData = iItem._Texture -> GetUCData();
+        const int sourceWidth = iItem._Texture -> GetWidth();
+        const int sourceHeight = iItem._Texture -> GetHeight();
+        CompiledTextureBucket & bucket = _CompiledTextureBuckets[iItem._BucketID];
         const int bucketSize = bucket._Size;
-        const float resizeScale = std::min(1.f, float(bucketSize) / float(sourceSize));
-        const int contentWidth = std::max(1, int(std::round(float(sourceWidth) * resizeScale)));
-        const int contentHeight = std::max(1, int(std::round(float(sourceHeight) * resizeScale)));
 
         const unsigned char * sourcePixels = texUCData;
-        if ( ( contentWidth != sourceWidth ) || ( contentHeight != sourceHeight ) )
+        if ( ( iItem._ContentWidth != sourceWidth ) || ( iItem._ContentHeight != sourceHeight ) )
         {
-          resizedPixels.resize(static_cast<size_t>(contentWidth) * contentHeight * 4);
-          stbir_resize_uint8(texUCData, sourceWidth, sourceHeight, 0, resizedPixels.data(), contentWidth, contentHeight, 0, 4);
-          sourcePixels = resizedPixels.data();
+          ioResizedPixels.resize(static_cast<size_t>(iItem._ContentWidth) * iItem._ContentHeight * 4);
+          stbir_resize_uint8(texUCData, sourceWidth, sourceHeight, 0, ioResizedPixels.data(), iItem._ContentWidth, iItem._ContentHeight, 0, 4);
+          sourcePixels = ioResizedPixels.data();
         }
 
         const size_t layerSize = static_cast<size_t>(bucketSize) * bucketSize * 4;
-        const int layerID = bucket._LayerCount++;
-        const size_t layerOffset = static_cast<size_t>(layerID) * layerSize;
+        const size_t layerOffset = static_cast<size_t>(iItem._LayerID) * layerSize;
         unsigned char * layerPixels = bucket._Pixels.data() + layerOffset;
-        for ( int y = 0; y < contentHeight; ++y )
+        for ( int y = 0; y < iItem._ContentHeight; ++y )
         {
           unsigned char * dstRow = layerPixels + ( y * bucketSize * 4 );
-          const unsigned char * srcRow = sourcePixels + ( y * contentWidth * 4 );
-          std::copy(srcRow, srcRow + contentWidth * 4, dstRow);
-          for ( int x = contentWidth; x < bucketSize; ++x )
-            std::copy(dstRow + ( contentWidth - 1 ) * 4, dstRow + contentWidth * 4, dstRow + x * 4);
+          const unsigned char * srcRow = sourcePixels + ( y * iItem._ContentWidth * 4 );
+          std::copy(srcRow, srcRow + iItem._ContentWidth * 4, dstRow);
+          for ( int x = iItem._ContentWidth; x < bucketSize; ++x )
+            std::copy(dstRow + ( iItem._ContentWidth - 1 ) * 4, dstRow + iItem._ContentWidth * 4, dstRow + x * 4);
         }
-        for ( int y = contentHeight; y < bucketSize; ++y )
+        for ( int y = iItem._ContentHeight; y < bucketSize; ++y )
         {
           unsigned char * dstRow = layerPixels + ( y * bucketSize * 4 );
-          const unsigned char * srcRow = layerPixels + ( contentHeight - 1 ) * bucketSize * 4;
+          const unsigned char * srcRow = layerPixels + ( iItem._ContentHeight - 1 ) * bucketSize * 4;
           std::copy(srcRow, srcRow + bucketSize * 4, dstRow);
         }
 
-        _TextureArrayMappings[texID] = { bucketID, layerID, contentWidth, contentHeight };
-        _NbCompiledTex++;
+        _TextureArrayMappings[iItem._TexID] = { iItem._BucketID, iItem._LayerID, iItem._ContentWidth, iItem._ContentHeight };
+      };
+
+      const unsigned int hwThreads = std::max(1u, std::thread::hardware_concurrency());
+      const size_t nbTexWorkers = std::min<size_t>(workItems.size(), hwThreads);
+      if ( nbTexWorkers <= 1 )
+      {
+        std::vector<unsigned char> resizedPixels;
+        for ( const TextureBucketWorkItem & item : workItems )
+          processWorkItem(item, resizedPixels);
       }
+      else
+      {
+        std::atomic<size_t> nextItem{ 0 };
+        auto workerLoop = [&]()
+        {
+          std::vector<unsigned char> resizedPixels;
+          while ( true )
+          {
+            const size_t idx = nextItem.fetch_add(1, std::memory_order_relaxed);
+            if ( idx >= workItems.size() )
+              break;
+            processWorkItem(workItems[idx], resizedPixels);
+          }
+        };
+
+        std::vector<std::thread> workers;
+        workers.reserve(nbTexWorkers - 1);
+        for ( size_t t = 1; t < nbTexWorkers; ++t )
+          workers.emplace_back(workerLoop);
+        workerLoop();
+        for ( std::thread & worker : workers )
+          worker.join();
+      }
+      _NbCompiledTex = static_cast<int>(workItems.size());
 
       size_t baseMemory = 0;
       std::cout << "Scene : " << ( iUseTextureBuckets ? "Texture buckets" : "Texture array" );
@@ -767,6 +801,50 @@ void Scene::CompileMeshData( Vec2i iTextureArraySize, bool iBuildTextureArray, b
     if ( 0 != RebuildTLASData() )
       std::cout << "Scene : ERROR. Unable to rebuild TLAS data" << std::endl;
 
+    const unsigned int hwThreads = std::max(1u, std::thread::hardware_concurrency());
+    const size_t nbBvhWorkers = std::min<size_t>(_Meshes.size(), hwThreads);
+    if ( nbBvhWorkers <= 1 )
+    {
+      for ( Mesh * mesh : _Meshes )
+      {
+        if ( mesh )
+          mesh -> BuildBvh();
+      }
+    }
+    else
+    {
+      // Longest-processing-time-first ordering minimizes tail latency across threads
+      std::vector<size_t> buildOrder(_Meshes.size());
+      std::iota(buildOrder.begin(), buildOrder.end(), 0);
+      std::sort(buildOrder.begin(), buildOrder.end(), [&]( size_t iA, size_t iB ) {
+        const size_t facesA = _Meshes[iA] ? static_cast<size_t>(_Meshes[iA] -> GetNbFaces()) : 0;
+        const size_t facesB = _Meshes[iB] ? static_cast<size_t>(_Meshes[iB] -> GetNbFaces()) : 0;
+        return facesA > facesB;
+      });
+
+      std::atomic<size_t> nextMesh{ 0 };
+      auto workerLoop = [&]()
+      {
+        while ( true )
+        {
+          const size_t orderIdx = nextMesh.fetch_add(1, std::memory_order_relaxed);
+          if ( orderIdx >= buildOrder.size() )
+            break;
+          Mesh * mesh = _Meshes[buildOrder[orderIdx]];
+          if ( mesh )
+            mesh -> BuildBvh();
+        }
+      };
+
+      std::vector<std::thread> workers;
+      workers.reserve(nbBvhWorkers - 1);
+      for ( size_t t = 1; t < nbBvhWorkers; ++t )
+        workers.emplace_back(workerLoop);
+      workerLoop();
+      for ( std::thread & worker : workers )
+        worker.join();
+    }
+
     size_t totalBLASNodes = 0;
     size_t totalBLASVertices = 0;
     size_t totalBLASNormals = 0;
@@ -774,7 +852,6 @@ void Scene::CompileMeshData( Vec2i iTextureArraySize, bool iBuildTextureArray, b
     size_t totalBLASIndices = 0;
     for ( Mesh * mesh : _Meshes )
     {
-      mesh -> BuildBvh();
       std::shared_ptr<GpuBLAS> curBLAS = mesh -> GetBvh();
       totalBLASNodes    += curBLAS -> _Nodes.size();
       totalBLASVertices += mesh -> GetVertices().size();

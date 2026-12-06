@@ -1184,6 +1184,7 @@ int DeferredRenderer::ReloadScene()
 
     // Map each (posIdx, normIdx, uvIdx) triplet to a unique GPU vertex
     std::unordered_map<IndexTriplet, uint32_t, IndexTripletHash> indexMap;
+    indexMap.reserve(srcPos.size());
     std::vector<GPUMeshVertex> & outVertices = _MeshCPUVertices[mi];
     std::vector<MeshVertexSource> & outSources = _MeshVertexSources[mi];
     std::vector<uint32_t> outIndices;
@@ -1196,10 +1197,11 @@ int DeferredRenderer::ReloadScene()
       const Vec3i & triIdx = srcIdx[k];
 
       IndexTriplet key{ triIdx.x, triIdx.y, triIdx.z };
-      auto it = indexMap.find(key);
-      if ( it != indexMap.end() )
+      const uint32_t nextIndex = static_cast<uint32_t>(outVertices.size());
+      auto [it, inserted] = indexMap.emplace(key, nextIndex);
+      if ( !inserted )
       {
-        outIndices.push_back(static_cast<uint32_t>(it -> second));
+        outIndices.push_back(it -> second);
       }
       else
       {
@@ -1222,11 +1224,9 @@ int DeferredRenderer::ReloadScene()
         else
           v._UV = Vec2(0.f);
 
-        uint32_t newIndex = static_cast<uint32_t>(outVertices.size());
         outVertices.push_back(v);
         outSources.push_back({ key.v, key.n });
-        indexMap.emplace(key, newIndex);
-        outIndices.push_back(newIndex);
+        outIndices.push_back(nextIndex);
       }
     }
 

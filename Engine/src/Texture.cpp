@@ -1,6 +1,7 @@
 #include "Texture.h"
 #include <iostream>
 #include <cmath>
+#include <cstdlib>
 #include <algorithm>
 
 #ifndef STB_IMAGE_IMPLEMENTATION
@@ -75,8 +76,10 @@ Texture::Texture(const std::string & iTexName, unsigned char * iTexData, int iWi
 , _Height(iHeight)
 , _NbComponents(iNbComponents)
 {
-  _TexData = new unsigned char[iWidth * iHeight * iNbComponents];
-  memcpy(_TexData, iTexData, iWidth * iHeight * iNbComponents);
+  const size_t byteCount = static_cast<size_t>(iWidth) * static_cast<size_t>(iHeight) * static_cast<size_t>(iNbComponents);
+  _TexData = static_cast<unsigned char *>(std::malloc(byteCount));
+  if ( _TexData && iTexData && ( byteCount > 0 ) )
+    memcpy(_TexData, iTexData, byteCount);
 }
 
 // ----------------------------------------------------------------------------
