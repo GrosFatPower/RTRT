@@ -11,21 +11,17 @@
 
 #include "MathUtil.h"
 
-#include <functional>
-#include <vector>
+#include <array>
 
 namespace RTRT
 {
 
-using Predicate = std::function<bool(const Vec4&)>;
-using Clip = std::function<void(Vec4&)>;
+using Predicate = bool (*)( const Vec4 & );
+using Clip      = void (*)( Vec4 & );
 
 struct Polygon
 {
-  Polygon()
-  {
-    _Points.reserve(3);
-  }
+  static constexpr int S_MaxPoints = 12;
 
   struct Point
   {
@@ -33,24 +29,30 @@ struct Polygon
     Vec3 _Distances; // Distances used for linear interpolation between segment and frustum plane
   };
 
-  int Size() const { return static_cast<int>(_Points.size()); }
-  void Clear() { _Points.clear(); }
+  int Size() const { return _Size; }
+  void Clear() { _Size = 0; }
 
-  void Add( const Point & iP ) { _Points.emplace_back(iP); }
+  void Add( const Point & iP )
+  {
+    if ( _Size < S_MaxPoints )
+      _Points[_Size++] = iP;
+  }
 
   Point & operator []( const size_t iInd ) { return _Points[iInd]; }
-  const Point& operator [](const size_t iInd) const { return _Points[iInd]; }
+  const Point & operator []( const size_t iInd ) const { return _Points[iInd]; }
 
-  void SetFromTriangle( const Vec4 & iV0, const Vec4 & iV1, const Vec4 & iV2)
+  void SetFromTriangle( const Vec4 & iV0, const Vec4 & iV1, const Vec4 & iV2 )
   {
-    _Points.emplace_back(Point{ iV0, { 1.f, 0.f, 0.f } });
-    _Points.emplace_back(Point{ iV1, { 0.f, 1.f, 0.f } });
-    _Points.emplace_back(Point{ iV2, { 0.f, 0.f, 1.f } });
+    _Points[0] = Point{ iV0, { 1.f, 0.f, 0.f } };
+    _Points[1] = Point{ iV1, { 0.f, 1.f, 0.f } };
+    _Points[2] = Point{ iV2, { 0.f, 0.f, 1.f } };
+    _Size = 3;
   }
 
 private:
 
-  std::vector<Point> _Points;
+  std::array<Point, S_MaxPoints> _Points;
+  int _Size = 0;
 };
 
 enum ClipCode
@@ -82,7 +84,7 @@ private:
   /**
     * Clip polygon with given clip plane
     */
-  static Polygon ClipPlane( uint32_t iClipPlane, const Polygon &, const Predicate &, const Clip & );
+  static void ClipPlane( uint32_t iClipPlane, const Polygon & iInPolygon, Polygon & oOutPolygon, Predicate iIsInside, Clip iClip );
 
   /**
     * Clipping dot products
