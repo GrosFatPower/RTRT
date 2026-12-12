@@ -129,13 +129,14 @@ struct LightComponent
 // ----------------------------------------------------------------------------
 struct CameraComponent
 {
-  float  _FovY         = 60.0f;
-  float  _Near         = 0.1f;
-  float  _Far          = 200.0f;
-  bool   _Orthographic = false;
-  float  _OrthoHeight  = 10.0f;
-  bool   _Active       = false;
-  Mat4x4 _PrevViewProj = Mat4x4(1.0f);
+  float  _FovY          = 60.0f;
+  float  _Near          = 0.1f;
+  float  _Far           = 200.0f;
+  float  _OrbitDistance = 0.0f;
+  bool   _Orthographic  = false;
+  float  _OrthoHeight   = 10.0f;
+  bool   _Active        = false;
+  Mat4x4 _PrevViewProj  = Mat4x4(1.0f);
 };
 
 // ----------------------------------------------------------------------------

@@ -286,7 +286,7 @@ bool Loader::LoadScene( const std::string & iFilename,
     oWorld.AddLight(entity, light);
   }
 
-  // 8. Import Camera (preserving authored position + Right/Up/-Forward orientation)
+  // 8. Import Camera (preserving authored position + right-handed Right/Up/-Forward orientation & orbit distance)
   {
     const RTRT::Camera & srcCam = legacyScene.GetCamera();
     const Core::EntityHandle camEntity = oWorld.CreateEntity("MainCamera");
@@ -295,17 +295,18 @@ bool Loader::LoadScene( const std::string & iFilename,
       t->_LocalPos = srcCam.GetPos();
       const Vec3 f = glm::normalize(srcCam.GetForward());
       const Vec3 r = glm::normalize(srcCam.GetRight());
-      const Vec3 u = glm::normalize(glm::cross(f, r));
+      const Vec3 u = glm::normalize(glm::cross(r, f));
       const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(r, u, -f)));
       t->_LocalRot = Vec4(q.x, q.y, q.z, q.w);
       t->_Dirty    = true;
     }
     World::CameraComponent cam;
-    cam._FovY         = srcCam.GetFOVInDegrees();
+    cam._FovY          = srcCam.GetFOVInDegrees();
     srcCam.GetZNearFar(cam._Near, cam._Far);
-    cam._Orthographic = srcCam.IsOrthographic();
-    cam._OrthoHeight  = srcCam.GetOrthographicHeight();
-    cam._Active       = true;
+    cam._OrbitDistance = std::max(0.05f, srcCam.GetRadius());
+    cam._Orthographic  = srcCam.IsOrthographic();
+    cam._OrthoHeight   = srcCam.GetOrthographicHeight();
+    cam._Active        = true;
     oWorld.AddCamera(camEntity, cam);
   }
 

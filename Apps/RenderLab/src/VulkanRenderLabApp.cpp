@@ -242,7 +242,8 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
   const float sceneRadius = hasBounds ? std::max(0.5f, glm::length(bMax - bMin) * 0.5f) : 3.0f;
   _MoveSpeed = std::max(0.5f, sceneRadius * 0.75f);
 
-  // Use imported active camera if present, else auto-frame scene bounds
+  // Use imported active camera if present, else auto-frame scene bounds.
+  // Note: RTRT::Camera::Initialize takes horizontal FOV in DEGREES (not radians).
   const Core::EntityHandle camEnt = _World.GetActiveCameraEntity();
   if ( camEnt.IsValid() )
   {
@@ -253,15 +254,24 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
       const Vec3 pos = camTr->_LocalPos;
       const glm::quat q(camTr->_LocalRot.w, camTr->_LocalRot.x, camTr->_LocalRot.y, camTr->_LocalRot.z);
       const Vec3 forward = glm::normalize(q * Vec3(0.0f, 0.0f, -1.0f));
-      const float dist   = std::max(0.5f, glm::length(sceneCenter - pos));
-      _Camera.Initialize(pos, pos + forward * dist, glm::radians(camComp->_FovY));
+      const float dist   = ( camComp->_OrbitDistance > 0.0f )
+        ? camComp->_OrbitDistance
+        : std::max(0.5f, glm::length(sceneCenter - pos));
+      const float fovDeg = ( camComp->_FovY > 1.0f ) ? camComp->_FovY : 60.0f;
+
+      _Camera.SetCameraMode(CameraMode::Orbit);
+      _Camera.Initialize(pos, pos + forward * dist, fovDeg);
+      _Camera.SetProjection(camComp->_Orthographic ? CameraProjection::Orthographic : CameraProjection::Perspective);
+      _Camera.SetOrthographicHeight(camComp->_OrthoHeight);
       _Camera.SetZNearFar(std::max(0.01f, camComp->_Near), std::max(10.0f, camComp->_Far));
     }
   }
   else
   {
     const Vec3 eye = sceneCenter + Vec3(0.0f, sceneRadius * 0.4f, sceneRadius * 2.2f);
-    _Camera.Initialize(eye, sceneCenter, glm::radians(60.0f));
+    _Camera.SetCameraMode(CameraMode::Orbit);
+    _Camera.Initialize(eye, sceneCenter, 60.0f);
+    _Camera.SetProjection(CameraProjection::Perspective);
     _Camera.SetZNearFar(std::max(0.01f, sceneRadius * 0.01f), std::max(100.0f, sceneRadius * 20.0f));
   }
 
@@ -304,43 +314,143 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
     return;
 
   ImGuiIO & io = ImGui::GetIO();
+  GLFWwindow * win = ioContext._Window.get();
   bool camMoved = false;
+
+  const bool rmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Right);
+  const bool mmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+  const bool lmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  const bool altDown = ( glfwGetKey(win, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ) ||
+                       ( glfwGetKey(win, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS );
+
+  if ( !mmbDown )
+  {
+    _MiddleLeftWasDown = false;
+    _MiddleZoomLatch   = false;
+  }
+
+  // Match RenderLab (Test5) camera modes:
+  // - Right mouse held: FreeLook in-place look + WASD/EQ fly
+  // - Otherwise: Orbit around pivot
+  _Camera.SetCameraMode(rmbDown ? CameraMode::FreeLook : CameraMode::Orbit);
 
   if ( !io.WantCaptureMouse && !ImGuizmo::IsUsing() )
   {
-    if ( ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f) )
+    const float dx = io.MouseDelta.x;
+    const float dy = io.MouseDelta.y;
+    const bool hasDelta = ( std::abs(dx) > 0.0f ) || ( std::abs(dy) > 0.0f );
+
+    if ( rmbDown )
     {
-      if ( ( std::abs(io.MouseDelta.x) > 0.0f ) || ( std::abs(io.MouseDelta.y) > 0.0f ) )
+      if ( hasDelta )
       {
-        _Camera.OffsetOrientations(io.MouseDelta.x * 0.25f, -io.MouseDelta.y * 0.25f);
+        _Camera.OffsetOrientations(1.0f * dx, -0.5f * dy);
         camMoved = true;
       }
     }
-    if ( ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f) )
+    else if ( mmbDown )
     {
-      const float panScale = _MoveSpeed * 0.003f;
-      _Camera.Strafe(-io.MouseDelta.x * panScale, io.MouseDelta.y * panScale);
+      if ( lmbDown )
+      {
+        _MiddleLeftWasDown = true;
+        if ( hasDelta )
+        {
+          _Camera.OffsetOrientations(1.0f * dx, -0.5f * dy);
+          camMoved = true;
+        }
+      }
+      else if ( _MiddleLeftWasDown || _MiddleZoomLatch )
+      {
+        _MiddleZoomLatch = true;
+        if ( std::abs(dy) > 0.0f )
+        {
+          const float zoomScale = 0.01f * std::max(0.25f, _Camera.GetRadius() * 0.2f);
+          const float newRadius = _Camera.GetRadius() + zoomScale * dy;
+          if ( newRadius > 0.02f )
+          {
+            _Camera.SetRadius(newRadius);
+            camMoved = true;
+          }
+        }
+      }
+      else if ( hasDelta )
+      {
+        // Note: Camera::Strafe internally computes (_Right * -iDx + _Up * iDy)
+        const float panScale = 0.01f * std::max(0.2f, _Camera.GetRadius() * 0.2f);
+        _Camera.Strafe(panScale * dx, panScale * dy);
+        camMoved = true;
+      }
+    }
+    else if ( altDown && lmbDown && hasDelta )
+    {
+      _Camera.OffsetOrientations(1.0f * dx, -0.5f * dy);
       camMoved = true;
     }
+
     if ( std::abs(io.MouseWheel) > 1e-4f )
     {
-      _Camera.Walk(io.MouseWheel * _MoveSpeed * 0.25f);
+      const float wheel = _InvertScrollZoom ? -io.MouseWheel : io.MouseWheel;
+      if ( _Camera.IsOrthographic() )
+      {
+        _Camera.SetOrthographicHeight(std::max(0.05f, _Camera.GetOrthographicHeight() * (1.0f - wheel * 0.12f)));
+      }
+      else
+      {
+        const float newRadius = std::max(0.05f, _Camera.GetRadius() * (1.0f - wheel * 0.12f));
+        _Camera.SetRadius(newRadius);
+      }
       camMoved = true;
     }
   }
 
   if ( !io.WantCaptureKeyboard )
   {
-    GLFWwindow * win = ioContext._Window.get();
+    if ( glfwGetKey(win, GLFW_KEY_ESCAPE) == GLFW_PRESS )
+      ioContext._ShouldQuit = true;
+
     const float boost = ( glfwGetKey(win, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ) ? 3.0f : 1.0f;
     const float step  = _MoveSpeed * boost * iDeltaTime;
 
-    if ( glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS ) { _Camera.Walk( step);      camMoved = true; }
-    if ( glfwGetKey(win, GLFW_KEY_S) == GLFW_PRESS ) { _Camera.Walk(-step);      camMoved = true; }
-    if ( glfwGetKey(win, GLFW_KEY_D) == GLFW_PRESS ) { _Camera.Strafe( step, 0); camMoved = true; }
-    if ( glfwGetKey(win, GLFW_KEY_A) == GLFW_PRESS ) { _Camera.Strafe(-step, 0); camMoved = true; }
-    if ( glfwGetKey(win, GLFW_KEY_E) == GLFW_PRESS ) { _Camera.Strafe(0,  step); camMoved = true; }
-    if ( glfwGetKey(win, GLFW_KEY_Q) == GLFW_PRESS ) { _Camera.Strafe(0, -step); camMoved = true; }
+    if ( rmbDown )
+    {
+      // FreeLook fly movement while Right Mouse Button is held
+      if ( glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS ) { _Camera.Walk( step);       camMoved = true; }
+      if ( glfwGetKey(win, GLFW_KEY_S) == GLFW_PRESS ) { _Camera.Walk(-step);       camMoved = true; }
+      if ( glfwGetKey(win, GLFW_KEY_A) == GLFW_PRESS ) { _Camera.Strafe( step, 0);  camMoved = true; }
+      if ( glfwGetKey(win, GLFW_KEY_D) == GLFW_PRESS ) { _Camera.Strafe(-step, 0);  camMoved = true; }
+      if ( glfwGetKey(win, GLFW_KEY_E) == GLFW_PRESS ) { _Camera.Strafe(0,  step);  camMoved = true; }
+      if ( glfwGetKey(win, GLFW_KEY_Q) == GLFW_PRESS ) { _Camera.Strafe(0, -step);  camMoved = true; }
+    }
+    else
+    {
+      // Orbit mode keyboard controls (matching Test5)
+      if ( glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS )
+      {
+        if ( _Camera.IsOrthographic() )
+          _Camera.SetOrthographicHeight(std::max(0.05f, _Camera.GetOrthographicHeight() - step));
+        else
+          _Camera.SetRadius(std::max(0.05f, _Camera.GetRadius() - step));
+        camMoved = true;
+      }
+      if ( glfwGetKey(win, GLFW_KEY_S) == GLFW_PRESS )
+      {
+        if ( _Camera.IsOrthographic() )
+          _Camera.SetOrthographicHeight(_Camera.GetOrthographicHeight() + step);
+        else
+          _Camera.SetRadius(_Camera.GetRadius() + step);
+        camMoved = true;
+      }
+      if ( glfwGetKey(win, GLFW_KEY_A) == GLFW_PRESS )
+      {
+        _Camera.OffsetOrientations(100.0f * iDeltaTime, 0.0f);
+        camMoved = true;
+      }
+      if ( glfwGetKey(win, GLFW_KEY_D) == GLFW_PRESS )
+      {
+        _Camera.OffsetOrientations(-100.0f * iDeltaTime, 0.0f);
+        camMoved = true;
+      }
+    }
   }
 
   if ( camMoved )
@@ -511,6 +621,21 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         _OidnTriggeredAtCap = false;
       }
       ImGui::SliderFloat("Camera Speed", &_MoveSpeed, 0.2f, 50.0f, "%.1f");
+      float fovDeg = _Camera.GetFOVInDegrees();
+      if ( ImGui::SliderFloat("Horizontal FOV", &fovDeg, 15.0f, 120.0f, "%.1f deg") )
+      {
+        _Camera.SetFOVInDegrees(fovDeg);
+        _PathTracer.ResetAccumulation();
+        _OidnTriggeredAtCap = false;
+      }
+      ImGui::Checkbox("Invert Scroll Zoom", &_InvertScrollZoom);
+      if ( ImGui::TreeNode("Camera Controls") )
+      {
+        ImGui::BulletText("Right mouse: free-look rotation (+ W/A/S/D/E/Q fly)");
+        ImGui::BulletText("Middle mouse: pan | Middle+Left or Alt+Left: orbit");
+        ImGui::BulletText("Mouse wheel or W/S: zoom | A/D: orbit yaw");
+        ImGui::TreePop();
+      }
 
       ImGui::Separator();
 
@@ -644,6 +769,12 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
   const uint32_t h = static_cast<uint32_t>(std::max(1, ioContext._Height));
   const float aspect = static_cast<float>(w) / static_cast<float>(h);
 
+  // RTRT::Camera::_FOV is horizontal FOV in radians; convert to vertical FOV for projection & raygen
+  const float hFovRad = _Camera.GetFOV();
+  const float vFovRad = ( aspect > 1.0f )
+    ? ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) / aspect) )
+    : ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) * aspect) );
+
   if ( _ActivePipeline == ActivePipeline::HybridDeferred )
   {
     Mat4x4 view(1.0f);
@@ -652,7 +783,17 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     float zFar  = 200.0f;
     _Camera.GetZNearFar(zNear, zFar);
 
-    Mat4x4 proj = glm::perspectiveRH_ZO(_Camera.GetFOV(), aspect, std::max(0.005f, zNear), std::max(1.0f, zFar));
+    Mat4x4 proj(1.0f);
+    if ( _Camera.IsOrthographic() )
+    {
+      const float halfH = _Camera.GetOrthographicHeight() * 0.5f;
+      const float halfW = halfH * aspect;
+      proj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, std::max(0.005f, zNear), std::max(1.0f, zFar));
+    }
+    else
+    {
+      proj = glm::perspectiveRH_ZO(vFovRad, aspect, std::max(0.005f, zNear), std::max(1.0f, zFar));
+    }
     proj[1][1] *= -1.0f; // Vulkan NDC Y-down
 
     const Mat4x4 viewProj = proj * view;
@@ -689,7 +830,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     ptCam._CameraForward   = glm::normalize(_Camera.GetForward());
     ptCam._CameraRight     = glm::normalize(_Camera.GetRight());
     ptCam._CameraUp        = glm::normalize(_Camera.GetUp());
-    ptCam._FovYDegrees     = _Camera.GetFOVInDegrees();
+    ptCam._FovYDegrees     = glm::degrees(vFovRad);
     ptCam._BackgroundColor = _BackgroundColor;
     ptCam._Exposure        = _Exposure;
     ptCam._ToneMapping     = _ToneMapping;

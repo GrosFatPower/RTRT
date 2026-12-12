@@ -89,6 +89,9 @@ private:
   Mat4x4                        _PrevViewProj      = Mat4x4(1.0f);
   bool                          _PrevViewProjValid = false;
   float                         _MoveSpeed         = 5.0f;
+  bool                          _MiddleLeftWasDown = false;
+  bool                          _MiddleZoomLatch   = false;
+  bool                          _InvertScrollZoom  = false;
 
   ActivePipeline                _ActivePipeline    = ActivePipeline::HybridDeferred;
   Render::DeferredHybridSettings _HybridSettings;

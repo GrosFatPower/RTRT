@@ -246,12 +246,13 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
     if ( const CameraComponent * cam = iWorld.GetCamera(entity) )
     {
       e["camera"] = {
-        { "fovY",         cam->_FovY         },
-        { "near",         cam->_Near         },
-        { "far",          cam->_Far          },
-        { "orthographic", cam->_Orthographic },
-        { "orthoHeight",  cam->_OrthoHeight  },
-        { "active",       cam->_Active       }
+        { "fovY",          cam->_FovY          },
+        { "near",          cam->_Near          },
+        { "far",           cam->_Far           },
+        { "orbitDistance", cam->_OrbitDistance },
+        { "orthographic",  cam->_Orthographic  },
+        { "orthoHeight",   cam->_OrthoHeight   },
+        { "active",        cam->_Active        }
       };
     }
 
@@ -449,12 +450,13 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
     {
       const Json & cj = ej["camera"];
       CameraComponent cam;
-      cam._FovY         = cj.value("fovY", cam._FovY);
-      cam._Near         = cj.value("near", cam._Near);
-      cam._Far          = cj.value("far", cam._Far);
-      cam._Orthographic = cj.value("orthographic", cam._Orthographic);
-      cam._OrthoHeight  = cj.value("orthoHeight", cam._OrthoHeight);
-      cam._Active       = cj.value("active", cam._Active);
+      cam._FovY          = cj.value("fovY", cam._FovY);
+      cam._Near          = cj.value("near", cam._Near);
+      cam._Far           = cj.value("far", cam._Far);
+      cam._OrbitDistance = cj.value("orbitDistance", cam._OrbitDistance);
+      cam._Orthographic  = cj.value("orthographic", cam._Orthographic);
+      cam._OrthoHeight   = cj.value("orthoHeight", cam._OrthoHeight);
+      cam._Active        = cj.value("active", cam._Active);
       ioWorld.AddCamera(entity, cam);
     }
 

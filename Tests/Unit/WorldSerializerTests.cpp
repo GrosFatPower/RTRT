@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <glm/gtc/quaternion.hpp>
 #include <iostream>
 
 namespace RTRT::Tests
@@ -210,6 +211,41 @@ bool TestUnifiedAssetsLoader()
   {
     std::cerr << "Unit test failed: Assets::Loader::LoadScene did not populate EntityWorld & Registry." << std::endl;
     return false;
+  }
+
+  // Verify authored .scene camera pose, right-handed basis (up = +Y), FOV in degrees, and orbit distance
+  {
+    EntityWorld boxWorld;
+    Registry boxAssets;
+    RenderSettings boxSettings;
+    if ( !Assets::Loader::LoadScene(PathUtils::GetAssetPath("TexturedBox.scene"), boxWorld, boxAssets, boxSettings) )
+    {
+      std::cerr << "Unit test failed: Assets::Loader::LoadScene failed on TexturedBox.scene." << std::endl;
+      return false;
+    }
+
+    const EntityHandle camEnt = boxWorld.GetActiveCameraEntity();
+    const TransformComponent * camTr = boxWorld.GetTransform(camEnt);
+    const CameraComponent * camComp  = boxWorld.GetCamera(camEnt);
+    if ( !camTr || !camComp )
+    {
+      std::cerr << "Unit test failed: TexturedBox.scene missing active camera." << std::endl;
+      return false;
+    }
+
+    const glm::quat q(camTr->_LocalRot.w, camTr->_LocalRot.x, camTr->_LocalRot.y, camTr->_LocalRot.z);
+    const Vec3 forward = q * Vec3(0.0f, 0.0f, -1.0f);
+    const Vec3 up      = q * Vec3(0.0f, 1.0f, 0.0f);
+
+    if ( !Near3(camTr->_LocalPos, Vec3(0.0f, 0.0f, -5.0f))
+      || !Near3(forward, Vec3(0.0f, 0.0f, 1.0f), 1e-3f)
+      || !Near3(up, Vec3(0.0f, 1.0f, 0.0f), 1e-3f)
+      || ( std::abs(camComp->_FovY - 80.0f) > 1e-3f )
+      || ( std::abs(camComp->_OrbitDistance - 5.0f) > 1e-3f ) )
+    {
+      std::cerr << "Unit test failed: TexturedBox.scene camera pose/FOV/orbitDistance mismatch." << std::endl;
+      return false;
+    }
   }
 
   return true;
