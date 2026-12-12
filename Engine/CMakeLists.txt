@@ -1,5 +1,5 @@
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS ./src/*.cpp)
-file(GLOB_RECURSE ENGINE_HEADERS CONFIGURE_DEPENDS ./src/*.h ./src/*.hxx)
+file(GLOB_RECURSE ENGINE_HEADERS CONFIGURE_DEPENDS ./src/*.h ./src/*.hxx ./include/*.h ./include/*.hxx)
 file(GLOB_RECURSE EXT_SOURCE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Dependencies/RadeonRays/*.cpp)
 file(GLOB_RECURSE EXT_HEADER CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Dependencies/RadeonRays/*.h)
 
@@ -15,6 +15,7 @@ add_library(RTRTCore STATIC
 
 target_include_directories(RTRTCore
   PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/Dependencies/glfw/include
     ${CMAKE_SOURCE_DIR}/Dependencies/glm
@@ -45,8 +46,8 @@ elseif(ARCH_X64)
 endif()
 
 target_compile_features(RTRTCore
-  PRIVATE
-    cxx_std_17
+  PUBLIC
+    cxx_std_20
 )
 
 if(APPLE)

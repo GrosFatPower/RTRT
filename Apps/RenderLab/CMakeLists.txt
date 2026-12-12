@@ -26,7 +26,7 @@ target_compile_definitions(RenderLab
 
 target_compile_features(RenderLab
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(RenderLab

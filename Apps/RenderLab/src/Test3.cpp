@@ -1875,7 +1875,7 @@ bool Test3::RenderToFile( const std::filesystem::path & iFilepath )
   if ( glCheckFramebufferStatus( GL_FRAMEBUFFER ) != GL_FRAMEBUFFER_COMPLETE )
   {
     glDeleteTextures( 1, &frameCaptureTextureID );
-    std::cout << "ERROR : Failed to save capture in " << iFilepath.c_str() << std::endl;
+    std::cout << "ERROR : Failed to save capture in " << iFilepath.string() << std::endl;
     return false;
   }
 

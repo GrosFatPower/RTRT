@@ -1,5 +1,5 @@
-file(GLOB TEST_SOURCE CONFIGURE_DEPENDS ./*.cpp)
-file(GLOB TEST_HEADER CONFIGURE_DEPENDS ./*.h)
+file(GLOB TEST_SOURCE CONFIGURE_DEPENDS ./*.cpp ./Unit/*.cpp)
+file(GLOB TEST_HEADER CONFIGURE_DEPENDS ./*.h ./Unit/*.h)
 
 source_group("tests" FILES ${TEST_SOURCE} ${TEST_HEADER})
 
@@ -21,7 +21,7 @@ target_compile_definitions(RenderRegression
 
 target_compile_features(RenderRegression
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(RenderRegression

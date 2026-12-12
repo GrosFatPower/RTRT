@@ -26,7 +26,7 @@ target_compile_definitions(FpsGameCore
 
 target_compile_features(FpsGameCore
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(FpsGameCore
@@ -56,7 +56,7 @@ target_compile_definitions(FpsGame
 
 target_compile_features(FpsGame
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(FpsGame
