@@ -20,6 +20,15 @@ class CommandList;
 // Device (Vulkan 1.3 Thin Wrapper, PIMPL-isolated)
 // ----------------------------------------------------------------------------
 
+struct VulkanNativeHandles
+{
+  void *   _Instance            = nullptr;
+  void *   _PhysicalDevice      = nullptr;
+  void *   _Device              = nullptr;
+  void *   _GraphicsQueue       = nullptr;
+  uint32_t _GraphicsQueueFamily = 0u;
+};
+
 class Device
 {
 public:
@@ -43,6 +52,7 @@ public:
   void WaitIdle() const;
 
   const DeviceFeatures & GetFeatures() const;
+  VulkanNativeHandles    GetNativeHandles() const;
 
   // --- Buffers ---
   BufferHandle CreateBuffer( const BufferDesc & iDesc, const void * iInitialData = nullptr );

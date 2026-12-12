@@ -59,7 +59,11 @@ public:
   DeferredPipeline( const DeferredPipeline & ) = delete;
   DeferredPipeline & operator=( const DeferredPipeline & ) = delete;
 
-  bool Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler = nullptr, std::string * oError = nullptr );
+  bool Initialize(
+    Gpu::Device &        iDevice,
+    Gpu::SlangCompiler * iCompiler     = nullptr,
+    std::string *        oError        = nullptr,
+    Gpu::Format          iOutputFormat = Gpu::Format::RGBA8Unorm );
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 

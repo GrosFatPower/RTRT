@@ -13,6 +13,7 @@
 #include "Unit/RayTracerParityTests.h"
 #include "Unit/VulkanPathTracerTests.h"
 #include "Unit/VulkanHybridRtTests.h"
+#include "Unit/AppHostVulkanTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1547,6 +1548,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("vulkan_zero_reload_photo_mode_switch", []() { return TestVulkanZeroReloadPhotoModeSwitch(); }) )
+    return 1;
+
+  if ( !RunUnitTest("apphost_vulkan_window_and_imgui_loop", []() { return TestAppHostVulkanWindowAndImGuiLoop(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

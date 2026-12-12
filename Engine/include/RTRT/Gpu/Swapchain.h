@@ -4,6 +4,7 @@
 #include "RTRT/Gpu/GpuTypes.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -13,6 +14,7 @@ namespace Gpu
 {
 
 class Device;
+class CommandList;
 
 // ----------------------------------------------------------------------------
 // Swapchain (GLFW Surface + VkSwapchainKHR, PIMPL-isolated)
@@ -44,11 +46,13 @@ public:
   bool IsValid() const;
 
   bool AcquireNextImage( uint32_t & oImageIndex );
+  bool SubmitAndPresent( uint32_t iImageIndex, const std::function<void(CommandList &)> & iRecordFn );
   bool Present( uint32_t iImageIndex );
 
   uint32_t      GetWidth() const;
   uint32_t      GetHeight() const;
   Format        GetFormat() const;
+  uint32_t      GetNativeVkFormat() const;
   uint32_t      GetImageCount() const;
   TextureHandle GetImageTexture( uint32_t iImageIndex ) const;
 

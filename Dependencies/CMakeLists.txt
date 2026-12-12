@@ -11,6 +11,36 @@ target_include_directories(nlohmann_json SYSTEM BEFORE
   INTERFACE nlohmann-json/single_include
 )
 
+# ---------------------------------------------------------------------------
+# Vulkan 1.3 loader (volk) & VulkanMemoryAllocator (VMA)
+# ---------------------------------------------------------------------------
+if (Vulkan_FOUND)
+  include(FetchContent)
+  if (WIN32)
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR CACHE STRING "" FORCE)
+  elseif (APPLE)
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_METAL_EXT CACHE STRING "" FORCE)
+  else()
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_XLIB_KHR CACHE STRING "" FORCE)
+  endif()
+
+  FetchContent_Declare(
+    volk
+    GIT_REPOSITORY https://github.com/zeux/volk.git
+    GIT_TAG        vulkan-sdk-1.3.296.0
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(volk)
+
+  FetchContent_Declare(
+    VulkanMemoryAllocator
+    GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+    GIT_TAG        v3.1.0
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(VulkanMemoryAllocator)
+endif()
+
 if (RTRT_BUILD_IMGUI)
   set(imgui_dir imgui)
   set(imgui_sources
@@ -51,7 +81,8 @@ if (RTRT_BUILD_IMGUI)
     PUBLIC glfw
   )
   if (Vulkan_FOUND)
-    target_link_libraries(imgui PRIVATE Vulkan::Vulkan)
+    target_compile_definitions(imgui PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
+    target_link_libraries(imgui PRIVATE volk Vulkan::Headers)
   endif()
 endif()
 
@@ -190,32 +221,3 @@ FetchContent_Declare(
   SOURCE_SUBDIR  Build
 )
 FetchContent_MakeAvailable(JoltPhysics)
-
-# ---------------------------------------------------------------------------
-# Vulkan 1.3 loader (volk) & VulkanMemoryAllocator (VMA)
-# ---------------------------------------------------------------------------
-if (Vulkan_FOUND)
-  if (WIN32)
-    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR CACHE STRING "" FORCE)
-  elseif (APPLE)
-    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_METAL_EXT CACHE STRING "" FORCE)
-  else()
-    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_XLIB_KHR CACHE STRING "" FORCE)
-  endif()
-
-  FetchContent_Declare(
-    volk
-    GIT_REPOSITORY https://github.com/zeux/volk.git
-    GIT_TAG        vulkan-sdk-1.3.296.0
-    GIT_SHALLOW    TRUE
-  )
-  FetchContent_MakeAvailable(volk)
-
-  FetchContent_Declare(
-    VulkanMemoryAllocator
-    GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
-    GIT_TAG        v3.1.0
-    GIT_SHALLOW    TRUE
-  )
-  FetchContent_MakeAvailable(VulkanMemoryAllocator)
-endif()

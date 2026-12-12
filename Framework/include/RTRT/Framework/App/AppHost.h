@@ -3,6 +3,7 @@
 
 #include <RTRT/Framework/App/IApplication.h>
 
+#include <memory>
 #include <string>
 
 namespace RTRT::Framework
@@ -22,19 +23,20 @@ enum class GraphicsApi
 // ----------------------------------------------------------------------------
 struct AppHostConfig
 {
-  std::string _Title            = "RTRT";
-  int         _Width            = 1280;
-  int         _Height           = 720;
-  double      _FixedStepSeconds = 1.0 / 60.0;
-  bool        _VSync            = true;
-  bool        _Visible          = true;
-  GraphicsApi _GraphicsApi      = GraphicsApi::OpenGL41;
+  std::string _Title               = "RTRT";
+  int         _Width               = 1280;
+  int         _Height              = 720;
+  double      _FixedStepSeconds    = 1.0 / 60.0;
+  bool        _VSync               = true;
+  bool        _Visible             = true;
+  bool        _ManageImGuiInVulkan = true;
+  GraphicsApi _GraphicsApi         = GraphicsApi::OpenGL41;
 };
 
 // ----------------------------------------------------------------------------
 // AppHost
-// Owns GLFW windowing, graphics context initialization, fixed-timestep loop,
-// and clean teardown so apps never touch low-level window/GL/Vulkan init.
+// Owns GLFW windowing, graphics context initialization (OpenGL 4.1 or Vulkan 1.3
+// + Swapchain + imgui_impl_vulkan), fixed-timestep loop, and clean teardown.
 // ----------------------------------------------------------------------------
 class AppHost
 {
@@ -48,11 +50,19 @@ public:
 
 private:
   bool InitializeWindowAndContext();
+  bool InitializeVulkanBackend();
+  void ShutdownVulkanBackend();
   void ShutdownWindowAndContext();
 
-  AppHostConfig _Config;
-  AppContext    _Context;
-  bool          _GlfwInitialized = false;
+  AppHostConfig                       _Config;
+  AppContext                          _Context;
+  std::unique_ptr<Gpu::Device>        _GpuDevice;
+  std::unique_ptr<Gpu::Swapchain>     _GpuSwapchain;
+  std::unique_ptr<Gpu::SlangCompiler> _SlangCompiler;
+  std::unique_ptr<Gpu::RenderGraph>   _RenderGraph;
+  uint32_t                            _SwapchainVkColorFormat = 0u;
+  bool                                _GlfwInitialized        = false;
+  bool                                _ImGuiVulkanInitialized = false;
 };
 
 } // namespace RTRT::Framework

@@ -773,6 +773,22 @@ const DeviceFeatures & Device::GetFeatures() const
   return _Impl->_Features;
 }
 
+VulkanNativeHandles Device::GetNativeHandles() const
+{
+  VulkanNativeHandles h;
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( IsInitialized() )
+  {
+    h._Instance            = _Impl->_Instance;
+    h._PhysicalDevice      = _Impl->_PhysicalDevice;
+    h._Device              = _Impl->_Device;
+    h._GraphicsQueue       = _Impl->_GraphicsQueue;
+    h._GraphicsQueueFamily = _Impl->_GraphicsQueueFamily;
+  }
+#endif
+  return h;
+}
+
 // ----------------------------------------------------------------------------
 // Buffers
 // ----------------------------------------------------------------------------

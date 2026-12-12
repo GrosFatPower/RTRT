@@ -1,9 +1,20 @@
 #ifndef _RTRT_Framework_IApplication_
 #define _RTRT_Framework_IApplication_
 
+#include <RTRT/Gpu/GpuTypes.h>
+
+#include <cstdint>
 #include <memory>
 
 struct GLFWwindow;
+
+namespace RTRT::Gpu
+{
+class Device;
+class Swapchain;
+class RenderGraph;
+class SlangCompiler;
+}
 
 namespace RTRT::Framework
 {
@@ -15,11 +26,18 @@ namespace RTRT::Framework
 struct AppContext
 {
   std::shared_ptr<GLFWwindow> _Window;
-  int                         _Width       = 1280;
-  int                         _Height      = 720;
-  double                      _DeltaTime   = 0.0;
-  double                      _ElapsedTime = 0.0;
-  bool                        _ShouldQuit  = false;
+  int                         _Width               = 1280;
+  int                         _Height              = 720;
+  double                      _DeltaTime           = 0.0;
+  double                      _ElapsedTime         = 0.0;
+  bool                        _ShouldQuit          = false;
+
+  // Populated when AppHost runs with GraphicsApi::Vulkan13 (nullptr in OpenGL41 mode)
+  Gpu::Device *               _GpuDevice           = nullptr;
+  Gpu::Swapchain *            _GpuSwapchain        = nullptr;
+  Gpu::SlangCompiler *        _SlangCompiler       = nullptr;
+  Gpu::TextureHandle          _SwapchainImage;
+  uint32_t                    _SwapchainImageIndex = 0u;
 };
 
 // ----------------------------------------------------------------------------
@@ -35,6 +53,7 @@ public:
   virtual void OnFixedUpdate( AppContext & ioContext, float iFixedDt ) { (void)ioContext; (void)iFixedDt; }
   virtual void OnUpdate( AppContext & ioContext, float iDeltaTime ) { (void)ioContext; (void)iDeltaTime; }
   virtual void OnRenderUI( AppContext & ioContext ) { (void)ioContext; }
+  virtual void OnRenderVulkan( AppContext & ioContext, Gpu::RenderGraph & ioGraph ) { (void)ioContext; (void)ioGraph; }
   virtual void OnShutdown( AppContext & ioContext ) { (void)ioContext; }
 
   // Optional hook for legacy self-contained app loops during incremental migration.

@@ -1,4 +1,5 @@
 #include "RTRT/Gpu/Swapchain.h"
+#include "RTRT/Gpu/CommandList.h"
 #include "Gpu/VulkanInternal.h"
 
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
@@ -32,6 +33,9 @@ struct Swapchain::Impl
   std::vector<TextureHandle> _TextureHandles;
   VkSemaphore                _ImageAvailable   = VK_NULL_HANDLE;
   VkSemaphore                _RenderFinished   = VK_NULL_HANDLE;
+  VkCommandPool              _FrameCmdPool     = VK_NULL_HANDLE;
+  VkCommandBuffer            _FrameCmdBuffer   = VK_NULL_HANDLE;
+  VkFence                    _FrameFence       = VK_NULL_HANDLE;
 
   void DestroySwapchainObjects();
   bool CreateSwapchainObjects( uint32_t iWidth, uint32_t iHeight, std::string * oError );
@@ -265,6 +269,29 @@ bool Swapchain::Initialize(
   vkCreateSemaphore(dev->_Device, &semCI, nullptr, &_Impl->_ImageAvailable);
   vkCreateSemaphore(dev->_Device, &semCI, nullptr, &_Impl->_RenderFinished);
 
+  VkCommandPoolCreateInfo poolCI = {};
+  poolCI.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+  poolCI.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+  poolCI.queueFamilyIndex = dev->_GraphicsQueueFamily;
+  if ( vkCreateCommandPool(dev->_Device, &poolCI, nullptr, &_Impl->_FrameCmdPool) != VK_SUCCESS )
+  {
+    if ( oError ) *oError = "Swapchain::Initialize failed: vkCreateCommandPool failed.";
+    Shutdown();
+    return false;
+  }
+
+  VkCommandBufferAllocateInfo cmdAlloc = {};
+  cmdAlloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+  cmdAlloc.commandPool = _Impl->_FrameCmdPool;
+  cmdAlloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+  cmdAlloc.commandBufferCount = 1;
+  vkAllocateCommandBuffers(dev->_Device, &cmdAlloc, &_Impl->_FrameCmdBuffer);
+
+  VkFenceCreateInfo fenceCI = {};
+  fenceCI.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+  fenceCI.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+  vkCreateFence(dev->_Device, &fenceCI, nullptr, &_Impl->_FrameFence);
+
   if ( !_Impl->CreateSwapchainObjects(iWidth, iHeight, oError) )
   {
     Shutdown();
@@ -307,6 +334,17 @@ void Swapchain::Shutdown()
     _Impl->DestroySwapchainObjects();
 
     Device::Impl * dev = _Impl->_Device->GetImpl();
+    if ( _Impl->_FrameFence != VK_NULL_HANDLE )
+    {
+      vkDestroyFence(dev->_Device, _Impl->_FrameFence, nullptr);
+      _Impl->_FrameFence = VK_NULL_HANDLE;
+    }
+    if ( _Impl->_FrameCmdPool != VK_NULL_HANDLE )
+    {
+      vkDestroyCommandPool(dev->_Device, _Impl->_FrameCmdPool, nullptr);
+      _Impl->_FrameCmdPool = VK_NULL_HANDLE;
+      _Impl->_FrameCmdBuffer = VK_NULL_HANDLE;
+    }
     if ( _Impl->_ImageAvailable != VK_NULL_HANDLE )
     {
       vkDestroySemaphore(dev->_Device, _Impl->_ImageAvailable, nullptr);
@@ -343,6 +381,8 @@ bool Swapchain::AcquireNextImage( uint32_t & oImageIndex )
   if ( !IsValid() )
     return false;
   Device::Impl * dev = _Impl->_Device->GetImpl();
+  if ( _Impl->_FrameFence != VK_NULL_HANDLE )
+    vkWaitForFences(dev->_Device, 1, &_Impl->_FrameFence, VK_TRUE, UINT64_MAX);
   const VkResult res = vkAcquireNextImageKHR(
     dev->_Device,
     _Impl->_Swapchain,
@@ -353,6 +393,69 @@ bool Swapchain::AcquireNextImage( uint32_t & oImageIndex )
   return ( res == VK_SUCCESS ) || ( res == VK_SUBOPTIMAL_KHR );
 #else
   (void)oImageIndex;
+  return false;
+#endif
+}
+
+bool Swapchain::SubmitAndPresent( uint32_t iImageIndex, const std::function<void(CommandList &)> & iRecordFn )
+{
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( !IsValid() || !iRecordFn || ( _Impl->_FrameCmdBuffer == VK_NULL_HANDLE ) )
+    return false;
+
+  Device::Impl * dev = _Impl->_Device->GetImpl();
+  vkResetFences(dev->_Device, 1, &_Impl->_FrameFence);
+  vkResetCommandBuffer(_Impl->_FrameCmdBuffer, 0);
+
+  VkCommandBufferBeginInfo beginInfo = {};
+  beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  if ( vkBeginCommandBuffer(_Impl->_FrameCmdBuffer, &beginInfo) != VK_SUCCESS )
+    return false;
+
+  CommandList cmd(_Impl->_Device, _Impl->_FrameCmdBuffer);
+  iRecordFn(cmd);
+
+  if ( vkEndCommandBuffer(_Impl->_FrameCmdBuffer) != VK_SUCCESS )
+    return false;
+
+  VkSemaphoreSubmitInfo waitSem = {};
+  waitSem.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+  waitSem.semaphore = _Impl->_ImageAvailable;
+  waitSem.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+
+  VkSemaphoreSubmitInfo signalSem = {};
+  signalSem.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+  signalSem.semaphore = _Impl->_RenderFinished;
+  signalSem.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+  VkCommandBufferSubmitInfo cmdSubmit = {};
+  cmdSubmit.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+  cmdSubmit.commandBuffer = _Impl->_FrameCmdBuffer;
+
+  VkSubmitInfo2 submitInfo = {};
+  submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+  submitInfo.waitSemaphoreInfoCount = 1;
+  submitInfo.pWaitSemaphoreInfos = &waitSem;
+  submitInfo.commandBufferInfoCount = 1;
+  submitInfo.pCommandBufferInfos = &cmdSubmit;
+  submitInfo.signalSemaphoreInfoCount = 1;
+  submitInfo.pSignalSemaphoreInfos = &signalSem;
+
+  if ( vkQueueSubmit2(dev->_GraphicsQueue, 1, &submitInfo, _Impl->_FrameFence) != VK_SUCCESS )
+    return false;
+
+  VkPresentInfoKHR presentInfo = {};
+  presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+  presentInfo.waitSemaphoreCount = 1;
+  presentInfo.pWaitSemaphores = &_Impl->_RenderFinished;
+  presentInfo.swapchainCount = 1;
+  presentInfo.pSwapchains = &_Impl->_Swapchain;
+  presentInfo.pImageIndices = &iImageIndex;
+  const VkResult res = vkQueuePresentKHR(dev->_GraphicsQueue, &presentInfo);
+  return ( res == VK_SUCCESS ) || ( res == VK_SUBOPTIMAL_KHR );
+#else
+  (void)iImageIndex; (void)iRecordFn;
   return false;
 #endif
 }
@@ -379,6 +482,15 @@ bool Swapchain::Present( uint32_t iImageIndex )
 uint32_t Swapchain::GetWidth() const { return _Impl ? _Impl->_Width : 0u; }
 uint32_t Swapchain::GetHeight() const { return _Impl ? _Impl->_Height : 0u; }
 Format Swapchain::GetFormat() const { return _Impl ? _Impl->_Format : Format::Undefined; }
+
+uint32_t Swapchain::GetNativeVkFormat() const
+{
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  return _Impl ? static_cast<uint32_t>(_Impl->_VkFormat) : 0u;
+#else
+  return 0u;
+#endif
+}
 
 uint32_t Swapchain::GetImageCount() const
 {

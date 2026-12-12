@@ -42,3 +42,11 @@ target_link_libraries(RTRTFramework
     miniupnpc
     nlohmann_json
 )
+
+if(Vulkan_FOUND)
+  target_link_libraries(RTRTFramework
+    PRIVATE
+      volk
+      Vulkan::Headers
+  )
+endif()

@@ -130,7 +130,11 @@ DeferredPipeline::~DeferredPipeline()
   Shutdown();
 }
 
-bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler, std::string * oError )
+bool DeferredPipeline::Initialize(
+  Gpu::Device &        iDevice,
+  Gpu::SlangCompiler * iCompiler,
+  std::string *        oError,
+  Gpu::Format          iOutputFormat )
 {
   if ( !iDevice.IsInitialized() )
   {
@@ -237,7 +241,7 @@ bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * i
     Gpu::GraphicsPipelineDesc desc;
     desc._VertexSpirv      = vs._Spirv;
     desc._FragmentSpirv    = fs._Spirv;
-    desc._ColorFormats     = { Gpu::Format::RGBA8Unorm };
+    desc._ColorFormats     = { iOutputFormat };
     desc._CullMode         = Gpu::CullMode::None;
     desc._DepthTestEnable  = false;
     desc._DepthWriteEnable = false;
