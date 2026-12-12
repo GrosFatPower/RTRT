@@ -1,6 +1,7 @@
 #include "RenderTestFramework.h"
 #include "Unit/CoreContainerTests.h"
 #include "Unit/AssetRegistryTests.h"
+#include "Unit/EntityWorldTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1441,6 +1442,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("asset_registry_all_types", []() { return TestAssetRegistryAllAssetTypes(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_hierarchy", []() { return TestEntityWorldHierarchy(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_prev_transform", []() { return TestEntityWorldPrevTransform(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_dual_independent_skinning", []() { return TestEntityWorldDualIndependentSkinning(); }) )
     return 1;
 
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
