@@ -1,0 +1,160 @@
+#ifndef _RTRT_Render_GpuScene_
+#define _RTRT_Render_GpuScene_
+
+#include "RTRT/Assets/Registry.h"
+#include "RTRT/Gpu/Device.h"
+#include "RTRT/Gpu/GpuTypes.h"
+#include "RTRT/Gpu/RenderGraph.h"
+#include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/FramePacket.h"
+#include "RTRT/Render/GpuSceneTypes.h"
+#include "RTRT/World/EntityWorld.h"
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace RTRT::Render
+{
+
+// ----------------------------------------------------------------------------
+// GpuScene
+// Unified Vulkan 1.3 GPU scene representation shared across DeferredPipeline,
+// PathTracerPipeline, and Photo Mode without reloading geometry or textures.
+// ----------------------------------------------------------------------------
+
+class GpuScene
+{
+public:
+
+  GpuScene() = default;
+  ~GpuScene();
+
+  GpuScene( const GpuScene & ) = delete;
+  GpuScene & operator=( const GpuScene & ) = delete;
+
+  bool Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler = nullptr, std::string * oError = nullptr );
+  void Shutdown();
+  bool IsInitialized() const { return _Initialized; }
+
+  // Incremental delta upload from Render::Extractor output + Assets::Registry
+  bool SyncFromFramePacket(
+    const FramePacket &        iPacket,
+    const Assets::Registry &   iRegistry,
+    const World::EntityWorld * iWorld = nullptr );
+
+  // Enqueues GPU compute skinning for active skinned instances this frame
+  void RecordSkinningPasses( Gpu::RenderGraph & ioGraph );
+
+  const GpuSceneAddresses & GetAddresses() const { return _Addresses; }
+
+  Gpu::BufferHandle  GetVertexBuffer()      const { return _VertexBuffer; }
+  Gpu::BufferHandle  GetIndexBuffer()       const { return _IndexBuffer; }
+  Gpu::BufferHandle  GetSkinVertexBuffer()  const { return _SkinVertexBuffer; }
+  Gpu::BufferHandle  GetMeshHeaderBuffer()  const { return _MeshHeaderBuffer; }
+  Gpu::BufferHandle  GetMaterialBuffer()    const { return _MaterialBuffer; }
+  Gpu::BufferHandle  GetInstanceBuffer()    const { return _InstanceBuffer; }
+  Gpu::BufferHandle  GetLightBuffer()       const { return _LightBuffer; }
+  Gpu::SamplerHandle GetDefaultSampler()    const { return _DefaultSampler; }
+
+  uint32_t GetMeshCount()          const { return static_cast<uint32_t>(_CpuMeshHeaders.size()); }
+  uint32_t GetMaterialCount()      const { return static_cast<uint32_t>(_CpuMaterials.size()); }
+  uint32_t GetInstanceCount()      const { return static_cast<uint32_t>(_CpuInstances.size()); }
+  uint32_t GetLightCount()         const { return static_cast<uint32_t>(_CpuLights.size()); }
+  uint32_t GetTextureCount()       const { return static_cast<uint32_t>(_TextureMap.size()); }
+  uint32_t GetActiveSkinJobCount() const { return static_cast<uint32_t>(_PendingSkinJobs.size()); }
+
+  uint32_t GetBindlessTextureIndex( Core::TextureHandle iHandle ) const;
+  uint32_t GetMeshIndex( Core::MeshHandle iHandle ) const;
+  uint32_t GetMaterialIndex( Core::MaterialHandle iHandle ) const;
+  uint32_t GetInstanceVertexOffset( Core::EntityHandle iEntity ) const;
+
+private:
+
+  struct SkinJob
+  {
+    uint32_t _SrcVertexOffset     = 0u;
+    uint32_t _SkinVertexOffset    = 0u;
+    uint32_t _DstVertexOffset     = 0u;
+    uint32_t _VertexCount         = 0u;
+    uint32_t _BoneMatrixOffset    = 0u;
+    uint32_t _BoneCount           = 0u;
+  };
+
+  void UploadTextureAsset( Core::TextureHandle iHandle, const Assets::Texture & iTex );
+  void UploadEnvMapAsset( Core::EnvMapHandle iHandle, const Assets::EnvMap & iEnvMap );
+  void AppendMeshAsset( Core::MeshHandle iHandle, const Assets::Mesh & iMesh );
+  void UploadOrUpdateMaterial( Core::MaterialHandle iHandle, const Assets::Material & iMat );
+
+  bool EnsureBufferCapacity(
+    Gpu::BufferHandle & ioBuffer,
+    uint64_t &          ioCapacityBytes,
+    uint64_t            iRequiredBytes,
+    Gpu::BufferUsage    iUsage,
+    Gpu::MemoryUsage    iMemUsage );
+
+  void FlushGpuBuffers();
+  void RefreshAddresses();
+
+  Gpu::Device *        _Device      = nullptr;
+  bool                 _Initialized = false;
+
+  // Mega-buffers & SSBOs
+  Gpu::BufferHandle    _VertexBuffer;
+  uint64_t             _VertexCapacityBytes = 0u;
+  Gpu::BufferHandle    _IndexBuffer;
+  uint64_t             _IndexCapacityBytes = 0u;
+  Gpu::BufferHandle    _SkinVertexBuffer;
+  uint64_t             _SkinVertexCapacityBytes = 0u;
+  Gpu::BufferHandle    _MeshHeaderBuffer;
+  uint64_t             _MeshHeaderCapacityBytes = 0u;
+  Gpu::BufferHandle    _MaterialBuffer;
+  uint64_t             _MaterialCapacityBytes = 0u;
+  Gpu::BufferHandle    _InstanceBuffer;
+  uint64_t             _InstanceCapacityBytes = 0u;
+  Gpu::BufferHandle    _LightBuffer;
+  uint64_t             _LightCapacityBytes = 0u;
+  Gpu::BufferHandle    _BoneMatrixBuffer;
+  uint64_t             _BoneMatrixCapacityBytes = 0u;
+
+  Gpu::SamplerHandle   _DefaultSampler;
+  Gpu::PipelineHandle  _SkinningPipeline;
+
+  // Bindless textures & EnvMap
+  std::unordered_map<uint64_t, Gpu::TextureHandle> _TextureMap;
+  Gpu::TextureHandle   _EnvMapTexture;
+  Gpu::TextureHandle   _EnvMapCdfTexture;
+  Core::EnvMapHandle   _CurrentEnvMap;
+
+  // CPU mirrors for incremental packing & upload
+  std::vector<GpuVertex>       _CpuVertices;
+  std::vector<uint32_t>        _CpuIndices;
+  std::vector<GpuSkinVertex>   _CpuSkinVertices;
+  std::vector<GpuMeshHeader>   _CpuMeshHeaders;
+  std::vector<GpuMaterialData> _CpuMaterials;
+  std::vector<GpuInstanceData> _CpuInstances;
+  std::vector<GpuLightData>    _CpuLights;
+  std::vector<Mat4x4>          _CpuBoneMatrices;
+  std::vector<SkinJob>         _PendingSkinJobs;
+
+  // Handle -> slot mappings
+  std::unordered_map<uint64_t, uint32_t> _MeshToIndex;
+  std::unordered_map<uint64_t, uint32_t> _MaterialToIndex;
+  std::unordered_map<uint64_t, uint32_t> _EntityToInstanceSlot;
+  std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexOffset;
+
+  bool _VerticesDirty   = false;
+  bool _IndicesDirty    = false;
+  bool _SkinVertsDirty  = false;
+  bool _MeshHeadersDirty = false;
+  bool _MaterialsDirty  = false;
+  bool _InstancesDirty  = false;
+  bool _LightsDirty     = false;
+
+  GpuSceneAddresses _Addresses;
+};
+
+} // namespace RTRT::Render
+
+#endif // _RTRT_Render_GpuScene_

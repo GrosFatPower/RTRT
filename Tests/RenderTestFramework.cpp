@@ -7,6 +7,7 @@
 #include "Unit/PhysicsWorldTests.h"
 #include "Unit/SlangCompilerTests.h"
 #include "Unit/VulkanCoreTests.h"
+#include "Unit/GpuSceneTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1508,6 +1509,12 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("vulkan_render_graph_barriers", []() { return TestVulkanRenderGraphBarriers(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_scene_sync_and_bindless", []() { return TestGpuSceneSyncAndBindless(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_scene_compute_skinning", []() { return TestGpuSceneComputeSkinning(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

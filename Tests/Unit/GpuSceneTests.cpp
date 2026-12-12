@@ -1,0 +1,313 @@
+#include "Unit/GpuSceneTests.h"
+
+#include "RTRT/Assets/Registry.h"
+#include "RTRT/Gpu/Device.h"
+#include "RTRT/Gpu/RenderGraph.h"
+#include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/Extractor.h"
+#include "RTRT/Render/GpuScene.h"
+#include "RTRT/World/EntityWorld.h"
+
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace RTRT
+{
+namespace Tests
+{
+
+// ----------------------------------------------------------------------------
+// TestGpuSceneSyncAndBindless
+// ----------------------------------------------------------------------------
+
+bool TestGpuSceneSyncAndBindless()
+{
+  Gpu::Device device;
+  Gpu::DeviceCreateInfo ci;
+  ci._AppName = "RTRT_GpuSceneTest";
+  ci._Headless = true;
+  if ( !device.Initialize(ci) )
+    return false;
+
+  Render::GpuScene gpuScene;
+  std::string err;
+  if ( !gpuScene.Initialize(device, nullptr, &err) )
+  {
+    std::cerr << "Unit test failed: GpuScene::Initialize failed: " << err << std::endl;
+    return false;
+  }
+
+  Assets::Registry registry;
+  World::EntityWorld world;
+  Render::Extractor extractor;
+
+  // 1. Add texture, material, mesh, envmap
+  Assets::Texture tex;
+  tex._Name = "Checker2x2";
+  tex._Width = 2;
+  tex._Height = 2;
+  tex._Channels = 4;
+  tex._PixelsU8 = {
+    255, 0, 0, 255,   0, 255, 0, 255,
+    0, 0, 255, 255,   255, 255, 255, 255
+  };
+  const Core::TextureHandle texHandle = registry.AddTexture(std::move(tex), "checker2x2");
+
+  Assets::Material mat;
+  mat._Name = "PbrTest";
+  mat._Albedo = Vec3(0.8f, 0.2f, 0.1f);
+  mat._Metallic = 0.75f;
+  mat._Roughness = 0.25f;
+  mat._BaseColorTex = texHandle;
+  const Core::MaterialHandle matHandle = registry.AddMaterial(std::move(mat), "pbr_test");
+
+  Assets::Mesh mesh;
+  mesh._Name = "UnitTri";
+  mesh._Vertices = { Vec3(0.f, 0.f, 0.f), Vec3(1.f, 0.f, 0.f), Vec3(0.f, 1.f, 0.f) };
+  mesh._Normals  = { Vec3(0.f, 0.f, 1.f), Vec3(0.f, 0.f, 1.f), Vec3(0.f, 0.f, 1.f) };
+  mesh._UVs      = { Vec2(0.f, 0.f), Vec2(1.f, 0.f), Vec2(0.f, 1.f) };
+  mesh._Indices  = { Vec3i(0, 0, 0), Vec3i(1, 1, 1), Vec3i(2, 2, 2) };
+  mesh.ComputeBounds();
+  const Core::MeshHandle meshHandle = registry.AddMesh(std::move(mesh), "unit_tri");
+
+  Assets::EnvMap env;
+  env._Name = "TinyEnv";
+  env._Width = 2;
+  env._Height = 2;
+  env._RawRGB = { 1.f, 1.f, 1.f,  2.f, 2.f, 2.f,  0.5f, 0.5f, 0.5f,  1.f, 0.5f, 0.25f };
+  env._CDF = { 0.25f, 0.5f, 0.75f, 1.0f };
+  registry.AddEnvMap(std::move(env), "tiny_env");
+
+  // 2. Add entities + light
+  const Core::EntityHandle e1 = world.CreateEntity("TriA");
+  world.GetTransform(e1)->_LocalPos = Vec3(1.f, 2.f, 3.f);
+  world.MarkTransformDirty(e1);
+  World::RenderableComponent r1;
+  r1._Mesh = meshHandle;
+  r1._Material = matHandle;
+  world.AddRenderable(e1, r1);
+
+  const Core::EntityHandle lightEnt = world.CreateEntity("SunLight");
+  world.GetTransform(lightEnt)->_LocalPos = Vec3(0.f, 10.f, 0.f);
+  world.MarkTransformDirty(lightEnt);
+  World::LightComponent lc;
+  lc._Emission = Vec3(5.f, 5.f, 4.f);
+  lc._Intensity = 2.0f;
+  world.AddLight(lightEnt, lc);
+
+  // Frame 1
+  world.UpdateTransformHierarchy();
+  world.SnapshotPreviousTransforms();
+  Render::FramePacket pkt1;
+  extractor.Extract(world, registry, pkt1);
+  if ( !gpuScene.SyncFromFramePacket(pkt1, registry, &world) )
+    return false;
+
+  const Render::GpuSceneAddresses & addr = gpuScene.GetAddresses();
+  if ( ( addr._VerticesAddr == 0u ) || ( addr._IndicesAddr == 0u )
+    || ( addr._MaterialsAddr == 0u ) || ( addr._InstancesAddr == 0u )
+    || ( addr._LightsAddr == 0u )
+    || ( addr._InstanceCount != 1u ) || ( addr._MaterialCount != 1u ) || ( addr._LightCount != 1u )
+    || ( addr._EnvMapTexIdx == Gpu::Device::kInvalidBindlessIndex )
+    || ( addr._EnvMapCdfTexIdx == Gpu::Device::kInvalidBindlessIndex ) )
+  {
+    std::cerr << "Unit test failed: GpuScene addresses or counts invalid after Frame 1." << std::endl;
+    return false;
+  }
+
+  const uint32_t bindlessIdx = gpuScene.GetBindlessTextureIndex(texHandle);
+  if ( bindlessIdx == Gpu::Device::kInvalidBindlessIndex )
+  {
+    std::cerr << "Unit test failed: texture bindless index invalid." << std::endl;
+    return false;
+  }
+
+  // Verify GpuMaterialData readback from GPU
+  Render::GpuMaterialData gpuMat;
+  if ( !device.ReadbackBuffer(gpuScene.GetMaterialBuffer(), &gpuMat, sizeof(gpuMat)) )
+    return false;
+  if ( ( gpuMat._BaseColorTexIdx != bindlessIdx )
+    || ( std::abs(gpuMat._Metallic - 0.75f) > 1e-5f )
+    || ( std::abs(gpuMat._Roughness - 0.25f) > 1e-5f ) )
+  {
+    std::cerr << "Unit test failed: GpuMaterialData GPU readback mismatch." << std::endl;
+    return false;
+  }
+
+  // Frame 2: Move entity e1 and verify _PrevWorldMatrix vs _WorldMatrix in GPU SSBO
+  world.SnapshotPreviousTransforms();
+  world.GetTransform(e1)->_LocalPos = Vec3(4.f, 5.f, 6.f);
+  world.MarkTransformDirty(e1);
+  world.UpdateTransformHierarchy();
+  Render::FramePacket pkt2;
+  extractor.Extract(world, registry, pkt2);
+  if ( !gpuScene.SyncFromFramePacket(pkt2, registry, &world) )
+    return false;
+
+  Render::GpuInstanceData gpuInst;
+  if ( !device.ReadbackBuffer(gpuScene.GetInstanceBuffer(), &gpuInst, sizeof(gpuInst)) )
+    return false;
+
+  const Vec3 curPos(gpuInst._WorldMatrix[3]);
+  const Vec3 prevPos(gpuInst._PrevWorldMatrix[3]);
+  if ( ( glm::length(curPos - Vec3(4.f, 5.f, 6.f)) > 1e-4f )
+    || ( glm::length(prevPos - Vec3(1.f, 2.f, 3.f)) > 1e-4f ) )
+  {
+    std::cerr << "Unit test failed: GpuInstanceData _WorldMatrix / _PrevWorldMatrix mismatch." << std::endl;
+    return false;
+  }
+
+  gpuScene.Shutdown();
+  device.Shutdown();
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// TestGpuSceneComputeSkinning
+// ----------------------------------------------------------------------------
+
+bool TestGpuSceneComputeSkinning()
+{
+  Gpu::Device device;
+  Gpu::DeviceCreateInfo ci;
+  ci._AppName = "RTRT_GpuSkinningTest";
+  ci._Headless = true;
+  if ( !device.Initialize(ci) )
+    return false;
+
+  Gpu::SlangCompiler compiler;
+  if ( !compiler.Initialize() )
+    return false;
+
+  Render::GpuScene gpuScene;
+  std::string err;
+  if ( !gpuScene.Initialize(device, &compiler, &err) )
+  {
+    std::cerr << "Unit test failed: GpuScene::Initialize failed: " << err << std::endl;
+    return false;
+  }
+
+  Assets::Registry registry;
+  World::EntityWorld world;
+  Render::Extractor extractor;
+
+  // Shared immutable skinned triangle
+  Assets::Mesh mesh;
+  mesh._Name = "SkinnedTri";
+  mesh._Vertices = { Vec3(1.f, 0.f, 0.f), Vec3(0.f, 1.f, 0.f), Vec3(0.f, 0.f, 0.f) };
+  mesh._Normals  = { Vec3(1.f, 0.f, 0.f), Vec3(1.f, 0.f, 0.f), Vec3(1.f, 0.f, 0.f) };
+  mesh._UVs      = { Vec2(0.f, 0.f), Vec2(1.f, 0.f), Vec2(0.f, 1.f) };
+  mesh._Indices  = { Vec3i(0, 0, 0), Vec3i(1, 1, 1), Vec3i(2, 2, 2) };
+  mesh._Joints   = { Vec4i(0, 0, 0, 0), Vec4i(0, 0, 0, 0), Vec4i(0, 0, 0, 0) };
+  mesh._Weights  = { Vec4(1.f, 0.f, 0.f, 0.f), Vec4(1.f, 0.f, 0.f, 0.f), Vec4(1.f, 0.f, 0.f, 0.f) };
+  mesh.ComputeBounds();
+  const Core::MeshHandle meshHandle = registry.AddMesh(std::move(mesh), "skinned_tri");
+
+  Assets::Material mat;
+  mat._Name = "Default";
+  const Core::MaterialHandle matHandle = registry.AddMaterial(std::move(mat), "default");
+
+  // Entity A: pure translation (+10, 0, 0)
+  const Core::EntityHandle entA = world.CreateEntity("SkinnedA");
+  World::RenderableComponent rA;
+  rA._Mesh = meshHandle;
+  rA._Material = matHandle;
+  world.AddRenderable(entA, rA);
+  World::SkinInstanceComponent skinA;
+  skinA._JointMatrices = { glm::translate(Mat4x4(1.f), Vec3(10.f, 0.f, 0.f)) };
+  world.AddSkinInstance(entA, skinA);
+
+  // Entity B: 90 deg CCW rotation around Z + translation (0, 5, 0)
+  // (1, 0, 0) -> (0, 1, 0) + (0, 5, 0) = (0, 6, 0); normal (1, 0, 0) -> (0, 1, 0)
+  const Core::EntityHandle entB = world.CreateEntity("SkinnedB");
+  World::RenderableComponent rB;
+  rB._Mesh = meshHandle;
+  rB._Material = matHandle;
+  world.AddRenderable(entB, rB);
+  World::SkinInstanceComponent skinB;
+  Mat4x4 rotZ90 = glm::rotate(Mat4x4(1.f), static_cast<float>(M_PI * 0.5), Vec3(0.f, 0.f, 1.f));
+  skinB._JointMatrices = { glm::translate(Mat4x4(1.f), Vec3(0.f, 5.f, 0.f)) * rotZ90 };
+  world.AddSkinInstance(entB, skinB);
+
+  world.UpdateTransformHierarchy();
+  Render::FramePacket pkt;
+  extractor.Extract(world, registry, pkt);
+  if ( !gpuScene.SyncFromFramePacket(pkt, registry, &world) )
+    return false;
+
+  if ( gpuScene.GetActiveSkinJobCount() != 2u )
+  {
+    std::cerr << "Unit test failed: expected 2 active skin jobs, got " << gpuScene.GetActiveSkinJobCount() << std::endl;
+    return false;
+  }
+
+  // Execute GPU compute skinning via RenderGraph
+  Gpu::RenderGraph graph;
+  graph.ImportBuffer("MegaVertices", gpuScene.GetVertexBuffer(), Gpu::ResourceState::TransferDst);
+  gpuScene.RecordSkinningPasses(graph);
+  graph.AddTransferPass(
+    "PrepareReadback",
+    { Gpu::PassResourceAccess::ReadBuffer(gpuScene.GetVertexBuffer(), Gpu::ResourceState::TransferSrc) },
+    []( Gpu::CommandList & ) {});
+  graph.Compile();
+
+  if ( !device.ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+    graph.Execute(device, ioCmd, true);
+  }) )
+  {
+    std::cerr << "Unit test failed: GPU skinning ExecuteImmediate failed." << std::endl;
+    return false;
+  }
+
+  // Read back posed vertices for Entity A and Entity B from the shared mega-vertex buffer
+  const uint32_t offsetA = gpuScene.GetInstanceVertexOffset(entA);
+  const uint32_t offsetB = gpuScene.GetInstanceVertexOffset(entB);
+  if ( ( offsetA == 0u ) || ( offsetB == 0u ) || ( offsetA == offsetB ) )
+  {
+    std::cerr << "Unit test failed: invalid distinct skinned vertex offsets." << std::endl;
+    return false;
+  }
+
+  std::vector<Render::GpuVertex> bindVerts(3);
+  std::vector<Render::GpuVertex> vertsA(3);
+  std::vector<Render::GpuVertex> vertsB(3);
+  device.ReadbackBuffer(gpuScene.GetVertexBuffer(), bindVerts.data(), 3 * sizeof(Render::GpuVertex), 0);
+  device.ReadbackBuffer(gpuScene.GetVertexBuffer(), vertsA.data(), 3 * sizeof(Render::GpuVertex), offsetA * sizeof(Render::GpuVertex));
+  device.ReadbackBuffer(gpuScene.GetVertexBuffer(), vertsB.data(), 3 * sizeof(Render::GpuVertex), offsetB * sizeof(Render::GpuVertex));
+
+  // Immutable bind pose vertex 0 must remain (1, 0, 0)
+  if ( std::abs(bindVerts[0]._PosX - 1.f) > 1e-4f || std::abs(bindVerts[0]._PosY) > 1e-4f )
+  {
+    std::cerr << "Unit test failed: immutable bind-pose vertex was overwritten." << std::endl;
+    return false;
+  }
+
+  // Entity A vertex 0: (1, 0, 0) + (10, 0, 0) = (11, 0, 0)
+  if ( std::abs(vertsA[0]._PosX - 11.f) > 1e-4f || std::abs(vertsA[0]._PosY) > 1e-4f )
+  {
+    std::cerr << "Unit test failed: Entity A skinned vertex 0 mismatch: ("
+              << vertsA[0]._PosX << ", " << vertsA[0]._PosY << ", " << vertsA[0]._PosZ << ")" << std::endl;
+    return false;
+  }
+
+  // Entity B vertex 0: rotZ90((1,0,0)) + (0,5,0) = (0, 6, 0), normal = (0, 1, 0)
+  if ( std::abs(vertsB[0]._PosX - 0.f) > 1e-4f
+    || std::abs(vertsB[0]._PosY - 6.f) > 1e-4f
+    || std::abs(vertsB[0]._NormX - 0.f) > 1e-4f
+    || std::abs(vertsB[0]._NormY - 1.f) > 1e-4f )
+  {
+    std::cerr << "Unit test failed: Entity B skinned vertex 0 mismatch: pos=("
+              << vertsB[0]._PosX << ", " << vertsB[0]._PosY << ", " << vertsB[0]._PosZ
+              << ") norm=(" << vertsB[0]._NormX << ", " << vertsB[0]._NormY << ", " << vertsB[0]._NormZ << ")" << std::endl;
+    return false;
+  }
+
+  gpuScene.Shutdown();
+  device.Shutdown();
+  return true;
+}
+
+} // namespace Tests
+} // namespace RTRT
