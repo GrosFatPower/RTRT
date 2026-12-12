@@ -936,6 +936,11 @@ void FpsGameSceneBinding::Reset()
   _PropInstanceIDs.clear();
   _PropBaseTransforms.clear();
   _Terrains.clear();
+  _DynamicWorld.Clear();
+  _ProjectilesRoot = Core::EntityHandle::Invalid();
+  _DecalsRoot      = Core::EntityHandle::Invalid();
+  _ProjectileEntities.clear();
+  _DecalEntities.clear();
   _ProjectileInstanceIDs.clear();
   _DecalInstanceIDs.clear();
   for ( int s = 0; s < (int)FpsWeaponId::Count; ++s )
@@ -1008,8 +1013,12 @@ int FpsGameSceneBinding::Attach( Scene & iScene, const FpsGameWorld & iWorld, co
     _ObjectInstanceIDs.push_back(iScene.AddMeshInstance(instance));
   }
 
+  _ProjectilesRoot = _DynamicWorld.CreateEntity("ProjectilesRoot");
+  _DecalsRoot      = _DynamicWorld.CreateEntity("DecalsRoot");
+
   const std::vector<FpsProjectile> & projectiles = iWorld.GetProjectiles();
   _ProjectileInstanceIDs.reserve(projectiles.size());
+  _ProjectileEntities.resize(projectiles.size(), Core::EntityHandle::Invalid());
   for ( int i = 0; i < static_cast<int>(projectiles.size()); ++i )
   {
     if ( ( _SphereMeshID < 0 ) || ( _ProjectileMaterialID < 0 ) )
@@ -1021,6 +1030,7 @@ int FpsGameSceneBinding::Attach( Scene & iScene, const FpsGameWorld & iWorld, co
 
   const std::vector<FpsDecal> & decals = iWorld.GetDecals();
   _DecalInstanceIDs.reserve(decals.size());
+  _DecalEntities.resize(decals.size(), Core::EntityHandle::Invalid());
   for ( int i = 0; i < static_cast<int>(decals.size()); ++i )
   {
     if ( ( _QuadMeshID < 0 ) || ( _BulletDecalMaterialID < 0 ) )
@@ -1087,11 +1097,33 @@ int FpsGameSceneBinding::SyncTransforms( Scene & iScene, const FpsGameWorld & iW
     instances[instanceID]._Transform = BuildObjectTransform(objects[i]);
   }
 
+  _DynamicWorld.SnapshotPreviousTransforms();
+
   for ( int i = 0; i < static_cast<int>(_ProjectileInstanceIDs.size()); ++i )
   {
     const int instanceID = _ProjectileInstanceIDs[i];
     if ( ( instanceID < 0 ) || ( instanceID >= static_cast<int>(instances.size()) ) )
       return 1;
+
+    if ( projectiles[i]._Active )
+    {
+      if ( !_DynamicWorld.IsAlive(_ProjectileEntities[i]) )
+      {
+        _ProjectileEntities[i] = _DynamicWorld.CreateEntity("Projectile_" + std::to_string(i));
+        _DynamicWorld.SetParent(_ProjectileEntities[i], _ProjectilesRoot);
+      }
+      if ( World::TransformComponent * t = _DynamicWorld.GetTransform(_ProjectileEntities[i]) )
+      {
+        t->_LocalPos   = projectiles[i]._Position;
+        t->_LocalScale = Vec3(iSettings._ProjectileRadius);
+        _DynamicWorld.MarkTransformDirty(_ProjectileEntities[i]);
+      }
+    }
+    else if ( _DynamicWorld.IsAlive(_ProjectileEntities[i]) )
+    {
+      _DynamicWorld.DestroyEntity(_ProjectileEntities[i]);
+      _ProjectileEntities[i] = Core::EntityHandle::Invalid();
+    }
 
     instances[instanceID]._Visible = projectiles[i]._Active;
     instances[instanceID]._Transform = BuildProjectileTransform(projectiles[i], iSettings);
@@ -1103,9 +1135,30 @@ int FpsGameSceneBinding::SyncTransforms( Scene & iScene, const FpsGameWorld & iW
     if ( ( instanceID < 0 ) || ( instanceID >= static_cast<int>(instances.size()) ) )
       return 1;
 
+    if ( decals[i]._Active )
+    {
+      if ( !_DynamicWorld.IsAlive(_DecalEntities[i]) )
+      {
+        _DecalEntities[i] = _DynamicWorld.CreateEntity("Decal_" + std::to_string(i));
+        _DynamicWorld.SetParent(_DecalEntities[i], _DecalsRoot);
+      }
+      if ( World::TransformComponent * t = _DynamicWorld.GetTransform(_DecalEntities[i]) )
+      {
+        t->_LocalPos = decals[i]._Position;
+        _DynamicWorld.MarkTransformDirty(_DecalEntities[i]);
+      }
+    }
+    else if ( _DynamicWorld.IsAlive(_DecalEntities[i]) )
+    {
+      _DynamicWorld.DestroyEntity(_DecalEntities[i]);
+      _DecalEntities[i] = Core::EntityHandle::Invalid();
+    }
+
     instances[instanceID]._Visible = decals[i]._Active;
     instances[instanceID]._Transform = BuildDecalTransform(decals[i], iSettings);
   }
+
+  _DynamicWorld.UpdateTransformHierarchy();
 
   const int activeSlot = MathUtil::Clamp(iWorld.GetActiveWeaponSlot(), 0, (int)FpsWeaponId::Count - 1);
   FpsLoadedWeaponModel & activeModel = _WeaponModels[activeSlot];

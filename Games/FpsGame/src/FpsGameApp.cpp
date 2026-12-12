@@ -1536,9 +1536,14 @@ int FpsGameApp::RefreshPropCollisionColliders()
 // ----------------------------------------------------------------------------
 int FpsGameApp::InitializeMapBoids( bool iResetSimulation )
 {
+  for ( Framework::BoidWorldBinding & binding : _BoidBindings )
+    binding.Detach(_World);
   _BoidSettings.clear();
   _BoidSimulations.clear();
   _BoidBindings.clear();
+  _World.Clear();
+  _Assets.Clear();
+  _Extractor.ResetLegacyMapping();
 
   if ( !_Scene || !_MapLoaded )
     return 0;
@@ -1547,7 +1552,7 @@ int FpsGameApp::InitializeMapBoids( bool iResetSimulation )
   {
     _BoidSettings.push_back(mapBoids._Settings);
     _BoidSimulations.push_back(BoidSimulation());
-    _BoidBindings.push_back(BoidSceneBinding());
+    _BoidBindings.push_back(Framework::BoidWorldBinding());
 
     BoidSettings & settings = _BoidSettings.back();
     settings._Paused = false;
@@ -1555,21 +1560,36 @@ int FpsGameApp::InitializeMapBoids( bool iResetSimulation )
       settings._Count = 0;
 
     BoidSimulation & simulation = _BoidSimulations.back();
-    BoidSceneBinding & binding = _BoidBindings.back();
+    Framework::BoidWorldBinding & binding = _BoidBindings.back();
 
     if ( iResetSimulation )
       simulation.Reset(settings);
     else
       simulation.Resize(settings);
 
-    if ( 0 != binding.Attach(*_Scene, settings) )
+    if ( 0 != binding.Attach(_World, _Assets, settings) )
       return 1;
 
-    if ( 0 != binding.SyncTransforms(*_Scene, simulation, settings) )
+    if ( 0 != binding.SyncTransforms(_World, simulation, settings) )
       return 1;
   }
 
+  SyncWorldToLegacyScene(false);
   return 0;
+}
+
+// ----------------------------------------------------------------------------
+// SyncWorldToLegacyScene
+// ----------------------------------------------------------------------------
+void FpsGameApp::SyncWorldToLegacyScene( bool iNotifyRenderer )
+{
+  if ( !_Scene )
+    return;
+
+  _World.SnapshotPreviousTransforms();
+  _World.UpdateTransformHierarchy();
+  _Extractor.Extract(_World, _Assets, _FramePacket);
+  _Extractor.SyncToLegacyScene(_FramePacket, _World, _Assets, *_Scene, iNotifyRenderer ? _Renderer.get() : nullptr);
 }
 
 // ----------------------------------------------------------------------------
@@ -1577,17 +1597,16 @@ int FpsGameApp::InitializeMapBoids( bool iResetSimulation )
 // ----------------------------------------------------------------------------
 int FpsGameApp::RefreshMapBoids()
 {
-  auto hideCurrentMapBoids = [this]()
+  auto detachCurrentMapBoids = [this]()
   {
-    if ( !_Scene )
-      return;
-    for ( int i = static_cast<int>(_BoidBindings.size()) - 1; i >= 0; --i )
-      _BoidBindings[i].SetInstancesVisible(*_Scene, false);
+    for ( Framework::BoidWorldBinding & binding : _BoidBindings )
+      binding.Detach(_World);
+    SyncWorldToLegacyScene(true);
   };
 
   if ( !_Scene || !_MapLoaded )
   {
-    hideCurrentMapBoids();
+    detachCurrentMapBoids();
     _BoidSettings.clear();
     _BoidSimulations.clear();
     _BoidBindings.clear();
@@ -1596,7 +1615,7 @@ int FpsGameApp::RefreshMapBoids()
 
   if ( static_cast<int>(_Map._Boids.size()) != static_cast<int>(_BoidSettings.size()) )
   {
-    hideCurrentMapBoids();
+    detachCurrentMapBoids();
     if ( 0 != InitializeMapBoids(true) )
       return 1;
 
@@ -1610,7 +1629,6 @@ int FpsGameApp::RefreshMapBoids()
   }
 
   int runtimeIndex = 0;
-  bool materialsDirty = false;
   for ( const FpsMapBoids & mapBoids : _Map._Boids )
   {
     BoidSettings settings = mapBoids._Settings;
@@ -1624,7 +1642,6 @@ int FpsGameApp::RefreshMapBoids()
       return 1;
 
     const bool resetSimulation = ( settings._Seed != _BoidSettings[runtimeIndex]._Seed );
-    const bool materialDirty = glm::length(settings._Color - _BoidSettings[runtimeIndex]._Color) > 0.0001f;
     _BoidSettings[runtimeIndex] = settings;
 
     if ( resetSimulation )
@@ -1635,22 +1652,15 @@ int FpsGameApp::RefreshMapBoids()
     else if ( 0 != _BoidSimulations[runtimeIndex].Resize(settings) )
       return 1;
 
-    if ( 0 != _BoidBindings[runtimeIndex].Attach(*_Scene, settings) )
+    if ( 0 != _BoidBindings[runtimeIndex].Attach(_World, _Assets, settings) )
       return 1;
-    if ( 0 != _BoidBindings[runtimeIndex].SyncTransforms(*_Scene, _BoidSimulations[runtimeIndex], settings) )
+    if ( 0 != _BoidBindings[runtimeIndex].SyncTransforms(_World, _BoidSimulations[runtimeIndex], settings) )
       return 1;
 
-    materialsDirty = materialsDirty || materialDirty;
     ++runtimeIndex;
   }
 
-  if ( _Renderer )
-  {
-    if ( materialsDirty )
-      _Renderer -> Notify(DirtyState::SceneMaterials);
-    _Renderer -> Notify(DirtyState::SceneInstances);
-  }
-
+  SyncWorldToLegacyScene(true);
   return 0;
 }
 
@@ -2347,7 +2357,7 @@ int FpsGameApp::UpdateBoids()
     EndCpuTiming(CpuBoidsSimulation);
 
     BeginCpuTiming(CpuBoidsSceneSync);
-    if ( 0 != _BoidBindings[i].SyncTransforms(*_Scene, _BoidSimulations[i], _BoidSettings[i]) )
+    if ( 0 != _BoidBindings[i].SyncTransforms(_World, _BoidSimulations[i], _BoidSettings[i]) )
     {
       EndCpuTiming(CpuBoidsSceneSync);
       EndCpuTiming(CpuUpdateBoids);
@@ -2359,10 +2369,10 @@ int FpsGameApp::UpdateBoids()
     boidsDirty = true;
   }
 
-  if ( boidsDirty && _Renderer )
+  if ( boidsDirty )
   {
     BeginCpuTiming(CpuBoidsRendererNotify);
-    _Renderer -> Notify(DirtyState::SceneInstances);
+    SyncWorldToLegacyScene(true);
     EndCpuTiming(CpuBoidsRendererNotify);
   }
 

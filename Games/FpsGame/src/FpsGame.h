@@ -7,6 +7,8 @@
 #include "FpsProjectiles.h"
 #include "FpsTerrain.h"
 #include "MathUtil.h"
+#include <RTRT/Core/Handle.h>
+#include <RTRT/World/EntityWorld.h>
 
 #include <map>
 #include <string>
@@ -373,6 +375,11 @@ protected:
   std::vector<std::vector<int>> _PropInstanceIDs;
   std::vector<std::vector<Mat4x4>> _PropBaseTransforms;
   std::vector<FpsLoadedTerrain> _Terrains;
+  World::EntityWorld            _DynamicWorld;
+  Core::EntityHandle            _ProjectilesRoot;
+  Core::EntityHandle            _DecalsRoot;
+  std::vector<Core::EntityHandle> _ProjectileEntities;
+  std::vector<Core::EntityHandle> _DecalEntities;
   std::vector<int> _ProjectileInstanceIDs;
   std::vector<int> _DecalInstanceIDs;
   FpsLoadedWeaponModel _WeaponModels[(int)FpsWeaponId::Count];

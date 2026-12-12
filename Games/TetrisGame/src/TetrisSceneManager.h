@@ -7,6 +7,8 @@
 #include "MeshInstance.h"
 #include "RenderSettings.h"
 #include "Scene.h"
+#include <RTRT/Core/Handle.h>
+#include <RTRT/World/EntityWorld.h>
 #include "TetrisGameLogic.h"
 #include "TetrisTypes.h"
 
@@ -184,6 +186,11 @@ protected:
   int                  _EnclosureInstanceID[2]  = { -1, -1 };
   int                  _BackplateInstanceID[2]  = { -1, -1 };
   int                  _SkylineInstanceID[2]    = { -1, -1 };
+
+  // EntityWorld board hierarchy & dynamic Clear FX handles
+  World::EntityWorld                        _World;
+  Core::EntityHandle                        _BoardRootEntity[2] = {};
+  std::array<Core::EntityHandle, 40>        _ClearFxEntities[2] = {};
 
   // Line clear animation state (per player board [0..1])
   unsigned int                         _LastSeenClearEventId[2] = { 0, 0 };

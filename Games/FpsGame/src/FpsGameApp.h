@@ -3,6 +3,10 @@
 
 #include "AudioEngine.h"
 #include "Boids.h"
+#include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/Simulation/BoidWorldBinding.h>
+#include <RTRT/Render/Extractor.h>
+#include <RTRT/World/EntityWorld.h>
 #include "FpsGame.h"
 #include "FpsGameBenchmark.h"
 #include "FpsGameEditor.h"
@@ -63,6 +67,7 @@ protected:
   void InitializeSoundBank();
   int InitializeMapBoids( bool iResetSimulation );
   int RefreshMapBoids();
+  void SyncWorldToLegacyScene( bool iNotifyRenderer = true );
   int RefreshPropCollisionColliders();
 
   int ProcessInput();
@@ -123,6 +128,10 @@ protected:
   int                         _ScreenHeight = 0;
 
   std::unique_ptr<Scene>    _Scene;
+  World::EntityWorld        _World;
+  Assets::Registry          _Assets;
+  Render::Extractor         _Extractor;
+  Render::FramePacket       _FramePacket;
   RenderSettings            _Settings;
   UserPreferences           _Preferences;
   std::unique_ptr<Renderer> _Renderer;
@@ -138,9 +147,9 @@ protected:
   bool                      _MapLoaded = false;
   FpsGameEditor             _Editor;
   FpsGameHud                _Hud;
-  std::vector<BoidSettings>      _BoidSettings;
-  std::vector<BoidSimulation>    _BoidSimulations;
-  std::vector<BoidSceneBinding>  _BoidBindings;
+  std::vector<BoidSettings>                 _BoidSettings;
+  std::vector<BoidSimulation>               _BoidSimulations;
+  std::vector<Framework::BoidWorldBinding>  _BoidBindings;
 
   KeyInput                  _KeyInput;
   MouseInput                _MouseInput;
