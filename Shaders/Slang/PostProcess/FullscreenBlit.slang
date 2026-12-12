@@ -1,14 +1,26 @@
-// Fullscreen triangle blit shader (Vulkan / SPIR-V via Slang)
-// Shared by SoftwareBlitPass and post-process presentation passes.
+// Fullscreen triangle blit shader (Vulkan 1.3 bindless Set 0)
+// Shared by SoftwareBlitPass and presentation passes.
+
+[[vk::binding(0, 0)]]
+Texture2D gBindlessTextures[];
+
+[[vk::binding(1, 0)]]
+SamplerState gBindlessSamplers[];
+
+struct BlitPushParams
+{
+  uint _TextureIdx;
+  uint _SamplerIdx;
+};
+
+[[vk::push_constant]]
+BlitPushParams gPush;
 
 struct FullscreenVertexOutput
 {
   float4 _Position : SV_Position;
   float2 _Uv       : TEXCOORD0;
 };
-
-[[vk::binding(0, 0)]]
-Sampler2D gSourceTexture;
 
 [shader("vertex")]
 FullscreenVertexOutput VSMain( uint iVertexId : SV_VertexID )
@@ -23,5 +35,6 @@ FullscreenVertexOutput VSMain( uint iVertexId : SV_VertexID )
 [shader("fragment")]
 float4 FSMain( FullscreenVertexOutput iIn ) : SV_Target0
 {
-  return gSourceTexture.Sample(iIn._Uv);
+  return gBindlessTextures[NonUniformResourceIndex(gPush._TextureIdx)]
+    .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], iIn._Uv);
 }

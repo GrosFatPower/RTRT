@@ -1,0 +1,130 @@
+// Vulkan 1.3 Deferred G-Buffer Pass (Vertex-pulling via BDA + Bindless Textures + Motion Vectors)
+
+import GpuScene;
+
+[[vk::binding(0, 0)]]
+Texture2D gBindlessTextures[];
+
+[[vk::binding(1, 0)]]
+SamplerState gBindlessSamplers[];
+
+struct DeferredCameraGpu
+{
+  float4x4 _ViewProj;
+  float4x4 _InvViewProj;
+  float4x4 _PrevViewProj;
+  float3   _CameraPos;
+  float    _Near;
+  float3   _BackgroundColor;
+  float    _Far;
+  float    _Exposure;
+  uint     _ToneMapping;
+  uint     _Pad0;
+  uint     _Pad1;
+};
+
+struct GBufferPushParams
+{
+  GpuVertex *         _Vertices;
+  GpuInstanceData *   _Instances;
+  GpuMaterialData *   _Materials;
+  DeferredCameraGpu * _Camera;
+  uint                _InstanceIndex;
+  uint                _DefaultSamplerIdx;
+};
+
+[[vk::push_constant]]
+GBufferPushParams gPush;
+
+struct VSOut
+{
+  float4 _ClipPos     : SV_Position;
+  float4 _CurClip     : TEXCOORD0;
+  float4 _PrevClip    : TEXCOORD1;
+  float3 _WorldNormal : TEXCOORD2;
+  float2 _Uv          : TEXCOORD3;
+  float  _LinearViewZ : TEXCOORD4;
+  nointerpolation uint _MaterialIndex : TEXCOORD5;
+};
+
+[shader("vertex")]
+VSOut VSMain( uint iVertexId : SV_VertexID )
+{
+  GpuInstanceData inst = gPush._Instances[gPush._InstanceIndex];
+  GpuVertex v = gPush._Vertices[inst._VertexOffset + iVertexId];
+
+  float4 worldPos     = mul(inst._WorldMatrix, float4(v._Position, 1.0f));
+  float4 prevWorldPos = mul(inst._PrevWorldMatrix, float4(v._Position, 1.0f));
+
+  DeferredCameraGpu cam = gPush._Camera[0];
+  float4 clipPos     = mul(cam._ViewProj, worldPos);
+  float4 prevClipPos = mul(cam._PrevViewProj, prevWorldPos);
+
+  float3 worldNrm = mul((float3x3)inst._WorldMatrix, v._Normal);
+  float nLen = length(worldNrm);
+  worldNrm = ( nLen > 1e-6f ) ? ( worldNrm / nLen ) : float3(0.0f, 1.0f, 0.0f);
+
+  VSOut o;
+  o._ClipPos       = clipPos;
+  o._CurClip       = clipPos;
+  o._PrevClip      = prevClipPos;
+  o._WorldNormal   = worldNrm;
+  o._Uv            = float2(v._U, v._V);
+  o._LinearViewZ   = clipPos.w;
+  o._MaterialIndex = inst._MaterialIndex;
+  return o;
+}
+
+struct GBufferOut
+{
+  float4 _AlbedoMetal   : SV_Target0; // RGBA8Unorm
+  float4 _NormalRough   : SV_Target1; // RGBA16Float
+  float4 _EmissionViewZ : SV_Target2; // RGBA16Float
+  float2 _MotionVectors : SV_Target3; // RG16Float
+};
+
+[shader("fragment")]
+GBufferOut FSMain( VSOut iIn )
+{
+  GpuMaterialData mat = gPush._Materials[iIn._MaterialIndex];
+
+  float3 albedo    = mat._Albedo;
+  float  metallic  = mat._Metallic;
+  float  roughness = mat._Roughness;
+  float3 emission  = mat._Emission;
+
+  if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
+  {
+    float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
+      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    albedo *= texColor.rgb;
+  }
+
+  if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
+  {
+    float4 mr = gBindlessTextures[NonUniformResourceIndex(mat._MetalRoughTexIdx)]
+      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    roughness *= mr.g;
+    metallic  *= mr.b;
+  }
+
+  if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
+  {
+    float4 em = gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
+      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    emission *= em.rgb;
+  }
+
+  float3 N = normalize(iIn._WorldNormal);
+
+  float2 curNdc  = iIn._CurClip.xy  / max(abs(iIn._CurClip.w),  1e-6f);
+  float2 prevNdc = iIn._PrevClip.xy / max(abs(iIn._PrevClip.w), 1e-6f);
+  float2 motion  = (curNdc - prevNdc) * 0.5f;
+
+  GBufferOut o;
+  o._AlbedoMetal   = float4(saturate(albedo), saturate(metallic));
+  o._NormalRough   = float4(N, clamp(roughness, 0.045f, 1.0f));
+  o._EmissionViewZ = float4(emission, iIn._LinearViewZ);
+  o._MotionVectors = motion;
+  return o;
+}
