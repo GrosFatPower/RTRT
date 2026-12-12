@@ -129,7 +129,7 @@ private:
 
   std::unordered_set<Core::EntityHandle>  _DirtyRenderables;
   std::vector<Core::EntityHandle>         _RemovedRenderables;
-  bool                                    _LightsDirty = true;
+  bool                                    _LightsDirty = false;
 };
 
 } // namespace RTRT::World

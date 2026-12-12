@@ -109,6 +109,7 @@ void Extractor::ResetLegacyMapping()
   _MatToLegacyId.clear();
   _MeshToLegacyId.clear();
   _EntityToLegacyInstId.clear();
+  _HasSyncedWorldLights = false;
 }
 
 int Extractor::GetLegacyInstanceId( Core::EntityHandle iEntity ) const noexcept
@@ -323,8 +324,10 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
     }
   }
 
-  // Sync lights if dirty.
-  if ( iPacket._LightsDirty )
+  // Sync lights only when EntityWorld owns lights (or previously owned them).
+  // This preserves lights managed directly by legacy RTRT::Scene during hybrid migration.
+  bool lightsSynced = false;
+  if ( iPacket._LightsDirty && ( !iPacket._Lights.empty() || _HasSyncedWorldLights ) )
   {
     while ( ioLegacyScene.GetNbLights() > 0 )
       ioLegacyScene.RemoveLight(0u);
@@ -343,14 +346,16 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
       l._Type         = static_cast<float>(ls._Type);
       ioLegacyScene.AddLight(l);
     }
+    _HasSyncedWorldLights = !iPacket._Lights.empty();
+    lightsSynced = true;
   }
 
   if ( ioRenderer )
   {
-    if ( texturesDirty )        ioRenderer->Notify(DirtyState::Textures);
-    if ( materialsDirty )       ioRenderer->Notify(DirtyState::SceneMaterials);
-    if ( instancesDirty )       ioRenderer->Notify(DirtyState::SceneInstances);
-    if ( iPacket._LightsDirty ) ioRenderer->Notify(DirtyState::SceneLights);
+    if ( texturesDirty )  ioRenderer->Notify(DirtyState::Textures);
+    if ( materialsDirty ) ioRenderer->Notify(DirtyState::SceneMaterials);
+    if ( instancesDirty ) ioRenderer->Notify(DirtyState::SceneInstances);
+    if ( lightsSynced )   ioRenderer->Notify(DirtyState::SceneLights);
   }
 }
 

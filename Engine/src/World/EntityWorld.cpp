@@ -111,6 +111,7 @@ Vec4 SampleSamplerQuat( const Assets::AnimSampler & iSampler, float iTime )
 // ----------------------------------------------------------------------------
 void EntityWorld::Clear()
 {
+  const bool hadLights = !_Lights.Empty();
   _EntityAllocator.Clear();
   _NextGuid = 1u;
 
@@ -126,7 +127,7 @@ void EntityWorld::Clear()
 
   _DirtyRenderables.clear();
   _RemovedRenderables.clear();
-  _LightsDirty = true;
+  _LightsDirty = hadLights;
 }
 
 // ----------------------------------------------------------------------------

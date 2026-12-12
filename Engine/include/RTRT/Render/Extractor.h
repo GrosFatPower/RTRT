@@ -49,7 +49,8 @@ private:
   int ResolveOrUploadLegacyMaterial( Core::MaterialHandle iHandle, const Assets::Registry & iAssets, Scene & ioLegacyScene );
   int ResolveOrUploadLegacyMesh( Core::MeshHandle iHandle, const Assets::Registry & iAssets, Scene & ioLegacyScene );
 
-  uint64_t _FrameCounter = 0u;
+  uint64_t _FrameCounter         = 0u;
+  bool     _HasSyncedWorldLights = false;
 
   std::unordered_map<Core::TextureHandle, int>  _TexToLegacyId;
   std::unordered_map<Core::MaterialHandle, int> _MatToLegacyId;
