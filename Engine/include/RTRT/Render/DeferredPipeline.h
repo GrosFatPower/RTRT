@@ -5,7 +5,10 @@
 #include "RTRT/Gpu/GpuTypes.h"
 #include "RTRT/Gpu/RenderGraph.h"
 #include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
+#include "RTRT/Render/NrdDenoiser.h"
+#include "RTRT/Render/PathTracerPipeline.h"
 
 #include "MathUtil.h"
 
@@ -17,7 +20,7 @@ namespace RTRT::Render
 {
 
 // ----------------------------------------------------------------------------
-// DeferredCameraData
+// DeferredCameraData & DeferredHybridSettings
 // ----------------------------------------------------------------------------
 
 struct DeferredCameraData
@@ -33,8 +36,17 @@ struct DeferredCameraData
   bool     _ToneMapping     = true;
 };
 
+struct DeferredHybridSettings
+{
+  bool            _EnableRtShadows       = false;
+  bool            _EnableRtGiReflections = false;
+  bool            _EnableDenoiser        = true;
+  RayTraceBackend _RtBackend             = RayTraceBackend::Auto;
+  uint32_t        _FrameIndex            = 0u;
+};
+
 // ----------------------------------------------------------------------------
-// DeferredPipeline (Vulkan 1.3 Dynamic Rendering MRT + Bindless PBR + PostProcess)
+// DeferredPipeline (Vulkan 1.3 Dynamic Rendering MRT + Optional Hybrid RT + NRD)
 // ----------------------------------------------------------------------------
 
 class DeferredPipeline
@@ -52,24 +64,30 @@ public:
   bool IsInitialized() const { return _Initialized; }
 
   void RecordFrame(
-    Gpu::RenderGraph &         ioGraph,
-    GpuScene &                 iScene,
-    const DeferredCameraData & iCamera,
-    uint32_t                   iWidth,
-    uint32_t                   iHeight,
-    Gpu::TextureHandle         iFinalOutput );
+    Gpu::RenderGraph &             ioGraph,
+    GpuScene &                     iScene,
+    const DeferredCameraData &     iCamera,
+    uint32_t                       iWidth,
+    uint32_t                       iHeight,
+    Gpu::TextureHandle             iFinalOutput,
+    const GpuAccelStruct *         iAccel  = nullptr,
+    const DeferredHybridSettings * iHybrid = nullptr );
 
   // Headless convenience path for RenderRegression and unit tests
   bool RenderToCpuImage(
-    GpuScene &                 iScene,
-    const DeferredCameraData & iCamera,
-    uint32_t                   iWidth,
-    uint32_t                   iHeight,
-    std::vector<uint8_t> &     oRgba8 );
+    GpuScene &                     iScene,
+    const DeferredCameraData &     iCamera,
+    uint32_t                       iWidth,
+    uint32_t                       iHeight,
+    std::vector<uint8_t> &         oRgba8,
+    const GpuAccelStruct *         iAccel  = nullptr,
+    const DeferredHybridSettings * iHybrid = nullptr );
 
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
 
 private:
+
+  bool EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight );
 
   Gpu::Device *                _Device      = nullptr;
   bool                         _Initialized = false;
@@ -77,8 +95,29 @@ private:
   Gpu::PipelineHandle          _GBufferPipeline;
   Gpu::PipelineHandle          _LightingPipeline;
   Gpu::PipelineHandle          _PostProcessPipeline;
+
+  // Dual-RT Hybrid Deferred compute pipelines
+  Gpu::PipelineHandle          _RtShadowComputePipe;
+  Gpu::PipelineHandle          _RtShadowHwPipe;
+  Gpu::PipelineHandle          _RtGiReflComputePipe;
+  Gpu::PipelineHandle          _RtGiReflHwPipe;
+
   Gpu::BufferHandle            _CameraBuffer;
+  Gpu::BufferHandle            _BvhAddrBuffer;
+  Gpu::BufferHandle            _ShadowParamsBuffer;
+  Gpu::BufferHandle            _GiReflParamsBuffer;
+
+  Gpu::BufferHandle            _ShadowRawBuffer;
+  Gpu::BufferHandle            _ShadowDenoisedBuffer;
+  Gpu::BufferHandle            _DiffuseGiRawBuffer;
+  Gpu::BufferHandle            _DiffuseGiDenoisedBuffer;
+  Gpu::BufferHandle            _SpecularReflRawBuffer;
+  Gpu::BufferHandle            _SpecularReflDenoisedBuffer;
+  uint32_t                     _HybridWidth  = 0u;
+  uint32_t                     _HybridHeight = 0u;
+
   Gpu::SamplerHandle           _PointSampler;
+  NrdDenoiser                  _Denoiser;
 
   std::vector<Gpu::PassTiming> _LastTimings;
 };

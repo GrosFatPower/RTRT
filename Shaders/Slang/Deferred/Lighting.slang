@@ -1,4 +1,4 @@
-// Vulkan 1.3 Deferred PBR Lighting Pass (Fullscreen Triangle + Bindless G-Buffer + BDA Lights)
+// Vulkan 1.3 Deferred PBR Lighting Pass (Fullscreen Triangle + Bindless G-Buffer + BDA Lights + Optional Hybrid RT)
 
 import GpuScene;
 import PBR;
@@ -20,20 +20,25 @@ struct DeferredCameraGpu
   float    _Far;
   float    _Exposure;
   uint     _ToneMapping;
-  uint     _Pad0;
-  uint     _Pad1;
+  uint     _Width;
+  uint     _Height;
 };
 
 struct LightingPushParams
 {
   GpuLightData *      _Lights;
   DeferredCameraGpu * _Camera;
+  float *             _ShadowMask;
+  float4 *            _DiffuseGi;
+  float4 *            _SpecularRefl;
   uint                _LightCount;
   uint                _AlbedoMetalTexIdx;
   uint                _NormalRoughTexIdx;
   uint                _EmissionViewZTexIdx;
   uint                _DepthTexIdx;
   uint                _SamplerIdx;
+  uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections
+  uint                _Pad0;
 };
 
 [[vk::push_constant]]
@@ -78,7 +83,15 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 worldPos = ReconstructWorldPosFromDepth(iIn._Uv, depth, cam._InvViewProj);
   float3 V        = normalize(cam._CameraPos - worldPos);
 
-  float3 color = emission + albedo * 0.03f;
+  uint px = min(uint(iIn._Position.x), max(cam._Width,  1u) - 1u);
+  uint py = min(uint(iIn._Position.y), max(cam._Height, 1u) - 1u);
+  uint pixelIdx = py * max(cam._Width, 1u) + px;
+
+  float shadowFactor = 1.0f;
+  if ( ( gPush._HybridFlags & 1u ) != 0u )
+    shadowFactor = saturate(gPush._ShadowMask[pixelIdx]);
+
+  float3 color = emission + albedo * 0.02f;
 
   for ( uint i = 0u; i < gPush._LightCount; ++i )
   {
@@ -88,7 +101,17 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float3 L       = toLight * rsqrt(distSq);
 
     float3 radiance = light._Emission * light._Intensity / distSq;
-    color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance);
+    float vis = ( i == 0u ) ? shadowFactor : 1.0f;
+    color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance) * vis;
+  }
+
+  if ( ( gPush._HybridFlags & 2u ) != 0u )
+  {
+    float3 gi   = gPush._DiffuseGi[pixelIdx].rgb;
+    float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
+    float3 F0   = lerp(float3(0.04f), albedo, metallic);
+    float3 F    = FresnelSchlick(max(dot(N, V), 0.0f), F0);
+    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * F;
   }
 
   return float4(color, 1.0f);

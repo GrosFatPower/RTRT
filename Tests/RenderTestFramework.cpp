@@ -12,6 +12,7 @@
 #include "Unit/GpuAccelStructTests.h"
 #include "Unit/RayTracerParityTests.h"
 #include "Unit/VulkanPathTracerTests.h"
+#include "Unit/VulkanHybridRtTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1540,6 +1541,12 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("vulkan_pathtracer_oidn_denoise", []() { return TestVulkanPathTracerOidnDenoise(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_hybrid_rt_deferred_shadows_and_denoise", []() { return TestVulkanHybridRtDeferredShadowsAndDenoise(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_zero_reload_photo_mode_switch", []() { return TestVulkanZeroReloadPhotoModeSwitch(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

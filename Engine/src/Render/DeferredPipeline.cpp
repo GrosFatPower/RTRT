@@ -14,43 +14,48 @@ namespace
 
 struct alignas(16) DeferredCameraGpu
 {
-  Mat4x4   _ViewProj        = Mat4x4(1.0f);
-  Mat4x4   _InvViewProj     = Mat4x4(1.0f);
-  Mat4x4   _PrevViewProj    = Mat4x4(1.0f);
-  float    _CameraPos[3]    = { 0.0f, 0.0f, 3.0f };
-  float    _Near            = 0.1f;
+  Mat4x4   _ViewProj           = Mat4x4(1.0f);
+  Mat4x4   _InvViewProj        = Mat4x4(1.0f);
+  Mat4x4   _PrevViewProj       = Mat4x4(1.0f);
+  float    _CameraPos[3]       = { 0.0f, 0.0f, 3.0f };
+  float    _Near               = 0.1f;
   float    _BackgroundColor[3] = { 0.05f, 0.08f, 0.14f };
-  float    _Far             = 200.0f;
-  float    _Exposure        = 1.0f;
-  uint32_t _ToneMapping     = 1u;
-  uint32_t _Pad0            = 0u;
-  uint32_t _Pad1            = 0u;
+  float    _Far                = 200.0f;
+  float    _Exposure           = 1.0f;
+  uint32_t _ToneMapping        = 1u;
+  uint32_t _Width              = 0u;
+  uint32_t _Height             = 0u;
 };
 static_assert(sizeof(DeferredCameraGpu) == 240u, "DeferredCameraGpu layout check");
 
 struct GBufferPushParams
 {
-  uint64_t _VerticesAddr     = 0u;
-  uint64_t _InstancesAddr    = 0u;
-  uint64_t _MaterialsAddr    = 0u;
-  uint64_t _CameraAddr       = 0u;
-  uint32_t _InstanceIndex    = 0u;
+  uint64_t _VerticesAddr      = 0u;
+  uint64_t _InstancesAddr     = 0u;
+  uint64_t _MaterialsAddr     = 0u;
+  uint64_t _CameraAddr        = 0u;
+  uint32_t _InstanceIndex     = 0u;
   uint32_t _DefaultSamplerIdx = 0u;
 };
 static_assert(sizeof(GBufferPushParams) == 40u, "GBufferPushParams layout check");
 
 struct LightingPushParams
 {
-  uint64_t _LightsAddr         = 0u;
-  uint64_t _CameraAddr         = 0u;
-  uint32_t _LightCount         = 0u;
-  uint32_t _AlbedoMetalTexIdx  = 0u;
-  uint32_t _NormalRoughTexIdx  = 0u;
+  uint64_t _LightsAddr          = 0u;
+  uint64_t _CameraAddr          = 0u;
+  uint64_t _ShadowMaskAddr      = 0u;
+  uint64_t _DiffuseGiAddr       = 0u;
+  uint64_t _SpecularReflAddr    = 0u;
+  uint32_t _LightCount          = 0u;
+  uint32_t _AlbedoMetalTexIdx   = 0u;
+  uint32_t _NormalRoughTexIdx   = 0u;
   uint32_t _EmissionViewZTexIdx = 0u;
-  uint32_t _DepthTexIdx        = 0u;
-  uint32_t _SamplerIdx         = 0u;
+  uint32_t _DepthTexIdx         = 0u;
+  uint32_t _SamplerIdx          = 0u;
+  uint32_t _HybridFlags         = 0u;
+  uint32_t _Pad0                = 0u;
 };
-static_assert(sizeof(LightingPushParams) == 40u, "LightingPushParams layout check");
+static_assert(sizeof(LightingPushParams) == 72u, "LightingPushParams layout check");
 
 struct PostProcessPushParams
 {
@@ -60,6 +65,59 @@ struct PostProcessPushParams
   uint32_t _ToneMapping = 1u;
 };
 static_assert(sizeof(PostProcessPushParams) == 16u, "PostProcessPushParams layout check");
+
+struct alignas(16) HybridShadowParamsGpu
+{
+  Mat4x4   _InvViewProj       = Mat4x4(1.0f);
+  uint32_t _Width             = 0u;
+  uint32_t _Height            = 0u;
+  uint32_t _DepthTexIdx       = 0u;
+  uint32_t _NormalRoughTexIdx = 0u;
+  uint32_t _SamplerIdx        = 0u;
+  uint32_t _LightCount        = 0u;
+  uint32_t _FrameIndex        = 0u;
+  uint32_t _Pad0              = 0u;
+
+  uint64_t _VerticesAddr      = 0u;
+  uint64_t _IndicesAddr       = 0u;
+  uint64_t _LightsAddr        = 0u;
+  uint64_t _BvhAddr           = 0u;
+  uint64_t _ShadowOutAddr     = 0u;
+  uint64_t _Pad1              = 0u;
+};
+static_assert(sizeof(HybridShadowParamsGpu) == 144u, "HybridShadowParamsGpu layout check");
+
+struct alignas(16) HybridGiReflParamsGpu
+{
+  Mat4x4   _InvViewProj        = Mat4x4(1.0f);
+  float    _CameraPos[3]       = { 0.0f, 0.0f, 3.0f };
+  uint32_t _Width              = 0u;
+  float    _BackgroundColor[3] = { 0.05f, 0.08f, 0.14f };
+  uint32_t _Height             = 0u;
+  uint32_t _DepthTexIdx        = 0u;
+  uint32_t _NormalRoughTexIdx  = 0u;
+  uint32_t _SamplerIdx         = 0u;
+  uint32_t _LightCount         = 0u;
+  uint32_t _FrameIndex         = 0u;
+  uint32_t _Pad0               = 0u;
+  uint32_t _Pad1               = 0u;
+  uint32_t _Pad2               = 0u;
+
+  uint64_t _VerticesAddr       = 0u;
+  uint64_t _IndicesAddr        = 0u;
+  uint64_t _InstancesAddr      = 0u;
+  uint64_t _MaterialsAddr      = 0u;
+  uint64_t _LightsAddr         = 0u;
+  uint64_t _BvhAddr            = 0u;
+  uint64_t _DiffuseGiOutAddr   = 0u;
+  uint64_t _SpecularReflOutAddr = 0u;
+};
+static_assert(sizeof(HybridGiReflParamsGpu) == 192u, "HybridGiReflParamsGpu layout check");
+
+struct ParamsAddrPush
+{
+  uint64_t _ParamsAddr = 0u;
+};
 
 } // namespace
 
@@ -111,10 +169,10 @@ bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * i
     desc._VertexSpirv      = vs._Spirv;
     desc._FragmentSpirv    = fs._Spirv;
     desc._ColorFormats     = {
-      Gpu::Format::RGBA8Unorm,   // RT0: Albedo + Metallic
-      Gpu::Format::RGBA16Float,  // RT1: Normal + Roughness
-      Gpu::Format::RGBA16Float,  // RT2: Emission + LinearViewZ
-      Gpu::Format::RG16Float     // RT3: Motion Vectors
+      Gpu::Format::RGBA8Unorm,
+      Gpu::Format::RGBA16Float,
+      Gpu::Format::RGBA16Float,
+      Gpu::Format::RG16Float
     };
     desc._DepthFormat      = Gpu::Format::D32Float;
     desc._CullMode         = Gpu::CullMode::None;
@@ -195,12 +253,64 @@ bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * i
     }
   }
 
-  // Camera BDA buffer & nearest clamp sampler for G-Buffer reads
-  Gpu::BufferDesc camBufDesc;
-  camBufDesc._Size        = sizeof(DeferredCameraGpu);
-  camBufDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
-  camBufDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
-  _CameraBuffer = _Device->CreateBuffer(camBufDesc);
+  // 4. Dual-RT Hybrid Compute Pipelines (Shadows + GI/Reflections) + NrdDenoiser
+  auto compileRtCompute = [&]( const char * iFile, bool iHw, Gpu::PipelineHandle & oPipe ) -> bool {
+    const auto res = compiler->CompileFile(
+      iFile,
+      "CSMain",
+      Gpu::ShaderStage::Compute,
+      searchPaths,
+      { { "USE_HW_RAY_QUERY", iHw ? "1" : "0" } });
+    if ( !res._Success )
+    {
+      if ( oError ) *oError = std::string("DeferredPipeline: ") + iFile + " failed: " + res._Diagnostics;
+      return false;
+    }
+    Gpu::ComputePipelineDesc desc;
+    desc._Spirv            = res._Spirv;
+    desc._EntryPoint       = "main";
+    desc._PushConstantSize = sizeof(ParamsAddrPush);
+    desc._UseBindlessSet   = true;
+    oPipe = _Device->CreateComputePipeline(desc, oError);
+    return oPipe.IsValid();
+  };
+
+  if ( !compileRtCompute("Shaders/Slang/Deferred/HybridRTShadows.slang", false, _RtShadowComputePipe)
+    || !compileRtCompute("Shaders/Slang/Deferred/HybridRTReflectionsGI.slang", false, _RtGiReflComputePipe) )
+  {
+    Shutdown();
+    return false;
+  }
+
+  if ( _Device->GetFeatures()._HasHardwareRayQuery )
+  {
+    if ( !compileRtCompute("Shaders/Slang/Deferred/HybridRTShadows.slang", true, _RtShadowHwPipe)
+      || !compileRtCompute("Shaders/Slang/Deferred/HybridRTReflectionsGI.slang", true, _RtGiReflHwPipe) )
+    {
+      Shutdown();
+      return false;
+    }
+  }
+
+  if ( !_Denoiser.Initialize(*_Device, compiler, oError) )
+  {
+    Shutdown();
+    return false;
+  }
+
+  // Parameter BDA buffers & nearest clamp sampler
+  auto makeCpuBuffer = [&]( uint64_t iSize ) {
+    Gpu::BufferDesc d;
+    d._Size        = iSize;
+    d._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
+    d._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
+    return _Device->CreateBuffer(d);
+  };
+
+  _CameraBuffer       = makeCpuBuffer(sizeof(DeferredCameraGpu));
+  _BvhAddrBuffer      = makeCpuBuffer(sizeof(GpuComputeBvhAddresses));
+  _ShadowParamsBuffer = makeCpuBuffer(sizeof(HybridShadowParamsGpu));
+  _GiReflParamsBuffer = makeCpuBuffer(sizeof(HybridGiReflParamsGpu));
 
   Gpu::SamplerDesc sampDesc;
   sampDesc._MinFilter = Gpu::FilterMode::Nearest;
@@ -213,8 +323,6 @@ bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * i
 
   if ( !_CameraBuffer.IsValid() || !_PointSampler.IsValid() )
   {
-    if ( oError )
-      *oError = "DeferredPipeline: failed to create camera buffer or sampler.";
     Shutdown();
     return false;
   }
@@ -225,23 +333,86 @@ bool DeferredPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * i
 
 void DeferredPipeline::Shutdown()
 {
+  _Denoiser.Shutdown();
+
   if ( _Device && _Device->IsInitialized() )
   {
     _Device->WaitIdle();
-    if ( _GBufferPipeline.IsValid() )     _Device->DestroyPipeline(_GBufferPipeline);
-    if ( _LightingPipeline.IsValid() )    _Device->DestroyPipeline(_LightingPipeline);
-    if ( _PostProcessPipeline.IsValid() ) _Device->DestroyPipeline(_PostProcessPipeline);
-    if ( _CameraBuffer.IsValid() )        _Device->DestroyBuffer(_CameraBuffer);
-    if ( _PointSampler.IsValid() )        _Device->DestroySampler(_PointSampler);
+    if ( _GBufferPipeline.IsValid() )            _Device->DestroyPipeline(_GBufferPipeline);
+    if ( _LightingPipeline.IsValid() )           _Device->DestroyPipeline(_LightingPipeline);
+    if ( _PostProcessPipeline.IsValid() )        _Device->DestroyPipeline(_PostProcessPipeline);
+    if ( _RtShadowComputePipe.IsValid() )        _Device->DestroyPipeline(_RtShadowComputePipe);
+    if ( _RtShadowHwPipe.IsValid() )             _Device->DestroyPipeline(_RtShadowHwPipe);
+    if ( _RtGiReflComputePipe.IsValid() )        _Device->DestroyPipeline(_RtGiReflComputePipe);
+    if ( _RtGiReflHwPipe.IsValid() )             _Device->DestroyPipeline(_RtGiReflHwPipe);
+    if ( _CameraBuffer.IsValid() )               _Device->DestroyBuffer(_CameraBuffer);
+    if ( _BvhAddrBuffer.IsValid() )              _Device->DestroyBuffer(_BvhAddrBuffer);
+    if ( _ShadowParamsBuffer.IsValid() )         _Device->DestroyBuffer(_ShadowParamsBuffer);
+    if ( _GiReflParamsBuffer.IsValid() )         _Device->DestroyBuffer(_GiReflParamsBuffer);
+    if ( _ShadowRawBuffer.IsValid() )            _Device->DestroyBuffer(_ShadowRawBuffer);
+    if ( _ShadowDenoisedBuffer.IsValid() )       _Device->DestroyBuffer(_ShadowDenoisedBuffer);
+    if ( _DiffuseGiRawBuffer.IsValid() )         _Device->DestroyBuffer(_DiffuseGiRawBuffer);
+    if ( _DiffuseGiDenoisedBuffer.IsValid() )    _Device->DestroyBuffer(_DiffuseGiDenoisedBuffer);
+    if ( _SpecularReflRawBuffer.IsValid() )      _Device->DestroyBuffer(_SpecularReflRawBuffer);
+    if ( _SpecularReflDenoisedBuffer.IsValid() ) _Device->DestroyBuffer(_SpecularReflDenoisedBuffer);
+    if ( _PointSampler.IsValid() )               _Device->DestroySampler(_PointSampler);
   }
 
-  _GBufferPipeline     = Gpu::PipelineHandle::Invalid();
-  _LightingPipeline    = Gpu::PipelineHandle::Invalid();
-  _PostProcessPipeline = Gpu::PipelineHandle::Invalid();
-  _CameraBuffer        = Gpu::BufferHandle::Invalid();
-  _PointSampler        = Gpu::SamplerHandle::Invalid();
-  _Device              = nullptr;
-  _Initialized         = false;
+  _GBufferPipeline            = Gpu::PipelineHandle::Invalid();
+  _LightingPipeline           = Gpu::PipelineHandle::Invalid();
+  _PostProcessPipeline        = Gpu::PipelineHandle::Invalid();
+  _RtShadowComputePipe        = Gpu::PipelineHandle::Invalid();
+  _RtShadowHwPipe             = Gpu::PipelineHandle::Invalid();
+  _RtGiReflComputePipe        = Gpu::PipelineHandle::Invalid();
+  _RtGiReflHwPipe             = Gpu::PipelineHandle::Invalid();
+  _CameraBuffer               = Gpu::BufferHandle::Invalid();
+  _BvhAddrBuffer              = Gpu::BufferHandle::Invalid();
+  _ShadowParamsBuffer         = Gpu::BufferHandle::Invalid();
+  _GiReflParamsBuffer         = Gpu::BufferHandle::Invalid();
+  _ShadowRawBuffer            = Gpu::BufferHandle::Invalid();
+  _ShadowDenoisedBuffer       = Gpu::BufferHandle::Invalid();
+  _DiffuseGiRawBuffer         = Gpu::BufferHandle::Invalid();
+  _DiffuseGiDenoisedBuffer    = Gpu::BufferHandle::Invalid();
+  _SpecularReflRawBuffer      = Gpu::BufferHandle::Invalid();
+  _SpecularReflDenoisedBuffer = Gpu::BufferHandle::Invalid();
+  _PointSampler               = Gpu::SamplerHandle::Invalid();
+  _HybridWidth                = 0u;
+  _HybridHeight               = 0u;
+  _Device                     = nullptr;
+  _Initialized                = false;
+}
+
+bool DeferredPipeline::EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight )
+{
+  if ( ( _HybridWidth == iWidth ) && ( _HybridHeight == iHeight ) && _ShadowRawBuffer.IsValid() )
+    return true;
+
+  if ( _ShadowRawBuffer.IsValid() )            _Device->DestroyBuffer(_ShadowRawBuffer);
+  if ( _ShadowDenoisedBuffer.IsValid() )       _Device->DestroyBuffer(_ShadowDenoisedBuffer);
+  if ( _DiffuseGiRawBuffer.IsValid() )         _Device->DestroyBuffer(_DiffuseGiRawBuffer);
+  if ( _DiffuseGiDenoisedBuffer.IsValid() )    _Device->DestroyBuffer(_DiffuseGiDenoisedBuffer);
+  if ( _SpecularReflRawBuffer.IsValid() )      _Device->DestroyBuffer(_SpecularReflRawBuffer);
+  if ( _SpecularReflDenoisedBuffer.IsValid() ) _Device->DestroyBuffer(_SpecularReflDenoisedBuffer);
+
+  const uint64_t pixels = static_cast<uint64_t>(iWidth) * static_cast<uint64_t>(iHeight);
+  auto makeGpuBuf = [&]( uint64_t iBytes ) {
+    Gpu::BufferDesc d;
+    d._Size        = iBytes;
+    d._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
+    d._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+    return _Device->CreateBuffer(d);
+  };
+
+  _ShadowRawBuffer            = makeGpuBuf(pixels * sizeof(float));
+  _ShadowDenoisedBuffer       = makeGpuBuf(pixels * sizeof(float));
+  _DiffuseGiRawBuffer         = makeGpuBuf(pixels * sizeof(float) * 4u);
+  _DiffuseGiDenoisedBuffer    = makeGpuBuf(pixels * sizeof(float) * 4u);
+  _SpecularReflRawBuffer      = makeGpuBuf(pixels * sizeof(float) * 4u);
+  _SpecularReflDenoisedBuffer = makeGpuBuf(pixels * sizeof(float) * 4u);
+
+  _HybridWidth  = iWidth;
+  _HybridHeight = iHeight;
+  return _ShadowRawBuffer.IsValid() && _DiffuseGiRawBuffer.IsValid();
 }
 
 // ----------------------------------------------------------------------------
@@ -249,17 +420,18 @@ void DeferredPipeline::Shutdown()
 // ----------------------------------------------------------------------------
 
 void DeferredPipeline::RecordFrame(
-  Gpu::RenderGraph &         ioGraph,
-  GpuScene &                 iScene,
-  const DeferredCameraData & iCamera,
-  uint32_t                   iWidth,
-  uint32_t                   iHeight,
-  Gpu::TextureHandle         iFinalOutput )
+  Gpu::RenderGraph &             ioGraph,
+  GpuScene &                     iScene,
+  const DeferredCameraData &     iCamera,
+  uint32_t                       iWidth,
+  uint32_t                       iHeight,
+  Gpu::TextureHandle             iFinalOutput,
+  const GpuAccelStruct *         iAccel,
+  const DeferredHybridSettings * iHybrid )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
-  // Upload per-frame camera block
   DeferredCameraGpu camGpu;
   camGpu._ViewProj           = iCamera._ViewProj;
   camGpu._InvViewProj        = iCamera._InvViewProj;
@@ -274,12 +446,12 @@ void DeferredPipeline::RecordFrame(
   camGpu._Far                = iCamera._Far;
   camGpu._Exposure           = iCamera._Exposure;
   camGpu._ToneMapping        = iCamera._ToneMapping ? 1u : 0u;
+  camGpu._Width              = iWidth;
+  camGpu._Height             = iHeight;
   _Device->UploadBuffer(_CameraBuffer, &camGpu, sizeof(camGpu));
 
-  // Optional GPU skinning compute pass before G-Buffer
   iScene.RecordSkinningPasses(ioGraph);
 
-  // Allocate / reuse transient G-Buffer + HDR targets
   auto makeTargetDesc = [&]( Gpu::Format iFmt, Gpu::TextureUsage iUsage, const char * iName ) {
     Gpu::TextureDesc d;
     d._Width     = iWidth;
@@ -360,28 +532,181 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
-  // Pass 2: Deferred PBR Lighting
+  // Optional Hybrid RT Passes (Shadows + GI/Reflections + NrdDenoiser)
+  const bool wantShadows = iAccel && iHybrid && iHybrid->_EnableRtShadows;
+  const bool wantGiRefl  = iAccel && iHybrid && iHybrid->_EnableRtGiReflections;
+  const bool wantDenoise = ( wantShadows || wantGiRefl ) && iHybrid->_EnableDenoiser;
+  uint32_t hybridFlags   = 0u;
+
+  Gpu::BufferHandle finalShadowBuf = _ShadowRawBuffer;
+  Gpu::BufferHandle finalGiBuf     = _DiffuseGiRawBuffer;
+  Gpu::BufferHandle finalReflBuf   = _SpecularReflRawBuffer;
+
+  if ( ( wantShadows || wantGiRefl ) && EnsureHybridBuffers(iWidth, iHeight) )
+  {
+    const bool useHw = ( iHybrid->_RtBackend != RayTraceBackend::ComputeBvh )
+      && _RtShadowHwPipe.IsValid() && iAccel->HasHwTlas();
+
+    const GpuComputeBvhAddresses bvhAddr = iAccel->GetComputeBvhAddresses();
+    _Device->UploadBuffer(_BvhAddrBuffer, &bvhAddr, sizeof(bvhAddr));
+    const uint64_t bvhBufAddr = _Device->GetBufferDeviceAddress(_BvhAddrBuffer);
+
+    const uint32_t gx = ( iWidth  + 7u ) / 8u;
+    const uint32_t gy = ( iHeight + 7u ) / 8u;
+
+    if ( wantShadows )
+    {
+      HybridShadowParamsGpu sp;
+      sp._InvViewProj       = iCamera._InvViewProj;
+      sp._Width             = iWidth;
+      sp._Height            = iHeight;
+      sp._DepthTexIdx       = _Device->GetBindlessTextureIndex(rtDepth);
+      sp._NormalRoughTexIdx = _Device->GetBindlessTextureIndex(rtNormalRough);
+      sp._SamplerIdx        = pointSamplerIdx;
+      sp._LightCount        = addr._LightCount;
+      sp._FrameIndex        = iHybrid->_FrameIndex;
+      sp._VerticesAddr      = addr._VerticesAddr;
+      sp._IndicesAddr       = addr._IndicesAddr;
+      sp._LightsAddr        = addr._LightsAddr;
+      sp._BvhAddr           = bvhBufAddr;
+      sp._ShadowOutAddr     = _Device->GetBufferDeviceAddress(_ShadowRawBuffer);
+      _Device->UploadBuffer(_ShadowParamsBuffer, &sp, sizeof(sp));
+
+      ParamsAddrPush push { _Device->GetBufferDeviceAddress(_ShadowParamsBuffer) };
+      const Gpu::PipelineHandle pipe = useHw ? _RtShadowHwPipe : _RtShadowComputePipe;
+
+      ioGraph.AddComputePass(
+        "HybridRT_Shadows",
+        {
+          Gpu::PassResourceAccess::ReadTexture(rtDepth,       Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(rtNormalRough, Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::WriteBuffer(_ShadowRawBuffer, Gpu::ResourceState::StorageReadWrite)
+        },
+        [pipe, push, gx, gy]( Gpu::CommandList & ioCmd ) {
+          ioCmd.BindPipeline(pipe);
+          ioCmd.BindBindlessSet(pipe, 0u);
+          ioCmd.PushConstants(pipe, &push, sizeof(push));
+          ioCmd.Dispatch(gx, gy, 1u);
+        });
+
+      hybridFlags |= 1u;
+    }
+
+    if ( wantGiRefl )
+    {
+      HybridGiReflParamsGpu gp;
+      gp._InvViewProj        = iCamera._InvViewProj;
+      gp._CameraPos[0]       = iCamera._CameraPos.x;
+      gp._CameraPos[1]       = iCamera._CameraPos.y;
+      gp._CameraPos[2]       = iCamera._CameraPos.z;
+      gp._Width              = iWidth;
+      gp._BackgroundColor[0] = iCamera._BackgroundColor.x;
+      gp._BackgroundColor[1] = iCamera._BackgroundColor.y;
+      gp._BackgroundColor[2] = iCamera._BackgroundColor.z;
+      gp._Height             = iHeight;
+      gp._DepthTexIdx        = _Device->GetBindlessTextureIndex(rtDepth);
+      gp._NormalRoughTexIdx  = _Device->GetBindlessTextureIndex(rtNormalRough);
+      gp._SamplerIdx         = pointSamplerIdx;
+      gp._LightCount         = addr._LightCount;
+      gp._FrameIndex         = iHybrid->_FrameIndex;
+      gp._VerticesAddr       = addr._VerticesAddr;
+      gp._IndicesAddr        = addr._IndicesAddr;
+      gp._InstancesAddr      = addr._InstancesAddr;
+      gp._MaterialsAddr      = addr._MaterialsAddr;
+      gp._LightsAddr         = addr._LightsAddr;
+      gp._BvhAddr            = bvhBufAddr;
+      gp._DiffuseGiOutAddr   = _Device->GetBufferDeviceAddress(_DiffuseGiRawBuffer);
+      gp._SpecularReflOutAddr = _Device->GetBufferDeviceAddress(_SpecularReflRawBuffer);
+      _Device->UploadBuffer(_GiReflParamsBuffer, &gp, sizeof(gp));
+
+      ParamsAddrPush push { _Device->GetBufferDeviceAddress(_GiReflParamsBuffer) };
+      const Gpu::PipelineHandle pipe = useHw ? _RtGiReflHwPipe : _RtGiReflComputePipe;
+
+      ioGraph.AddComputePass(
+        "HybridRT_GiReflections",
+        {
+          Gpu::PassResourceAccess::ReadTexture(rtDepth,       Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(rtNormalRough, Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::WriteBuffer(_DiffuseGiRawBuffer,    Gpu::ResourceState::StorageReadWrite),
+          Gpu::PassResourceAccess::WriteBuffer(_SpecularReflRawBuffer, Gpu::ResourceState::StorageReadWrite)
+        },
+        [pipe, push, gx, gy]( Gpu::CommandList & ioCmd ) {
+          ioCmd.BindPipeline(pipe);
+          ioCmd.BindBindlessSet(pipe, 0u);
+          ioCmd.PushConstants(pipe, &push, sizeof(push));
+          ioCmd.Dispatch(gx, gy, 1u);
+        });
+
+      hybridFlags |= 2u;
+    }
+
+    if ( wantDenoise )
+    {
+      NrdDenoiserInputs dn;
+      dn._Width                = iWidth;
+      dn._Height               = iHeight;
+      dn._NormalRoughTexture   = rtNormalRough;
+      dn._EmissionViewZTexture = rtEmissionViewZ;
+      dn._MotionTexture        = rtMotion;
+      dn._PointSampler         = _PointSampler;
+      dn._ShadowIn             = _ShadowRawBuffer;
+      dn._ShadowOut            = _ShadowDenoisedBuffer;
+      dn._DiffuseGiIn          = _DiffuseGiRawBuffer;
+      dn._DiffuseGiOut         = _DiffuseGiDenoisedBuffer;
+      dn._SpecularReflIn       = _SpecularReflRawBuffer;
+      dn._SpecularReflOut      = _SpecularReflDenoisedBuffer;
+      dn._DenoiseShadow        = wantShadows;
+      dn._DenoiseGiRefl        = wantGiRefl;
+
+      _Denoiser.RecordDenoise(ioGraph, dn);
+
+      finalShadowBuf = _ShadowDenoisedBuffer;
+      finalGiBuf     = _DiffuseGiDenoisedBuffer;
+      finalReflBuf   = _SpecularReflDenoisedBuffer;
+    }
+    else
+    {
+      finalShadowBuf = _ShadowRawBuffer;
+      finalGiBuf     = _DiffuseGiRawBuffer;
+      finalReflBuf   = _SpecularReflRawBuffer;
+    }
+  }
+
+  // Pass 2: Deferred PBR Lighting (+ Optional Hybrid RT composite)
   {
     const Gpu::PipelineHandle pipe = _LightingPipeline;
     LightingPushParams push;
     push._LightsAddr          = addr._LightsAddr;
     push._CameraAddr          = cameraAddr;
+    push._ShadowMaskAddr      = ( ( hybridFlags & 1u ) != 0u ) ? _Device->GetBufferDeviceAddress(finalShadowBuf) : 0u;
+    push._DiffuseGiAddr       = ( ( hybridFlags & 2u ) != 0u ) ? _Device->GetBufferDeviceAddress(finalGiBuf)     : 0u;
+    push._SpecularReflAddr    = ( ( hybridFlags & 2u ) != 0u ) ? _Device->GetBufferDeviceAddress(finalReflBuf)   : 0u;
     push._LightCount          = addr._LightCount;
     push._AlbedoMetalTexIdx   = _Device->GetBindlessTextureIndex(rtAlbedoMetal);
     push._NormalRoughTexIdx   = _Device->GetBindlessTextureIndex(rtNormalRough);
     push._EmissionViewZTexIdx = _Device->GetBindlessTextureIndex(rtEmissionViewZ);
     push._DepthTexIdx         = _Device->GetBindlessTextureIndex(rtDepth);
     push._SamplerIdx          = pointSamplerIdx;
+    push._HybridFlags         = hybridFlags;
+
+    std::vector<Gpu::PassResourceAccess> accesses = {
+      Gpu::PassResourceAccess::ReadTexture(rtAlbedoMetal,   Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::ReadTexture(rtNormalRough,   Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::ReadTexture(rtEmissionViewZ, Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::ReadTexture(rtDepth,         Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::WriteTexture(rtHdr,          Gpu::ResourceState::ColorAttachment)
+    };
+    if ( ( hybridFlags & 1u ) != 0u )
+      accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalShadowBuf, Gpu::ResourceState::ShaderRead));
+    if ( ( hybridFlags & 2u ) != 0u )
+    {
+      accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalGiBuf,   Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalReflBuf, Gpu::ResourceState::ShaderRead));
+    }
 
     ioGraph.AddGraphicsPass(
       "Deferred_Lighting",
-      {
-        Gpu::PassResourceAccess::ReadTexture(rtAlbedoMetal,   Gpu::ResourceState::ShaderRead),
-        Gpu::PassResourceAccess::ReadTexture(rtNormalRough,   Gpu::ResourceState::ShaderRead),
-        Gpu::PassResourceAccess::ReadTexture(rtEmissionViewZ, Gpu::ResourceState::ShaderRead),
-        Gpu::PassResourceAccess::ReadTexture(rtDepth,         Gpu::ResourceState::ShaderRead),
-        Gpu::PassResourceAccess::WriteTexture(rtHdr,          Gpu::ResourceState::ColorAttachment)
-      },
+      std::move(accesses),
       [pipe, push, iWidth, iHeight, rtHdr]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0;
         c0._Texture = rtHdr;
@@ -435,11 +760,13 @@ void DeferredPipeline::RecordFrame(
 // ----------------------------------------------------------------------------
 
 bool DeferredPipeline::RenderToCpuImage(
-  GpuScene &                 iScene,
-  const DeferredCameraData & iCamera,
-  uint32_t                   iWidth,
-  uint32_t                   iHeight,
-  std::vector<uint8_t> &     oRgba8 )
+  GpuScene &                     iScene,
+  const DeferredCameraData &     iCamera,
+  uint32_t                       iWidth,
+  uint32_t                       iHeight,
+  std::vector<uint8_t> &         oRgba8,
+  const GpuAccelStruct *         iAccel,
+  const DeferredHybridSettings * iHybrid )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -468,7 +795,7 @@ bool DeferredPipeline::RenderToCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid);
   graph.AddTransferPass(
     "ReadbackCopy",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },
