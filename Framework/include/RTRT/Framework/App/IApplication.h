@@ -1,0 +1,52 @@
+#ifndef _RTRT_Framework_IApplication_
+#define _RTRT_Framework_IApplication_
+
+#include <memory>
+
+struct GLFWwindow;
+
+namespace RTRT::Framework
+{
+
+// ----------------------------------------------------------------------------
+// AppContext
+// Per-frame runtime context owned by AppHost and passed to IApplication.
+// ----------------------------------------------------------------------------
+struct AppContext
+{
+  std::shared_ptr<GLFWwindow> _Window;
+  int                         _Width       = 1280;
+  int                         _Height      = 720;
+  double                      _DeltaTime   = 0.0;
+  double                      _ElapsedTime = 0.0;
+  bool                        _ShouldQuit  = false;
+};
+
+// ----------------------------------------------------------------------------
+// IApplication
+// Lifecycle interface implemented by RenderLab, FpsGame, and TetrisGame.
+// ----------------------------------------------------------------------------
+class IApplication
+{
+public:
+  virtual ~IApplication() = default;
+
+  virtual int  OnInit( AppContext & ioContext ) { (void)ioContext; return 0; }
+  virtual void OnFixedUpdate( AppContext & ioContext, float iFixedDt ) { (void)ioContext; (void)iFixedDt; }
+  virtual void OnUpdate( AppContext & ioContext, float iDeltaTime ) { (void)ioContext; (void)iDeltaTime; }
+  virtual void OnRenderUI( AppContext & ioContext ) { (void)ioContext; }
+  virtual void OnShutdown( AppContext & ioContext ) { (void)ioContext; }
+
+  // Optional hook for legacy self-contained app loops during incremental migration.
+  // Return true if the application handled its own loop and set oExitCode.
+  virtual bool RunCustomLoop( AppContext & ioContext, int & oExitCode )
+  {
+    (void)ioContext;
+    oExitCode = 0;
+    return false;
+  }
+};
+
+} // namespace RTRT::Framework
+
+#endif /* _RTRT_Framework_IApplication_ */

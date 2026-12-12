@@ -143,7 +143,7 @@ void Test5::DropCallback( GLFWwindow * iWindow, int iCount, const char ** iPaths
 // CTOR
 // ----------------------------------------------------------------------------
 Test5::Test5( std::shared_ptr<GLFWwindow> iMainWindow, int iScreenWidth, int iScreenHeight )
-: BaseTest(iMainWindow, iScreenWidth, iScreenHeight)
+: _MainWindow(iMainWindow), _ScreenWidth(iScreenWidth), _ScreenHeight(iScreenHeight)
 {
   _Settings._WindowResolution.x = iScreenWidth;
   _Settings._WindowResolution.y = iScreenHeight;

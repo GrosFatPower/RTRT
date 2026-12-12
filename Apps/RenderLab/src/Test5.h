@@ -1,7 +1,6 @@
 #ifndef _Test5_
 #define _Test5_
 
-#include "BaseTest.h"
 #include "Scene.h"
 #include "Camera.h"
 #include "RenderSettings.h"
@@ -25,7 +24,7 @@ struct GLFWwindow;
 namespace RTRT
 {
 
-class Test5 : public BaseTest
+class Test5
 {
 public:
 
@@ -112,6 +111,10 @@ protected:
   bool BuildPickingRay( double iMouseX, double iMouseY, Vec3 & oRayOrigin, Vec3 & oRayDir ) const;
 
 protected:
+
+  std::shared_ptr<GLFWwindow> _MainWindow;
+  int                         _ScreenWidth  = 0;
+  int                         _ScreenHeight = 0;
 
   std::unique_ptr<Scene>    _Scene;
   World::EntityWorld        _World;

@@ -3,9 +3,7 @@
 #include "Localization.h"
 #include "UserPreferences.h"
 #include "MathUtil.h"
-
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
+#include <RTRT/Framework/App/AppHost.h>
 
 #include <iostream>
 #include <memory>
@@ -38,12 +36,27 @@ static void PrintUsage( const char * iExeName )
 }
 
 // ----------------------------------------------------------------------------
-// glfw_error_callback
+// FpsHostApplication
 // ----------------------------------------------------------------------------
-static void glfw_error_callback( int error, const char * description )
+class FpsHostApplication final : public RTRT::Framework::IApplication
 {
-  fprintf(stderr, "GLFW Error %d: %s\n", error, description);
-}
+public:
+  bool         _AutoBench    = false;
+  std::string  _BenchLabel;
+  bool         _BenchSIMD    = false;
+  unsigned int _BenchTile    = 64u;
+  std::string  _BenchOpt     = "none";
+  std::string  _BenchPose    = "fixed";
+
+  bool RunCustomLoop( RTRT::Framework::AppContext & ioContext, int & oExitCode ) override
+  {
+    FPS::FpsGameApp app(ioContext._Window, ioContext._Width, ioContext._Height);
+    if ( _AutoBench )
+      app.EnableAutomaticSoftwareBenchmark(_BenchLabel, _BenchSIMD, _BenchTile, _BenchOpt, _BenchPose);
+    oExitCode = app.Run();
+    return true;
+  }
+};
 
 // ----------------------------------------------------------------------------
 // main
@@ -200,47 +213,21 @@ int main( int iArgc, char ** iArgv )
     return 1;
   }
 
-  // Setup GLFW
-  glfwSetErrorCallback(glfw_error_callback);
-  if ( !glfwInit() )
-  {
-    std::cout << "Failed to initialize GLFW!" << std::endl;
-    return 1;
-  }
+  RTRT::Framework::AppHostConfig config;
+  config._Title  = "RTRT - FPS Game";
+  config._Width  = g_ScreenWidth;
+  config._Height = g_ScreenHeight;
+  config._VSync  = true;
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#if defined(__APPLE__)
-  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-#endif
+  FpsHostApplication hostApp;
+  hostApp._AutoBench  = automaticSoftwareBenchmark;
+  hostApp._BenchLabel = benchmarkLabel;
+  hostApp._BenchSIMD  = benchmarkSIMD;
+  hostApp._BenchTile  = benchmarkTileSize;
+  hostApp._BenchOpt   = benchmarkOptimization;
+  hostApp._BenchPose  = benchmarkPose;
 
-  {
-    auto mainWindow = std::shared_ptr<GLFWwindow>(
-      glfwCreateWindow(g_ScreenWidth, g_ScreenHeight, "RTRT - FPS Game", NULL, NULL),
-      []( GLFWwindow * window ) { glfwDestroyWindow(window); }
-    );
-
-    if ( !mainWindow )
-    {
-      std::cout << "Failed to create GLFW window!" << std::endl;
-      glfwTerminate();
-      return 1;
-    }
-
-    glfwMakeContextCurrent(mainWindow.get());
-    glfwSwapInterval(1);
-
-    FPS::FpsGameApp app(mainWindow, g_ScreenWidth, g_ScreenHeight);
-    if ( automaticSoftwareBenchmark )
-    {
-      app.EnableAutomaticSoftwareBenchmark(benchmarkLabel, benchmarkSIMD, benchmarkTileSize,
-                                           benchmarkOptimization, benchmarkPose);
-    }
-
-    failure = app.Run();
-  }
-
-  glfwTerminate();
+  RTRT::Framework::AppHost host(config);
+  failure = host.Run(hostApp);
   return failure;
 }
