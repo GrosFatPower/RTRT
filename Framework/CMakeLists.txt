@@ -35,6 +35,7 @@ target_link_libraries(RTRTFramework
   PUBLIC
     RTRTCore
     imgui
+    imguizmo
     nativefiledialog
     glfw
     enet
