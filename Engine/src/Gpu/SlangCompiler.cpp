@@ -1,5 +1,7 @@
 #include "RTRT/Gpu/SlangCompiler.h"
 
+#include "PathUtils.h"
+
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -55,6 +57,30 @@ void AppendDiagnostics( std::string & ioOut, slang::IBlob * iBlob )
   ioOut.append(text, iBlob->getBufferSize());
   while ( !ioOut.empty() && ( ioOut.back() == '\0' ) )
     ioOut.pop_back();
+}
+
+std::string ResolveSlangPath( const std::string & iPath )
+{
+  if ( iPath.empty() )
+    return iPath;
+
+  std::error_code ec;
+  if ( std::filesystem::exists(iPath, ec) )
+    return iPath;
+
+  if ( ( iPath.size() >= 8u ) &&
+       ( ( iPath.compare(0u, 8u, "Shaders/") == 0 ) || ( iPath.compare(0u, 8u, "Shaders\\") == 0 ) ) )
+  {
+    const std::string resolved = PathUtils::GetShaderPath(iPath.substr(8u));
+    if ( std::filesystem::exists(resolved, ec) )
+      return resolved;
+  }
+
+  const std::string resolved = PathUtils::GetShaderPath(iPath);
+  if ( std::filesystem::exists(resolved, ec) )
+    return resolved;
+
+  return iPath;
 }
 
 } // namespace
@@ -175,7 +201,10 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
       return result;
     }
 
-    std::ifstream file(iRequest._FilePath, std::ios::in | std::ios::binary);
+    const std::string resolvedFilePath = ResolveSlangPath(iRequest._FilePath);
+    virtualPath = resolvedFilePath;
+
+    std::ifstream file(resolvedFilePath, std::ios::in | std::ios::binary);
     if ( !file.is_open() )
     {
       result._Diagnostics = "SlangCompiler::Compile failed: unable to open shader file '" + iRequest._FilePath + "'.";
@@ -186,7 +215,7 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     ss << file.rdbuf();
     sourceCode = ss.str();
 
-    const std::filesystem::path fsPath(iRequest._FilePath);
+    const std::filesystem::path fsPath(resolvedFilePath);
     if ( moduleName.empty() )
       moduleName = fsPath.stem().string();
     if ( fsPath.has_parent_path() )
@@ -199,6 +228,9 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     if ( virtualPath.empty() )
       virtualPath = moduleName + ".slang";
   }
+
+  for ( std::string & sp : searchPaths )
+    sp = ResolveSlangPath(sp);
 
   slang::TargetDesc targetDesc = {};
   targetDesc.format = SLANG_SPIRV;

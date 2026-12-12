@@ -2,6 +2,7 @@
 
 #include "RTRT/Gpu/SlangCompiler.h"
 
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -71,6 +72,30 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   {
     std::cerr << "Unit test failed: FullscreenBlit.slang FSMain failed: " << fsRes._Diagnostics << std::endl;
     return false;
+  }
+
+  // Verify CWD-independent resolution for both _FilePath and imported _SearchPaths modules
+  // (e.g. when launching executables from Build/Release or system temp dir).
+  {
+    std::error_code ec;
+    const std::filesystem::path prevCwd = std::filesystem::current_path(ec);
+    const std::filesystem::path tempCwd = std::filesystem::temp_directory_path(ec);
+    if ( !ec && !prevCwd.empty() && !tempCwd.empty() )
+    {
+      std::filesystem::current_path(tempCwd, ec);
+      const Gpu::SlangCompileResult gbufVs = compiler.CompileFile(
+        "Shaders/Slang/Deferred/GBuffer.slang",
+        "VSMain",
+        Gpu::ShaderStage::Vertex,
+        { "Shaders/Slang/Core", "Shaders/Slang/Deferred" });
+      std::filesystem::current_path(prevCwd, ec);
+
+      if ( !gbufVs._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(gbufVs._Spirv) )
+      {
+        std::cerr << "Unit test failed: CWD-independent GBuffer.slang compile failed: " << gbufVs._Diagnostics << std::endl;
+        return false;
+      }
+    }
   }
 
   compiler.Shutdown();

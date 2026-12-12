@@ -146,6 +146,25 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   if ( iPath.empty() )
     return false;
 
+  std::string resolvedPath = iPath;
+  std::error_code ec;
+  if ( !std::filesystem::exists(resolvedPath, ec) )
+  {
+    if ( ( iPath.size() >= 7u ) &&
+         ( ( iPath.compare(0u, 7u, "Assets/") == 0 ) || ( iPath.compare(0u, 7u, "Assets\\") == 0 ) ) )
+    {
+      const std::string candidate = PathUtils::GetAssetPath(iPath.substr(7u));
+      if ( std::filesystem::exists(candidate, ec) )
+        resolvedPath = candidate;
+    }
+    else
+    {
+      const std::string candidate = PathUtils::GetAssetPath(iPath);
+      if ( std::filesystem::exists(candidate, ec) )
+        resolvedPath = candidate;
+    }
+  }
+
   _PathTracer.ResetAccumulation();
   _OidnTriggeredAtCap = false;
   _PrevViewProjValid  = false;
@@ -158,9 +177,9 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _Extractor.ResetLegacyMapping();
 
   RenderSettings loadedSettings;
-  if ( !Assets::Loader::LoadScene(iPath, _World, _Assets, loadedSettings) )
+  if ( !Assets::Loader::LoadScene(resolvedPath, _World, _Assets, loadedSettings) )
   {
-    _StatusMessage = "Failed to load scene: " + iPath;
+    _StatusMessage = "Failed to load scene: " + resolvedPath;
     std::cerr << "VulkanRenderLabApp: " << _StatusMessage << std::endl;
     return false;
   }
@@ -169,7 +188,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _Exposure           = ( loadedSettings._Exposure > 0.0f ) ? loadedSettings._Exposure : 1.0f;
   _ToneMapping        = loadedSettings._ToneMapping;
   _BackgroundColor    = loadedSettings._BackgroundColor;
-  _CurrentScenePath   = iPath;
+  _CurrentScenePath   = resolvedPath;
 
   SyncLoadedCameraAndLights();
 
@@ -185,7 +204,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
 
   _NeedFullAccelBuild = false;
   _NeedTlasUpdate     = false;
-  _StatusMessage      = "Loaded: " + std::filesystem::path(iPath).filename().string();
+  _StatusMessage      = "Loaded: " + std::filesystem::path(resolvedPath).filename().string();
   return true;
 }
 
