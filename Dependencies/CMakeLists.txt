@@ -22,11 +22,17 @@ if (RTRT_BUILD_IMGUI)
     ${imgui_dir}/imgui_internal.h
     ${imgui_dir}/imgui_tables.cpp
     ${imgui_dir}/imgui_widgets.cpp
-	${imgui_dir}/backends/imgui_impl_glfw.h
-	${imgui_dir}/backends/imgui_impl_glfw.cpp
-	${imgui_dir}/backends/imgui_impl_opengl3.h
-	${imgui_dir}/backends/imgui_impl_opengl3.cpp
+    ${imgui_dir}/backends/imgui_impl_glfw.h
+    ${imgui_dir}/backends/imgui_impl_glfw.cpp
+    ${imgui_dir}/backends/imgui_impl_opengl3.h
+    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
   )
+  if (Vulkan_FOUND)
+    list(APPEND imgui_sources
+      ${imgui_dir}/backends/imgui_impl_vulkan.h
+      ${imgui_dir}/backends/imgui_impl_vulkan.cpp
+    )
+  endif()
   
   if (RTRT_IMGUI_IMGUI_SHARED)
     add_library(imgui SHARED ${imgui_sources})
@@ -37,13 +43,16 @@ if (RTRT_BUILD_IMGUI)
   
   target_include_directories(imgui BEFORE
     PUBLIC ${imgui_dir}
-	PUBLIC ${imgui_dir}/backends
-	PUBLIC glfw/include
+    PUBLIC ${imgui_dir}/backends
+    PUBLIC glfw/include
   )
   
   target_link_libraries(imgui
     PUBLIC glfw
   )
+  if (Vulkan_FOUND)
+    target_link_libraries(imgui PRIVATE Vulkan::Vulkan)
+  endif()
 endif()
 
 set(imguizmo_dir imguizmo)
@@ -181,3 +190,32 @@ FetchContent_Declare(
   SOURCE_SUBDIR  Build
 )
 FetchContent_MakeAvailable(JoltPhysics)
+
+# ---------------------------------------------------------------------------
+# Vulkan 1.3 loader (volk) & VulkanMemoryAllocator (VMA)
+# ---------------------------------------------------------------------------
+if (Vulkan_FOUND)
+  if (WIN32)
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR CACHE STRING "" FORCE)
+  elseif (APPLE)
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_METAL_EXT CACHE STRING "" FORCE)
+  else()
+    set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_XLIB_KHR CACHE STRING "" FORCE)
+  endif()
+
+  FetchContent_Declare(
+    volk
+    GIT_REPOSITORY https://github.com/zeux/volk.git
+    GIT_TAG        vulkan-sdk-1.3.296.0
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(volk)
+
+  FetchContent_Declare(
+    VulkanMemoryAllocator
+    GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+    GIT_TAG        v3.1.0
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(VulkanMemoryAllocator)
+endif()

@@ -95,6 +95,22 @@ if(RTRT_HAS_SLANG)
   target_compile_definitions(RTRTCore PUBLIC RTRT_HAS_SLANG=1)
 endif()
 
+if(Vulkan_FOUND)
+  target_link_libraries(RTRTCore
+    PRIVATE
+      volk
+      GPUOpen::VulkanMemoryAllocator
+      Vulkan::Headers
+  )
+  target_compile_definitions(RTRTCore
+    PUBLIC
+      RTRT_HAS_VULKAN=1
+    PRIVATE
+      VMA_STATIC_VULKAN_FUNCTIONS=0
+      VMA_DYNAMIC_VULKAN_FUNCTIONS=1
+  )
+endif()
+
 set_target_properties(RTRTCore PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
   RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/Debug

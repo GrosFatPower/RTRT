@@ -100,6 +100,10 @@ endif()
 # OpenGL
 find_package(OpenGL REQUIRED)
 
+# Vulkan 1.3 SDK
+find_package(Vulkan REQUIRED)
+message(STATUS "Vulkan SDK found: ${Vulkan_INCLUDE_DIRS}")
+
 # GLEW
 if(APPLE)
   find_package(PkgConfig REQUIRED)

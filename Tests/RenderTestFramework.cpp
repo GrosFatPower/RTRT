@@ -6,6 +6,7 @@
 #include "Unit/RenderExtractorTests.h"
 #include "Unit/PhysicsWorldTests.h"
 #include "Unit/SlangCompilerTests.h"
+#include "Unit/VulkanCoreTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1498,6 +1499,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("slang_diagnostics_on_error", []() { return TestSlangDiagnosticsOnError(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_headless_device_and_buffers", []() { return TestVulkanHeadlessDeviceAndBuffers(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_compute_dispatch_slang", []() { return TestVulkanComputeDispatchSlang(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_render_graph_barriers", []() { return TestVulkanRenderGraphBarriers(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {
