@@ -11,6 +11,7 @@
 #include "GpuBvh.h"
 #include "EnvMap.h"
 #include "Animation.h"
+#include "WaterSettings.h"
 #include <vector>
 #include <map>
 #include <memory>
@@ -105,6 +106,8 @@ public:
   const std::vector<AnimationClip> & GetAnimations() const { return _Animations;         }
   AnimationState                 & GetAnimationState()     { return _AnimationState;     }
   const AnimationState           & GetAnimationState() const { return _AnimationState;   }
+  std::vector<WaterSurface>      & GetWaterSurfaces()      { return _WaterSurfaces;      }
+  const std::vector<WaterSurface> & GetWaterSurfaces() const { return _WaterSurfaces;    }
 
   bool HasAnimations() const { return !_Animations.empty(); }
   bool HasSkinnedMeshes() const;
@@ -185,6 +188,9 @@ private:
   std::vector<Skin>              _Skins;
   std::vector<AnimationClip>     _Animations;
   AnimationState                 _AnimationState;
+
+  // Dynamic water surfaces
+  std::vector<WaterSurface>      _WaterSurfaces;
 };
 
 }

@@ -2001,6 +2001,20 @@ int FpsGameSceneBinding::LoadTerrain( Scene & iScene, const FpsGameMap & iMap, c
     waterInstanceID = iScene.AddMeshInstance(waterInst);
   }
 
+  int waterSurfaceIndex = -1;
+  {
+    WaterSurface surface;
+    surface._Enabled = terrain._Visible && terrain._WaterEnabled;
+    surface._Center = terrain._Center;
+    surface._Size = terrain._Size;
+    surface._WaterLevel = terrain._WaterLevel;
+    surface._FallbackInstanceID = waterInstanceID;
+    surface._Settings = terrain._Water;
+    std::vector<WaterSurface> & surfaces = iScene.GetWaterSurfaces();
+    waterSurfaceIndex = static_cast<int>(surfaces.size());
+    surfaces.push_back(surface);
+  }
+
   FpsLoadedTerrain & loaded = _Terrains[iTerrainIndex];
   loaded._MeshID = meshID;
   loaded._InstanceID = instanceID;
@@ -2008,6 +2022,7 @@ int FpsGameSceneBinding::LoadTerrain( Scene & iScene, const FpsGameMap & iMap, c
   loaded._AlbedoTexID = albedoTexID;
   loaded._MetallicRoughnessTexID = mrTexID;
   loaded._WaterInstanceID = waterInstanceID;
+  loaded._WaterSurfaceIndex = waterSurfaceIndex;
   loaded._BuiltGridResolution = runtime._GridResolution;
   return 0;
 }
@@ -2052,6 +2067,18 @@ int FpsGameSceneBinding::SyncTerrain( Scene & iScene,
     const int waterMatID = MaterialID(terrain._WaterMaterialName, FpsMaterialSlot::Accent);
     if ( waterMatID >= 0 )
       instances[loaded._WaterInstanceID]._MaterialID = waterMatID;
+  }
+
+  std::vector<WaterSurface> & surfaces = iScene.GetWaterSurfaces();
+  if ( ( loaded._WaterSurfaceIndex >= 0 ) && ( loaded._WaterSurfaceIndex < static_cast<int>(surfaces.size()) ) )
+  {
+    WaterSurface & surface = surfaces[loaded._WaterSurfaceIndex];
+    surface._Enabled = terrain._Visible && terrain._WaterEnabled;
+    surface._Center = terrain._Center;
+    surface._Size = terrain._Size;
+    surface._WaterLevel = terrain._WaterLevel;
+    surface._FallbackInstanceID = loaded._WaterInstanceID;
+    surface._Settings = terrain._Water;
   }
 
   if ( iUpdateMesh )
@@ -2114,6 +2141,19 @@ int FpsGameSceneBinding::SyncTerrain( Scene & iScene,
   }
 
   return 0;
+}
+
+// ----------------------------------------------------------------------------
+// UpdateWaterTime
+// ----------------------------------------------------------------------------
+void FpsGameSceneBinding::UpdateWaterTime( Scene & iScene, float iDeltaTime )
+{
+  const float dt = MathUtil::Clamp(iDeltaTime, 0.f, 0.1f);
+  for ( WaterSurface & surface : iScene.GetWaterSurfaces() )
+  {
+    if ( surface._Enabled && !surface._Settings._Paused )
+      surface._SimulationTime += dt * surface._Settings._TimeScale;
+  }
 }
 
 // ----------------------------------------------------------------------------

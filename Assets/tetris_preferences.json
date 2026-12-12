@@ -23,7 +23,7 @@
     "lock_delay": 0.5,
     "sdf": 20.0
   },
-  "language": "fr",
+  "language": "en",
   "tetris": {
     "backplate_opacity": 0.44999998807907104,
     "board_edge_color": [

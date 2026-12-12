@@ -9,6 +9,7 @@
 #include "ShaderProgram.h"
 #include "PathUtils.h"
 #include "Light.h"
+#include "OceanSimulationGL.h"
 
 #include <array>
 #include <cstdint>
@@ -72,6 +73,21 @@ struct DeferredTransparentPassTexSlot
   static constexpr TextureSlot _SceneColor    = 11;
   static constexpr TextureSlot _GDepth        = 12;
   static constexpr TextureSlot _GPosition     = 13;
+};
+
+struct DeferredWaterPassTexSlot
+{
+  static constexpr TextureSlot _Displacement0 = 0;
+  static constexpr TextureSlot _NormalFoam0   = 1;
+  static constexpr TextureSlot _Displacement1 = 2;
+  static constexpr TextureSlot _NormalFoam1   = 3;
+  static constexpr TextureSlot _EnvMap        = 4;
+  static constexpr TextureSlot _BRDFLUT       = 5;
+  static constexpr TextureSlot _ShadowCubeMap = 6;
+  static constexpr TextureSlot _Shadow2DMap   = 7;
+  static constexpr TextureSlot _SceneColor    = 8;
+  static constexpr TextureSlot _GDepth        = 9;
+  static constexpr TextureSlot _GPosition     = 10;
 };
 
 enum class DeferredDebugModes
@@ -150,8 +166,10 @@ protected:
   int RenderShadowMap();
   int RenderSSAO();
   int RenderSSR();
+  int RenderWater();
   int RenderTransparent();
   int UpdateSceneColorSource( bool iGenerateMipMaps );
+  bool HasActiveOceanWater() const;
 
   void BuildDeferredDrawLists();
   void SortTransparentInstances();
@@ -236,6 +254,8 @@ protected:
   std::unique_ptr<ShaderProgram> _SSRShader;
   std::unique_ptr<ShaderProgram> _BRDFLUTShader;
   std::unique_ptr<ShaderProgram> _TransparentShader;
+  std::unique_ptr<ShaderProgram> _OceanWaterShader;
+  std::unique_ptr<OceanSimulationGL> _OceanSim;
 
   // Frame counters
   unsigned int _FrameNum = 1;
@@ -297,6 +317,7 @@ protected:
     TimingSSR,
     TimingLighting,
     TimingRefractionSourceCopy,
+    TimingWater,
     TimingTransparency,
     TimingWireframe,
     TimingSSRSourceCopy,
