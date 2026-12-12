@@ -111,6 +111,9 @@ struct Device::Impl
   TextureHandle RegisterExternalTexture( VkImage iImage, VkImageView iView, const TextureDesc & iDesc );
   void          UnregisterExternalTexture( TextureHandle iHandle );
 
+  // Bind TLAS to global bindless descriptor set (Set 0, Binding 2) when HW RT is available
+  void          UpdateBindlessTlas( VkAccelerationStructureKHR iTlas );
+
   bool ReadTimestampQueryResults( uint32_t iFirstQuery, uint32_t iQueryCount, std::vector<uint64_t> & oTimestamps ) const;
 };
 

@@ -9,6 +9,7 @@
 #include "Unit/VulkanCoreTests.h"
 #include "Unit/GpuSceneTests.h"
 #include "Unit/VulkanDeferredTests.h"
+#include "Unit/GpuAccelStructTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1522,6 +1523,12 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("vulkan_software_blit_pass", []() { return TestVulkanSoftwareBlitPass(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_accel_struct_dual_build", []() { return TestGpuAccelStructDualBuild(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_accel_struct_tlas_update", []() { return TestGpuAccelStructTlasUpdate(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

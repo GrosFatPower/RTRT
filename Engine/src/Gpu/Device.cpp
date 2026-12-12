@@ -146,6 +146,28 @@ void Device::Impl::UnregisterExternalTexture( TextureHandle iHandle )
   _TextureAlloc.Release(iHandle);
 }
 
+void Device::Impl::UpdateBindlessTlas( VkAccelerationStructureKHR iTlas )
+{
+  if ( !_Initialized || !_Features._HasAccelerationStructure || ( _BindlessDescriptorSet == VK_NULL_HANDLE ) || ( iTlas == VK_NULL_HANDLE ) )
+    return;
+
+  VkWriteDescriptorSetAccelerationStructureKHR asInfo = {};
+  asInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+  asInfo.accelerationStructureCount = 1;
+  asInfo.pAccelerationStructures = &iTlas;
+
+  VkWriteDescriptorSet write = {};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.pNext = &asInfo;
+  write.dstSet = _BindlessDescriptorSet;
+  write.dstBinding = 2;
+  write.dstArrayElement = 0;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+
+  vkUpdateDescriptorSets(_Device, 1, &write, 0, nullptr);
+}
+
 bool Device::Impl::ReadTimestampQueryResults( uint32_t iFirstQuery, uint32_t iQueryCount, std::vector<uint64_t> & oTimestamps ) const
 {
   if ( !_Initialized || ( _TimestampQueryPool == VK_NULL_HANDLE ) || ( iQueryCount == 0 ) )
@@ -525,8 +547,9 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
     return false;
   }
 
-  // Global Bindless Descriptor Set (Set 0)
-  VkDescriptorSetLayoutBinding bindings[2] = {};
+  // Global Bindless Descriptor Set (Set 0: Binding 0 = Sampled Textures, Binding 1 = Samplers, Binding 2 = TLAS if HW RT)
+  const uint32_t bindingCount = _Impl->_Features._HasAccelerationStructure ? 3u : 2u;
+  VkDescriptorSetLayoutBinding bindings[3] = {};
   bindings[0].binding = 0;
   bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   bindings[0].descriptorCount = Impl::kMaxBindlessTextures;
@@ -537,21 +560,27 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   bindings[1].descriptorCount = Impl::kMaxBindlessSamplers;
   bindings[1].stageFlags = VK_SHADER_STAGE_ALL;
 
-  VkDescriptorBindingFlags bindingFlags[2] = {
+  bindings[2].binding = 2;
+  bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+  bindings[2].descriptorCount = 1;
+  bindings[2].stageFlags = VK_SHADER_STAGE_ALL;
+
+  VkDescriptorBindingFlags bindingFlags[3] = {
+    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
     VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
   };
 
   VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsCI = {};
   bindingFlagsCI.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-  bindingFlagsCI.bindingCount = 2;
+  bindingFlagsCI.bindingCount = bindingCount;
   bindingFlagsCI.pBindingFlags = bindingFlags;
 
   VkDescriptorSetLayoutCreateInfo setLayoutCI = {};
   setLayoutCI.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
   setLayoutCI.pNext = &bindingFlagsCI;
   setLayoutCI.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-  setLayoutCI.bindingCount = 2;
+  setLayoutCI.bindingCount = bindingCount;
   setLayoutCI.pBindings = bindings;
 
   if ( vkCreateDescriptorSetLayout(_Impl->_Device, &setLayoutCI, nullptr, &_Impl->_BindlessSetLayout) != VK_SUCCESS )
@@ -562,17 +591,19 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
     return false;
   }
 
-  VkDescriptorPoolSize poolSizes[2] = {};
+  VkDescriptorPoolSize poolSizes[3] = {};
   poolSizes[0].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
   poolSizes[0].descriptorCount = Impl::kMaxBindlessTextures;
   poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLER;
   poolSizes[1].descriptorCount = Impl::kMaxBindlessSamplers;
+  poolSizes[2].type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+  poolSizes[2].descriptorCount = 1;
 
   VkDescriptorPoolCreateInfo descPoolCI = {};
   descPoolCI.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   descPoolCI.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
   descPoolCI.maxSets = 1;
-  descPoolCI.poolSizeCount = 2;
+  descPoolCI.poolSizeCount = bindingCount;
   descPoolCI.pPoolSizes = poolSizes;
 
   if ( vkCreateDescriptorPool(_Impl->_Device, &descPoolCI, nullptr, &_Impl->_BindlessDescriptorPool) != VK_SUCCESS )

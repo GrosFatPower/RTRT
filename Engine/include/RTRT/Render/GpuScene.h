@@ -65,7 +65,10 @@ public:
   uint32_t GetTextureCount()       const { return static_cast<uint32_t>(_TextureMap.size()); }
   uint32_t GetActiveSkinJobCount() const { return static_cast<uint32_t>(_PendingSkinJobs.size()); }
 
-  const std::vector<GpuInstanceData> & GetCpuInstances() const { return _CpuInstances; }
+  const std::vector<GpuInstanceData> & GetCpuInstances()   const { return _CpuInstances; }
+  const std::vector<GpuVertex>       & GetCpuVertices()    const { return _CpuVertices; }
+  const std::vector<uint32_t>        & GetCpuIndices()     const { return _CpuIndices; }
+  const std::vector<GpuMeshHeader>   & GetCpuMeshHeaders() const { return _CpuMeshHeaders; }
 
   uint32_t GetBindlessTextureIndex( Core::TextureHandle iHandle ) const;
   uint32_t GetMeshIndex( Core::MeshHandle iHandle ) const;
