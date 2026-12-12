@@ -6,6 +6,7 @@
 #include "Scene.h"
 #include "QuadMesh.h"
 #include "GLUtil.h"
+#include "OceanSimulationGL.h"
 
 #include "GL/glew.h"
 
@@ -34,6 +35,8 @@ struct PathTracerTexSlot
   static const TextureSlot _Temporary               = 10;
 
   // PathTrace scene data slots
+  static const TextureSlot _OceanNormalFoam0        = 7;
+  static const TextureSlot _OceanNormalFoam1        = 8;
   static const TextureSlot _Vertices                = 9;
   static const TextureSlot _Normals                 = 10;
   static const TextureSlot _UVs                     = 11;
@@ -257,6 +260,11 @@ protected:
   std::vector<float> _OIDNNormalBuf;
   std::vector<float> _OIDNOutputBuf;
 
+  // Ocean water simulation
+  std::unique_ptr<OceanSimulationGL> _OceanSim;
+  bool  _OceanWaterActive     = false;
+  int   _OceanWaterMatID      = -1;
+  float _LastOceanSimTime     = -1.f;
 };
 
 }

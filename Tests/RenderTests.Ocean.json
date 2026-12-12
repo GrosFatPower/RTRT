@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "profiles": {
+    "deferred_ocean": {
+      "backend": "deferred",
+      "resolution": [1280, 720],
+      "frames": 3,
+      "thresholds": {
+        "mean_absolute_error": 0.005,
+        "max_absolute_error": 0.15,
+        "pixel_error": 0.02,
+        "mismatch_ratio": 0.01
+      },
+      "settings": {
+        "skybox": true,
+        "background": true,
+        "specular_ibl": true,
+        "ssr": true,
+        "ssao": false,
+        "refraction": true,
+        "shadow_mapping": true,
+        "pbr_direct_lighting": true,
+        "tone_mapping": true,
+        "gamma": 2.0,
+        "exposure": 1.2,
+        "accumulate": false,
+        "auto_scale": false,
+        "tiled_rendering": false,
+        "denoise": false
+      }
+    },
+    "pathtracer_ocean": {
+      "backend": "pathtracer",
+      "resolution": [1280, 720],
+      "frames": 32,
+      "thresholds": {
+        "mean_absolute_error": 0.025,
+        "max_absolute_error": 0.30,
+        "pixel_error": 0.08,
+        "mismatch_ratio": 0.02
+      },
+      "settings": {
+        "skybox": true,
+        "background": true,
+        "specular_ibl": true,
+        "ssr": false,
+        "ssao": false,
+        "tone_mapping": true,
+        "gamma": 2.0,
+        "exposure": 1.2,
+        "accumulate": true,
+        "auto_scale": false,
+        "tiled_rendering": false,
+        "denoise": true,
+        "denoising_method": 3,
+        "samples_per_pixel": 1,
+        "bounces": 4
+      }
+    }
+  },
+  "tests": [
+    {
+      "name": "deferred_ocean_water",
+      "profile": "deferred_ocean",
+      "scene": "FPSMaps/ocean_test.fpsmap",
+      "environment_map": "HDR/alps_field_2k.hdr",
+      "camera": {
+        "position": [-62.0, 14.0, -58.0],
+        "pivot": [0.0, 1.5, 0.0],
+        "fov": 60.0,
+        "near": 0.1,
+        "far": 500.0
+      }
+    },
+    {
+      "name": "pathtracer_ocean_water",
+      "profile": "pathtracer_ocean",
+      "scene": "FPSMaps/ocean_test.fpsmap",
+      "environment_map": "HDR/alps_field_2k.hdr",
+      "camera": {
+        "position": [-62.0, 14.0, -58.0],
+        "pivot": [0.0, 1.5, 0.0],
+        "fov": 60.0,
+        "near": 0.1,
+        "far": 500.0
+      }
+    },
+    {
+      "name": "deferred_vs_pathtracer_ocean_water",
+      "profile": "deferred_ocean",
+      "scene": "FPSMaps/ocean_test.fpsmap",
+      "environment_map": "HDR/alps_field_2k.hdr",
+      "reference_baseline": "Tests/Baselines/pathtracer_ocean_water.pfm",
+      "clamp_comparison": true,
+      "thresholds": {
+        "mean_absolute_error": 0.18,
+        "max_absolute_error": 1.0,
+        "pixel_error": 0.25,
+        "mismatch_ratio": 0.35
+      },
+      "camera": {
+        "position": [-62.0, 14.0, -58.0],
+        "pivot": [0.0, 1.5, 0.0],
+        "fov": 60.0,
+        "near": 0.1,
+        "far": 500.0
+      }
+    }
+  ]
+}

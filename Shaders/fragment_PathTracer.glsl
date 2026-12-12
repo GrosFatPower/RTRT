@@ -45,6 +45,49 @@ uniform vec2           u_EnvMapRes;
 uniform sampler2D      u_EnvMap;
 uniform sampler2D      u_EnvMapCDF;
 
+// Ocean water simulation uniforms
+uniform int            u_HasOceanWater       = 0;
+uniform int            u_OceanWaterMatID     = -1;
+uniform sampler2D      u_OceanNormalFoam0;
+uniform sampler2D      u_OceanNormalFoam1;
+uniform float          u_OceanPatchSize0     = 64.0;
+uniform float          u_OceanPatchSize1     = 17.28;
+uniform float          u_OceanTime           = 0.0;
+uniform vec3           u_OceanShallowColor   = vec3(0.14, 0.48, 0.52);
+uniform vec3           u_OceanDeepColor      = vec3(0.02, 0.10, 0.18);
+uniform vec3           u_OceanAbsorption     = vec3(0.45, 0.12, 0.08);
+uniform float          u_OceanRoughness      = 0.06;
+uniform float          u_OceanIOR            = 1.333;
+uniform float          u_OceanFoamThreshold  = 0.25;
+uniform float          u_OceanFoamShoreDepth = 1.20;
+uniform float          u_OceanDepthFade      = 1.50;
+
+float OceanHash21( vec2 p )
+{
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float OceanValueNoise( vec2 p )
+{
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  float a = OceanHash21(i + vec2(0.0, 0.0));
+  float b = OceanHash21(i + vec2(1.0, 0.0));
+  float c = OceanHash21(i + vec2(0.0, 1.0));
+  float d = OceanHash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float OceanFoamNoise( vec2 iWorldXZ, float iTime )
+{
+  vec2 p1 = iWorldXZ * 0.45 + vec2(iTime * 0.18, -iTime * 0.12);
+  vec2 p2 = iWorldXZ * 1.15 - vec2(iTime * 0.25,  iTime * 0.21);
+  return 0.65 * OceanValueNoise(p1) + 0.35 * OceanValueNoise(p2);
+}
+
 // ----------------------------------------------------------------------------
 // DebugColor
 // ----------------------------------------------------------------------------
@@ -343,6 +386,89 @@ vec3 PathSample( in Ray iStartRay, in vec2 iCoordUV )
     // MATERIAL PROPERTIES
     Material mat;
     LoadMaterial(closestHit, mat);
+
+    if ( ( u_HasOceanWater != 0 ) && ( closestHit._MaterialID == u_OceanWaterMatID ) )
+    {
+      vec2 uv0 = closestHit._Pos.xz / max(u_OceanPatchSize0, 1.0);
+      vec2 uv1 = closestHit._Pos.xz / max(u_OceanPatchSize1, 1.0);
+      vec4 nf0 = textureLod(u_OceanNormalFoam0, uv0, 0.0);
+      vec4 nf1 = textureLod(u_OceanNormalFoam1, uv1, 0.0);
+
+      float waterDepth = 12.0;
+      vec3 seabedAlbedo = u_OceanDeepColor;
+      if ( 0 == depth )
+      {
+        Ray depthRay;
+        depthRay._Orig = closestHit._Pos - vec3(0.0, 0.005, 0.0);
+        depthRay._Dir  = vec3(0.0, -1.0, 0.0);
+        HitPoint bedHit;
+        TraceRay(depthRay, bedHit);
+        if ( bedHit._Dist >= 0.0 )
+        {
+          waterDepth = bedHit._Dist + 0.005;
+          Material bedMat;
+          LoadMaterial(bedHit, bedMat);
+          seabedAlbedo = bedMat._Albedo;
+        }
+      }
+
+      float detailFade = 1.0 - smoothstep(35.0, 260.0, closestHit._Dist);
+      float shoreWaveFade = smoothstep(0.0, max(u_OceanDepthFade, 0.05), waterDepth);
+
+      vec3 n0 = ( length(nf0.xyz) > 0.001 ) ? normalize(nf0.xyz) : vec3(0.0, 1.0, 0.0);
+      vec3 n1 = ( length(nf1.xyz) > 0.001 ) ? normalize(nf1.xyz) : vec3(0.0, 1.0, 0.0);
+      // Slightly amplify XZ wave slope in PathTracer to compensate for flat quad (no vertex displacement)
+      const float ptNormalScale = 1.45;
+      vec3 combinedN = normalize(vec3(
+        ( n0.x + n1.x * 0.65 * detailFade ) * ptNormalScale,
+        max(0.05, n0.y * n1.y),
+        ( n0.z + n1.z * 0.65 * detailFade ) * ptNormalScale
+      ));
+      vec3 geoN = closestHit._Normal;
+      vec3 waveN = normalize(mix(vec3(0.0, 1.0, 0.0), combinedN, mix(0.25, 1.0, shoreWaveFade)));
+      if ( !closestHit._FrontFace )
+        waveN = -waveN;
+
+      // Prevent grazing back-facing wave slopes from terminating DisneySample (localV.z <= 0)
+      vec3 viewDir = -ray._Dir;
+      float vDotWave = dot(waveN, viewDir);
+      if ( vDotWave < 0.08 )
+      {
+        float fixT = clamp(( 0.08 - vDotWave ) / max(dot(geoN, viewDir) - vDotWave, 0.001), 0.0, 1.0);
+        waveN = normalize(mix(waveN, geoN, fixT));
+      }
+
+      closestHit._Normal = waveN;
+      vec3 refAxis = ( abs(waveN.y) < 0.99 ) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      closestHit._Tangent = normalize(cross(refAxis, waveN));
+      closestHit._Bitangent = cross(waveN, closestHit._Tangent);
+      if ( 0 == depth )
+        fragNormal = vec4(waveN, 1.0);
+
+      float jacobian = ( length(nf0.xyz) > 0.001 ) ? min(nf0.a, 0.65 * nf0.a + 0.35 * nf1.a) : 1.0;
+      float fNoise = OceanFoamNoise(closestHit._Pos.xz, u_OceanTime);
+      float crestFoam = ( 1.0 - smoothstep(u_OceanFoamThreshold - 0.38, u_OceanFoamThreshold, jacobian) ) * smoothstep(0.25, 0.75, fNoise) * shoreWaveFade;
+      float shoreBand = 1.0 - smoothstep(0.0, max(u_OceanFoamShoreDepth, 0.05), waterDepth);
+      float shoreRipple = 0.5 + 0.5 * sin(waterDepth * 5.5 - u_OceanTime * 2.4 + fNoise * 3.0);
+      float shoreFoam = shoreBand * smoothstep(0.22, 0.72, fNoise * 0.75 + shoreRipple * 0.35);
+      float foam = clamp(max(crestFoam, shoreFoam), 0.0, 1.0);
+
+      vec3 transmittance = exp(-max(u_OceanAbsorption, vec3(0.001)) * waterDepth);
+      vec3 waterBodyColor = mix(u_OceanDeepColor, u_OceanShallowColor, exp(-waterDepth * 0.22));
+      vec3 waterBase = mix(waterBodyColor, seabedAlbedo * mix(vec3(1.0), u_OceanShallowColor + vec3(0.5), 0.25), transmittance);
+
+      mat._Albedo             = mix(waterBase, vec3(0.92, 0.95, 0.98), foam);
+      mat._Roughness          = mix(clamp(u_OceanRoughness, 0.02, 0.5), 0.80, foam);
+      mat._Ax                 = max(0.001, mat._Roughness * mat._Roughness);
+      mat._Ay                 = mat._Ax;
+      mat._Metallic           = 0.0;
+      mat._IOR                = max(u_OceanIOR, 1.01);
+      mat._Reflectance        = mix(0.55, 0.25, foam);
+      mat._Clearcoat          = mix(0.85, 0.0, foam);
+      mat._ClearcoatRoughness = max(0.002, u_OceanRoughness * u_OceanRoughness);
+      mat._SpecTrans          = 0.0;
+    }
+
     eta = ( closestHit._FrontFace || ( mat._SpecTrans <= 0.f ) ) ? ( 1.f / mat._IOR ) : ( mat._IOR );
 
     if ( 0 == depth )

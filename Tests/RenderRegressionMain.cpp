@@ -2,6 +2,8 @@
 #include "RenderTestOutputUtil.h"
 
 #include "DeferredRenderer.h"
+#include "FpsGame.h"
+#include "FpsGameMap.h"
 #include "Loader.h"
 #include "PathUtils.h"
 #include "RenderSettings.h"
@@ -147,7 +149,53 @@ RenderCaseOutcome RunRenderCase( const RTRT::Tests::RenderTestCase & iTestCase, 
   RTRT::Scene scene;
   RTRT::RenderSettings settings;
   const std::string scenePath = RTRT::PathUtils::GetAssetPath(iTestCase._ScenePath);
-  if ( !RTRT::Loader::LoadScene(scenePath, scene, settings) )
+  const fs::path sceneFsPath(scenePath);
+  if ( ".fpsmap" == sceneFsPath.extension().string() )
+  {
+    FPS::FpsGameMap map;
+    if ( !FPS::FpsGameMapLoader::Load(scenePath, map) )
+    {
+      std::cerr << "Failed to load FPS map: " << scenePath << std::endl;
+      outcome._Reason = "fpsmap load failed";
+      return outcome;
+    }
+
+    FPS::FpsGameSettings fpsSettings;
+    fpsSettings._ShowViewWeapon = false;
+    fpsSettings._MaxProjectiles = 0;
+    fpsSettings._MaxDecals = 0;
+
+    FPS::FpsGameWorld world;
+    if ( 0 != world.Initialize(fpsSettings, map) )
+    {
+      std::cerr << "Failed to initialize FPS world: " << scenePath << std::endl;
+      outcome._Reason = "fpsmap world init failed";
+      return outcome;
+    }
+
+    if ( !map._Environment.empty() )
+    {
+      const std::string envPath = RTRT::PathUtils::GetAssetPath(map._Environment);
+      if ( scene.LoadEnvMap(envPath) )
+      {
+        settings._EnableSkybox = true;
+        settings._EnableBackGround = true;
+      }
+    }
+
+    FPS::FpsGameSceneBinding binding;
+    if ( 0 != binding.Attach(scene, world, fpsSettings, map) )
+    {
+      std::cerr << "Failed to attach FPS map to scene: " << scenePath << std::endl;
+      outcome._Reason = "fpsmap scene attach failed";
+      return outcome;
+    }
+
+    // Freeze wave simulation at a deterministic snapshot so Deferred and PathTracer match
+    for ( RTRT::WaterSurface & water : scene.GetWaterSurfaces() )
+      water._SimulationTime = 4.2f;
+  }
+  else if ( !RTRT::Loader::LoadScene(scenePath, scene, settings) )
   {
     std::cerr << "Failed to load scene: " << scenePath << std::endl;
     outcome._Reason = "scene load failed";

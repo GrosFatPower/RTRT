@@ -3,6 +3,7 @@
 
 #include "FpsCollision.h"
 #include "MathUtil.h"
+#include "WaterSettings.h"
 
 #include <string>
 #include <vector>
@@ -50,6 +51,7 @@ struct FpsMapTerrain
   bool                         _WaterEnabled      = true;
   float                        _WaterLevel        = 0.0f;
   std::string                  _WaterMaterialName = "water";
+  RTRT::WaterSettings          _Water;
   bool                         _Collidable        = true;
   bool                         _Visible           = true;
   std::vector<FpsTerrainLayer> _Layers;

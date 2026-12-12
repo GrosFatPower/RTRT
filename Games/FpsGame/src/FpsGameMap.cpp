@@ -1430,6 +1430,155 @@ protected:
     return false;
   }
 
+  bool ParseTerrainWaterBlock( std::ifstream & ioFile, const std::vector<std::string> & iHeaderTokens, WaterSettings & oWater )
+  {
+    bool hasOpenBracket = false;
+    for ( int i = 1; i < static_cast<int>(iHeaderTokens.size()); ++i )
+    {
+      if ( "{" == iHeaderTokens[i] )
+        hasOpenBracket = true;
+      else if ( "}" == iHeaderTokens[i] )
+        return Error("unexpected closing bracket in terrain water header");
+      else
+        return Error("unexpected token in terrain water header");
+    }
+
+    if ( !hasOpenBracket )
+    {
+      std::vector<std::string> openTokens;
+      if ( !ReadRequiredLine(ioFile, openTokens) )
+        return false;
+      if ( ( 1 != static_cast<int>(openTokens.size()) ) || ( "{" != openTokens[0] ) )
+        return Error("expected opening bracket for terrain water");
+    }
+
+    std::vector<std::string> tokens;
+    while ( ReadRequiredLine(ioFile, tokens) )
+    {
+      if ( IsClosingBracket(tokens) )
+        return true;
+
+      if ( IsEqual(tokens[0], "fft_resolution") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseInt(tokens[1], oWater._FftResolution) )
+          return Error("invalid water fft_resolution");
+      }
+      else if ( IsEqual(tokens[0], "mesh_resolution") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseInt(tokens[1], oWater._MeshResolution) )
+          return Error("invalid water mesh_resolution");
+      }
+      else if ( IsEqual(tokens[0], "patch_size") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._PatchSize) )
+          return Error("invalid water patch_size");
+      }
+      else if ( IsEqual(tokens[0], "detail_patch_scale") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._DetailPatchScale) )
+          return Error("invalid water detail_patch_scale");
+      }
+      else if ( IsEqual(tokens[0], "seed") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseInt(tokens[1], oWater._Seed) )
+          return Error("invalid water seed");
+      }
+      else if ( IsEqual(tokens[0], "wind_speed") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._WindSpeed) )
+          return Error("invalid water wind_speed");
+      }
+      else if ( IsEqual(tokens[0], "wind_direction") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._WindDirection) )
+          return Error("invalid water wind_direction");
+      }
+      else if ( IsEqual(tokens[0], "amplitude") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._Amplitude) )
+          return Error("invalid water amplitude");
+      }
+      else if ( IsEqual(tokens[0], "choppiness") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._Choppiness) )
+          return Error("invalid water choppiness");
+      }
+      else if ( IsEqual(tokens[0], "small_wave_damping") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._SmallWaveDamping) )
+          return Error("invalid water small_wave_damping");
+      }
+      else if ( IsEqual(tokens[0], "time_scale") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._TimeScale) )
+          return Error("invalid water time_scale");
+      }
+      else if ( IsEqual(tokens[0], "paused") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], oWater._Paused) )
+          return Error("invalid water paused flag");
+      }
+      else if ( IsEqual(tokens[0], "shallow_color") )
+      {
+        if ( !ParseVec3(tokens, oWater._ShallowColor) )
+          return Error("invalid water shallow_color");
+      }
+      else if ( IsEqual(tokens[0], "deep_color") )
+      {
+        if ( !ParseVec3(tokens, oWater._DeepColor) )
+          return Error("invalid water deep_color");
+      }
+      else if ( IsEqual(tokens[0], "absorption") )
+      {
+        if ( !ParseVec3(tokens, oWater._Absorption) )
+          return Error("invalid water absorption");
+      }
+      else if ( IsEqual(tokens[0], "scatter_color") )
+      {
+        if ( !ParseVec3(tokens, oWater._ScatterColor) )
+          return Error("invalid water scatter_color");
+      }
+      else if ( IsEqual(tokens[0], "scatter_intensity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._ScatterIntensity) )
+          return Error("invalid water scatter_intensity");
+      }
+      else if ( IsEqual(tokens[0], "roughness") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._Roughness) )
+          return Error("invalid water roughness");
+      }
+      else if ( IsEqual(tokens[0], "ior") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._IOR) )
+          return Error("invalid water ior");
+      }
+      else if ( IsEqual(tokens[0], "foam_threshold") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._FoamThreshold) )
+          return Error("invalid water foam_threshold");
+      }
+      else if ( IsEqual(tokens[0], "foam_shore_depth") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._FoamShoreDepth) )
+          return Error("invalid water foam_shore_depth");
+      }
+      else if ( IsEqual(tokens[0], "depth_fade") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._DepthFade) )
+          return Error("invalid water depth_fade");
+      }
+      else if ( IsEqual(tokens[0], "refraction_strength") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], oWater._RefractionStrength) )
+          return Error("invalid water refraction_strength");
+      }
+      else
+        return Error("invalid terrain water field");
+    }
+    return false;
+  }
+
   bool ParseTerrainBlock( std::ifstream & ioFile, const std::string & iName )
   {
     FpsMapTerrain terrain;
@@ -1517,6 +1666,11 @@ protected:
         if ( !ParseTerrainLayerBlock(ioFile, tokens, layer) )
           return false;
         terrain._Layers.push_back(layer);
+      }
+      else if ( IsEqual(tokens[0], "water") )
+      {
+        if ( !ParseTerrainWaterBlock(ioFile, tokens, terrain._Water) )
+          return false;
       }
       else
         return Error("invalid terrain field");
@@ -1781,6 +1935,32 @@ bool FpsGameMapLoader::Save( const std::string & iFilename, const FpsGameMap & i
     file << "  water_material \"" << terrain._WaterMaterialName << "\"\n";
     file << "  collidable " << ( terrain._Collidable ? "true" : "false" ) << "\n";
     file << "  visible " << ( terrain._Visible ? "true" : "false" ) << "\n";
+    file << "\n";
+    file << "  water {\n";
+    file << "    fft_resolution " << terrain._Water._FftResolution << "\n";
+    file << "    mesh_resolution " << terrain._Water._MeshResolution << "\n";
+    file << "    patch_size " << terrain._Water._PatchSize << "\n";
+    file << "    detail_patch_scale " << terrain._Water._DetailPatchScale << "\n";
+    file << "    seed " << terrain._Water._Seed << "\n";
+    file << "    wind_speed " << terrain._Water._WindSpeed << "\n";
+    file << "    wind_direction " << terrain._Water._WindDirection << "\n";
+    file << "    amplitude " << terrain._Water._Amplitude << "\n";
+    file << "    choppiness " << terrain._Water._Choppiness << "\n";
+    file << "    small_wave_damping " << terrain._Water._SmallWaveDamping << "\n";
+    file << "    time_scale " << terrain._Water._TimeScale << "\n";
+    file << "    paused " << ( terrain._Water._Paused ? "true" : "false" ) << "\n";
+    file << "    shallow_color " << terrain._Water._ShallowColor.x << " " << terrain._Water._ShallowColor.y << " " << terrain._Water._ShallowColor.z << "\n";
+    file << "    deep_color " << terrain._Water._DeepColor.x << " " << terrain._Water._DeepColor.y << " " << terrain._Water._DeepColor.z << "\n";
+    file << "    absorption " << terrain._Water._Absorption.x << " " << terrain._Water._Absorption.y << " " << terrain._Water._Absorption.z << "\n";
+    file << "    scatter_color " << terrain._Water._ScatterColor.x << " " << terrain._Water._ScatterColor.y << " " << terrain._Water._ScatterColor.z << "\n";
+    file << "    scatter_intensity " << terrain._Water._ScatterIntensity << "\n";
+    file << "    roughness " << terrain._Water._Roughness << "\n";
+    file << "    ior " << terrain._Water._IOR << "\n";
+    file << "    foam_threshold " << terrain._Water._FoamThreshold << "\n";
+    file << "    foam_shore_depth " << terrain._Water._FoamShoreDepth << "\n";
+    file << "    depth_fade " << terrain._Water._DepthFade << "\n";
+    file << "    refraction_strength " << terrain._Water._RefractionStrength << "\n";
+    file << "  }\n";
     for ( const FpsTerrainLayer & layer : terrain._Layers )
     {
       file << "\n";
