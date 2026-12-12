@@ -7,6 +7,7 @@ namespace RTRT::Tests
 bool TestRenderConfigLegacyBridge();
 bool TestRenderExtractorDeltas();
 bool TestRenderExtractorLegacySync();
+bool TestBoidWorldBinding();
 
 } // namespace RTRT::Tests
 

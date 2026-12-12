@@ -42,6 +42,7 @@ public:
                           Renderer * ioRenderer = nullptr );
 
   void ResetLegacyMapping();
+  int  GetLegacyInstanceId( Core::EntityHandle iEntity ) const noexcept;
 
 private:
   int ResolveOrUploadLegacyTexture( Core::TextureHandle iHandle, const Assets::Registry & iAssets, Scene & ioLegacyScene );

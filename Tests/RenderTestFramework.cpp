@@ -1473,6 +1473,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("render_extractor_legacy_sync", []() { return TestRenderExtractorLegacySync(); }) )
     return 1;
 
+  if ( !RunUnitTest("boid_world_binding", []() { return TestBoidWorldBinding(); }) )
+    return 1;
+
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
   return 0;
 }

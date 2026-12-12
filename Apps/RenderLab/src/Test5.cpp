@@ -708,7 +708,7 @@ bool Test5::ComputeSceneBounds( Vec3 & oLow, Vec3 & oHigh, bool iExcludeBoids ) 
 
   for ( int i = 0; i < static_cast<int>(meshInstances.size()); ++i )
   {
-    if ( iExcludeBoids && _BoidsBinding.ContainsInstanceID(i) )
+    if ( iExcludeBoids && IsBoidLegacyInstanceID(i) )
       continue;
 
     const MeshInstance & inst = meshInstances[i];
@@ -1394,7 +1394,7 @@ int Test5::DrawMeshInstanceUI()
   std::vector<MeshInstance> & meshInstances = _Scene -> GetMeshInstances();
   if ( _SelectedMeshInstanceID >= static_cast<int>(meshInstances.size()) )
     _SelectedMeshInstanceID = -1;
-  if ( _BoidsBinding.ContainsInstanceID(_SelectedMeshInstanceID) )
+  if ( IsBoidLegacyInstanceID(_SelectedMeshInstanceID) )
     _SelectedMeshInstanceID = -1;
 
     ImGui::Checkbox("Enable gizmo", &_MeshGizmoEnabled);
@@ -1417,7 +1417,7 @@ int Test5::DrawMeshInstanceUI()
     {
       for ( int i = 0; i < static_cast<int>(meshInstances.size()); ++i )
       {
-        if ( _BoidsBinding.ContainsInstanceID(i) )
+        if ( IsBoidLegacyInstanceID(i) )
           continue;
 
         const MeshInstance & inst = meshInstances[i];
@@ -1602,7 +1602,8 @@ int Test5::DrawBoidsUI()
       }
       else
       {
-        _BoidsBinding.Detach(*_Scene);
+        _BoidsBinding.Detach(_World);
+        SyncWorldToLegacyScene(true);
         NotifyBoidsInstancesEdited();
       }
     }
@@ -1616,15 +1617,16 @@ int Test5::DrawBoidsUI()
     if ( ImGui::ColorEdit3("Color", boidColor) )
     {
       _BoidsSettings._Color = Vec3(boidColor[0], boidColor[1], boidColor[2]);
-      if ( 0 == _BoidsBinding.SyncMaterial(*_Scene, _BoidsSettings) )
-        _Renderer -> Notify(DirtyState::SceneMaterials);
+      if ( 0 == _BoidsBinding.SyncMaterial(_Assets, _BoidsSettings) )
+        SyncWorldToLegacyScene(true);
     }
 
     if ( ImGui::Button("Reset##Boids") )
     {
       _BoidsSimulation.Reset(_BoidsSettings);
-      _BoidsBinding.Attach(*_Scene, _BoidsSettings);
-      _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings);
+      _BoidsBinding.Attach(_World, _Assets, _BoidsSettings);
+      _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings);
+      SyncWorldToLegacyScene(true);
       NotifyBoidsInstancesEdited();
     }
     ImGui::SameLine();
@@ -1632,8 +1634,9 @@ int Test5::DrawBoidsUI()
     {
       ComputeBoidsBoundsFromScene();
       _BoidsSimulation.Reset(_BoidsSettings);
-      _BoidsBinding.Attach(*_Scene, _BoidsSettings);
-      _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings);
+      _BoidsBinding.Attach(_World, _Assets, _BoidsSettings);
+      _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings);
+      SyncWorldToLegacyScene(true);
       NotifyBoidsInstancesEdited();
     }
 
@@ -1642,8 +1645,9 @@ int Test5::DrawBoidsUI()
     {
       _BoidsSettings._Count = count;
       _BoidsSimulation.Resize(_BoidsSettings);
-      _BoidsBinding.Attach(*_Scene, _BoidsSettings);
-      _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings);
+      _BoidsBinding.Attach(_World, _Assets, _BoidsSettings);
+      _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings);
+      SyncWorldToLegacyScene(true);
       NotifyBoidsInstancesEdited();
     }
 
@@ -1675,7 +1679,8 @@ int Test5::DrawBoidsUI()
 
     if ( syncTransforms )
     {
-      _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings);
+      _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings);
+      SyncWorldToLegacyScene(true);
       NotifyBoidsInstancesEdited();
     }
 
@@ -2572,7 +2577,7 @@ bool Test5::PickMeshInstance( double iMouseX, double iMouseY, int & oMeshInstanc
   float nearestDist = MAX_FLOAT;
   for ( int instID = 0; instID < static_cast<int>(meshInstances.size()); ++instID )
   {
-    if ( _BoidsBinding.ContainsInstanceID(instID) )
+    if ( IsBoidLegacyInstanceID(instID) )
       continue;
 
     const MeshInstance & inst = meshInstances[instID];
@@ -2862,6 +2867,9 @@ int Test5::InitializeScene()
 
   _Settings._NbThreads = g_NbThreadsMax;
 
+  _World.Clear();
+  _Assets.Clear();
+  _Extractor.ResetLegacyMapping();
   _BoidsBinding.Reset();
   if ( _BoidsEnabled && ( 0 != InitializeBoidsForScene(true) ) )
     return 1;
@@ -2890,12 +2898,13 @@ int Test5::InitializeBoidsForScene( bool iResetSimulation )
   else
     _BoidsSimulation.Resize(_BoidsSettings);
 
-  if ( 0 != _BoidsBinding.Attach(*_Scene, _BoidsSettings) )
+  if ( 0 != _BoidsBinding.Attach(_World, _Assets, _BoidsSettings) )
     return 1;
 
-  if ( 0 != _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings) )
+  if ( 0 != _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings) )
     return 1;
 
+  SyncWorldToLegacyScene(false);
   return 0;
 }
 
@@ -3022,12 +3031,42 @@ int Test5::UpdateBoids()
   if ( 0 != _BoidsSimulation.Update(static_cast<float>(_DeltaTime), _BoidsSettings) )
     return 1;
 
-  if ( 0 != _BoidsBinding.SyncTransforms(*_Scene, _BoidsSimulation, _BoidsSettings) )
+  if ( 0 != _BoidsBinding.SyncTransforms(_World, _BoidsSimulation, _BoidsSettings) )
     return 1;
 
+  SyncWorldToLegacyScene(true);
   NotifyBoidsInstancesEdited();
 
   return 0;
+}
+
+// ----------------------------------------------------------------------------
+// SyncWorldToLegacyScene
+// ----------------------------------------------------------------------------
+void Test5::SyncWorldToLegacyScene( bool iNotifyRenderer )
+{
+  if ( !_Scene )
+    return;
+
+  _World.SnapshotPreviousTransforms();
+  _World.UpdateTransformHierarchy();
+  _Extractor.Extract(_World, _Assets, _FramePacket);
+  _Extractor.SyncToLegacyScene(_FramePacket, _World, _Assets, *_Scene, iNotifyRenderer ? _Renderer.get() : nullptr);
+}
+
+// ----------------------------------------------------------------------------
+// IsBoidLegacyInstanceID
+// ----------------------------------------------------------------------------
+bool Test5::IsBoidLegacyInstanceID( int iInstanceID ) const
+{
+  if ( iInstanceID < 0 )
+    return false;
+  for ( Core::EntityHandle entity : _BoidsBinding.GetEntities() )
+  {
+    if ( _Extractor.GetLegacyInstanceId(entity) == iInstanceID )
+      return true;
+  }
+  return false;
 }
 
 // ----------------------------------------------------------------------------

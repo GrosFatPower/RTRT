@@ -1,6 +1,7 @@
 #include "Unit/RenderExtractorTests.h"
 
 #include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/Simulation/BoidWorldBinding.h>
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/RenderConfig.h>
 #include <RTRT/World/EntityWorld.h>
@@ -197,6 +198,51 @@ bool TestRenderExtractorLegacySync()
   if ( ( visibleCount != 1 ) || !foundMovedBoxA )
   {
     std::cerr << "Unit test failed: SyncToLegacyScene incremental update/hide failed." << std::endl;
+    return false;
+  }
+
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// TestBoidWorldBinding
+// ----------------------------------------------------------------------------
+bool TestBoidWorldBinding()
+{
+  Registry assets;
+  EntityWorld world;
+  BoidSettings settings;
+  settings._Count = 16;
+
+  BoidSimulation sim;
+  sim.Initialize(settings);
+
+  Framework::BoidWorldBinding binding;
+  if ( ( 0 != binding.Attach(world, assets, settings) ) || !binding.Attached() || ( binding.GetEntities().size() != 16u ) )
+  {
+    std::cerr << "Unit test failed: BoidWorldBinding::Attach failed." << std::endl;
+    return false;
+  }
+
+  // Shrink count: excess entities must be genuinely destroyed in EntityWorld.
+  settings._Count = 6;
+  sim.Resize(settings);
+  binding.Attach(world, assets, settings);
+  binding.SyncTransforms(world, sim, settings);
+  world.UpdateTransformHierarchy();
+
+  // Expect 1 root entity + 6 boid children = 7 live entities.
+  if ( ( binding.GetEntities().size() != 6u ) || ( world.EntityCount() != 7u ) || ( world.Renderables().Size() != 6u ) )
+  {
+    std::cerr << "Unit test failed: BoidWorldBinding shrink did not destroy excess entities." << std::endl;
+    return false;
+  }
+
+  // Detach destroys root + all boid children.
+  binding.Detach(world);
+  if ( binding.Attached() || ( world.EntityCount() != 0u ) )
+  {
+    std::cerr << "Unit test failed: BoidWorldBinding::Detach left live entities." << std::endl;
     return false;
   }
 

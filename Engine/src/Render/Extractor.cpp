@@ -111,6 +111,12 @@ void Extractor::ResetLegacyMapping()
   _EntityToLegacyInstId.clear();
 }
 
+int Extractor::GetLegacyInstanceId( Core::EntityHandle iEntity ) const noexcept
+{
+  auto it = _EntityToLegacyInstId.find(iEntity);
+  return ( it != _EntityToLegacyInstId.end() ) ? it->second : -1;
+}
+
 // ----------------------------------------------------------------------------
 // Legacy Bridge Helpers
 // ----------------------------------------------------------------------------

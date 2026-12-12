@@ -7,6 +7,10 @@
 #include "RenderSettings.h"
 #include "Renderer.h"
 #include "Boids.h"
+#include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/Simulation/BoidWorldBinding.h>
+#include <RTRT/Render/Extractor.h>
+#include <RTRT/World/EntityWorld.h>
 #include "KeyInput.h"
 #include "MouseInput.h"
 #include "GLUtil.h"
@@ -98,6 +102,8 @@ protected:
   void NotifyMeshInstanceEdited();
   void NotifyLightEdited();
   void NotifyBoidsInstancesEdited();
+  void SyncWorldToLegacyScene( bool iNotifyRenderer = true );
+  bool IsBoidLegacyInstanceID( int iInstanceID ) const;
   bool ComputeSceneBounds( Vec3 & oLow, Vec3 & oHigh, bool iExcludeBoids = false ) const;
   void ComputeBoidsBoundsFromScene();
   void FrameDefaultCameraToScene();
@@ -108,6 +114,10 @@ protected:
 protected:
 
   std::unique_ptr<Scene>    _Scene;
+  World::EntityWorld        _World;
+  Assets::Registry          _Assets;
+  Render::Extractor         _Extractor;
+  Render::FramePacket       _FramePacket;
   RenderSettings            _Settings;
   Camera                    _DefaultCam;
 
@@ -177,10 +187,10 @@ protected:
   float                      _LightGizmoTranslateSnap = 0.25f;
 
   // Boids dynamic instance test
-  bool                       _BoidsEnabled           = false;
-  BoidSettings               _BoidsSettings;
-  BoidSimulation             _BoidsSimulation;
-  BoidSceneBinding           _BoidsBinding;
+  bool                        _BoidsEnabled           = false;
+  BoidSettings                _BoidsSettings;
+  BoidSimulation              _BoidsSimulation;
+  Framework::BoidWorldBinding _BoidsBinding;
 
   // Animations
   bool                       _RunAnimations          = true;
