@@ -77,6 +77,11 @@ else()
   )
 endif()
 
+target_link_libraries(RTRTCore
+  PRIVATE
+    nlohmann_json::nlohmann_json
+)
+
 if(RTRT_HAS_OIDN)
   target_include_directories(RTRTCore BEFORE PUBLIC ${OIDN_INCLUDE_DIR})
   target_link_libraries(RTRTCore PUBLIC ${OIDN_LIBRARY})

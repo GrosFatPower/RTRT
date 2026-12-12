@@ -1,0 +1,218 @@
+#include "Unit/WorldSerializerTests.h"
+
+#include <RTRT/Assets/Loader.h>
+#include <RTRT/Assets/Registry.h>
+#include <RTRT/World/EntityWorld.h>
+#include <RTRT/World/Serializer.h>
+
+#include "PathUtils.h"
+#include "RenderSettings.h"
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+
+namespace RTRT::Tests
+{
+
+using namespace RTRT::Core;
+using namespace RTRT::Assets;
+using namespace RTRT::World;
+
+namespace
+{
+
+bool Near3( const Vec3 & iA, const Vec3 & iB, float iEps = 1e-4f )
+{
+  return ( std::fabs(iA.x - iB.x) <= iEps ) &&
+         ( std::fabs(iA.y - iB.y) <= iEps ) &&
+         ( std::fabs(iA.z - iB.z) <= iEps );
+}
+
+} // namespace
+
+// ----------------------------------------------------------------------------
+// TestWorldSerializerRoundTrip
+// ----------------------------------------------------------------------------
+bool TestWorldSerializerRoundTrip()
+{
+  Registry srcAssets;
+  EntityWorld srcWorld;
+
+  Assets::Texture tex;
+  tex._Name = "WoodTex";
+  tex._SourcePath = "Assets/Textures/wood.png";
+  const TextureHandle texH = srcAssets.AddTexture(std::move(tex));
+
+  Assets::Material mat;
+  mat._Name = "WoodMat";
+  mat._Albedo = Vec3(0.6f, 0.4f, 0.2f);
+  mat._Roughness = 0.35f;
+  mat._Metallic = 0.1f;
+  mat._BaseColorTex = texH;
+  const MaterialHandle matH = srcAssets.AddMaterial(std::move(mat));
+
+  Assets::Mesh mesh;
+  mesh._Name = "CrateMesh";
+  mesh._SourcePath = "Assets/Models/crate.obj";
+  const MeshHandle meshH = srcAssets.AddMesh(std::move(mesh));
+
+  const EntityHandle root  = srcWorld.CreateEntity("CrateGroup");
+  const EntityHandle child = srcWorld.CreateEntity("CrateChild");
+  srcWorld.GetTransform(root)->_LocalPos  = Vec3(2.f, 0.f, 0.f);
+  srcWorld.GetTransform(child)->_LocalPos = Vec3(0.f, 3.f, 0.f);
+  srcWorld.SetParent(child, root);
+
+  RenderableComponent rend;
+  rend._Mesh     = meshH;
+  rend._Material = matH;
+  srcWorld.AddRenderable(child, rend);
+
+  const EntityHandle lightEnt = srcWorld.CreateEntity("SunLight");
+  srcWorld.GetTransform(lightEnt)->_LocalPos = Vec3(0.f, 10.f, 0.f);
+  LightComponent light;
+  light._Type      = LightType::DistantLight;
+  light._Intensity = 3.5f;
+  srcWorld.AddLight(lightEnt, light);
+
+  const EntityHandle camEnt = srcWorld.CreateEntity("MainCam");
+  CameraComponent cam;
+  cam._FovY   = 75.f;
+  cam._Active = true;
+  srcWorld.AddCamera(camEnt, cam);
+
+  const EntityHandle waterEnt = srcWorld.CreateEntity("Lake");
+  WaterSurfaceComponent water;
+  water._Roughness = 0.08f;
+  srcWorld.AddWaterSurface(waterEnt, water);
+
+  srcWorld.UpdateTransformHierarchy();
+
+  const std::filesystem::path tempPath = std::filesystem::temp_directory_path() / "rtrt_unit_test_roundtrip.world.json";
+  if ( !Serializer::SaveWorld(tempPath.string(), srcWorld, srcAssets) )
+  {
+    std::cerr << "Unit test failed: Serializer::SaveWorld failed." << std::endl;
+    return false;
+  }
+
+  Registry dstAssets;
+  EntityWorld dstWorld;
+  const bool loaded = Serializer::LoadWorld(tempPath.string(), dstWorld, dstAssets);
+  std::error_code ec;
+  std::filesystem::remove(tempPath, ec);
+
+  if ( !loaded )
+  {
+    std::cerr << "Unit test failed: Serializer::LoadWorld failed." << std::endl;
+    return false;
+  }
+
+  if ( ( dstWorld.EntityCount() != 5u ) || ( dstWorld.Renderables().Size() != 1u ) ||
+       ( dstWorld.Lights().Size() != 1u ) || ( dstWorld.Cameras().Size() != 1u ) ||
+       ( dstWorld.WaterSurfaces().Size() != 1u ) )
+  {
+    std::cerr << "Unit test failed: loaded world entity/component counts mismatch." << std::endl;
+    return false;
+  }
+
+  const EntityHandle loadedChild = dstWorld.Renderables().Handles()[0];
+  const Vec3 loadedWorldPos = Vec3(dstWorld.GetTransform(loadedChild)->_WorldMatrix[3]);
+  if ( !Near3(loadedWorldPos, Vec3(2.f, 3.f, 0.f)) )
+  {
+    std::cerr << "Unit test failed: loaded hierarchy world position mismatch." << std::endl;
+    return false;
+  }
+
+  const Assets::Material * loadedMat = dstAssets.GetMaterial(dstWorld.GetRenderable(loadedChild)->_Material);
+  if ( !loadedMat || ( std::fabs(loadedMat->_Roughness - 0.35f) > 1e-4f ) || !loadedMat->_BaseColorTex.IsValid() )
+  {
+    std::cerr << "Unit test failed: loaded material/texture link mismatch." << std::endl;
+    return false;
+  }
+
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// TestWorldPrefabInstantiation
+// ----------------------------------------------------------------------------
+bool TestWorldPrefabInstantiation()
+{
+  Registry assets;
+  EntityWorld world;
+
+  const EntityHandle root  = world.CreateEntity("TurretBase");
+  const EntityHandle child = world.CreateEntity("TurretBarrel");
+  world.GetTransform(child)->_LocalPos = Vec3(0.f, 1.f, 2.f);
+  world.SetParent(child, root);
+  world.UpdateTransformHierarchy();
+
+  const std::filesystem::path prefabPath = std::filesystem::temp_directory_path() / "rtrt_unit_turret.prefab.json";
+  if ( !Serializer::SavePrefab(prefabPath.string(), root, world, assets) )
+  {
+    std::cerr << "Unit test failed: Serializer::SavePrefab failed." << std::endl;
+    return false;
+  }
+
+  const EntityHandle anchorA = world.CreateEntity("AnchorA");
+  const EntityHandle anchorB = world.CreateEntity("AnchorB");
+  world.GetTransform(anchorA)->_LocalPos = Vec3(10.f, 0.f, 0.f);
+  world.GetTransform(anchorB)->_LocalPos = Vec3(-10.f, 0.f, 0.f);
+
+  const EntityHandle instA = Serializer::InstantiatePrefab(prefabPath.string(), world, assets, anchorA);
+  const EntityHandle instB = Serializer::InstantiatePrefab(prefabPath.string(), world, assets, anchorB);
+
+  std::error_code ec;
+  std::filesystem::remove(prefabPath, ec);
+
+  if ( !instA.IsValid() || !instB.IsValid() || ( instA == instB ) )
+  {
+    std::cerr << "Unit test failed: InstantiatePrefab did not create distinct instances." << std::endl;
+    return false;
+  }
+
+  const auto childrenA = world.GetChildren(instA);
+  const auto childrenB = world.GetChildren(instB);
+  if ( ( childrenA.size() != 1u ) || ( childrenB.size() != 1u ) )
+  {
+    std::cerr << "Unit test failed: instantiated prefab missing child." << std::endl;
+    return false;
+  }
+
+  const Vec3 posA = Vec3(world.GetTransform(childrenA[0])->_WorldMatrix[3]);
+  const Vec3 posB = Vec3(world.GetTransform(childrenB[0])->_WorldMatrix[3]);
+  if ( !Near3(posA, Vec3(10.f, 1.f, 2.f)) || !Near3(posB, Vec3(-10.f, 1.f, 2.f)) )
+  {
+    std::cerr << "Unit test failed: instantiated prefab world positions mismatch." << std::endl;
+    return false;
+  }
+
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// TestUnifiedAssetsLoader
+// ----------------------------------------------------------------------------
+bool TestUnifiedAssetsLoader()
+{
+  const std::string gltfPath = PathUtils::GetAssetPath("GLTFTests/StaticImport.gltf");
+  EntityWorld world;
+  Registry assets;
+  RenderSettings settings;
+
+  if ( !Assets::Loader::LoadScene(gltfPath, world, assets, settings) )
+  {
+    std::cerr << "Unit test failed: Assets::Loader::LoadScene failed on StaticImport.gltf." << std::endl;
+    return false;
+  }
+
+  if ( ( assets.MeshCount() == 0u ) || ( world.Renderables().Size() == 0u ) || !world.GetActiveCameraEntity().IsValid() )
+  {
+    std::cerr << "Unit test failed: Assets::Loader::LoadScene did not populate EntityWorld & Registry." << std::endl;
+    return false;
+  }
+
+  return true;
+}
+
+} // namespace RTRT::Tests

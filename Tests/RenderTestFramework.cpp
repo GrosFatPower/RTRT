@@ -2,6 +2,7 @@
 #include "Unit/CoreContainerTests.h"
 #include "Unit/AssetRegistryTests.h"
 #include "Unit/EntityWorldTests.h"
+#include "Unit/WorldSerializerTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1451,6 +1452,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("entity_world_dual_independent_skinning", []() { return TestEntityWorldDualIndependentSkinning(); }) )
+    return 1;
+
+  if ( !RunUnitTest("world_serializer_round_trip", []() { return TestWorldSerializerRoundTrip(); }) )
+    return 1;
+
+  if ( !RunUnitTest("world_prefab_instantiation", []() { return TestWorldPrefabInstantiation(); }) )
+    return 1;
+
+  if ( !RunUnitTest("unified_assets_loader", []() { return TestUnifiedAssetsLoader(); }) )
     return 1;
 
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
