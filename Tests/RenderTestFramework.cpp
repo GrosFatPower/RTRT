@@ -1,4 +1,5 @@
 #include "RenderTestFramework.h"
+#include "Unit/CoreContainerTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1421,6 +1422,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
 
     return true;
   }) )
+    return 1;
+
+  if ( !RunUnitTest("core_handle", []() { return TestCoreHandle(); }) )
+    return 1;
+
+  if ( !RunUnitTest("core_handle_allocator", []() { return TestCoreHandleAllocator(); }) )
+    return 1;
+
+  if ( !RunUnitTest("core_sparse_set", []() { return TestCoreSparseSet(); }) )
     return 1;
 
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
