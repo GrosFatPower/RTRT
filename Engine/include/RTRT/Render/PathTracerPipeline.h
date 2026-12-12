@@ -1,0 +1,128 @@
+#ifndef _RTRT_Render_PathTracerPipeline_
+#define _RTRT_Render_PathTracerPipeline_
+
+#include "RTRT/Gpu/Device.h"
+#include "RTRT/Gpu/GpuTypes.h"
+#include "RTRT/Gpu/RenderGraph.h"
+#include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/GpuAccelStruct.h"
+#include "RTRT/Render/GpuScene.h"
+#include "RTRT/Render/OidnDenoiser.h"
+
+#include "MathUtil.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace RTRT::Render
+{
+
+// ----------------------------------------------------------------------------
+// PathTracer Types
+// ----------------------------------------------------------------------------
+
+enum class RayTraceBackend : uint8_t
+{
+  Auto = 0,
+  HardwareRayQuery,
+  ComputeBvh
+};
+
+struct PathTracerCameraData
+{
+  Vec3  _CameraPos       = Vec3(0.0f, 0.0f, 3.0f);
+  Vec3  _CameraForward   = Vec3(0.0f, 0.0f, -1.0f);
+  Vec3  _CameraRight     = Vec3(1.0f, 0.0f, 0.0f);
+  Vec3  _CameraUp        = Vec3(0.0f, 1.0f, 0.0f);
+  float _FovYDegrees     = 60.0f;
+  Vec3  _BackgroundColor = Vec3(0.05f, 0.08f, 0.14f);
+  float _Exposure        = 1.0f;
+  bool  _ToneMapping     = true;
+};
+
+struct PathTracerSettings
+{
+  RayTraceBackend _Backend         = RayTraceBackend::Auto;
+  uint32_t        _MaxBounces      = 4u;
+  uint32_t        _SamplesPerFrame = 1u;
+  bool            _EnableOidn      = false;
+};
+
+// ----------------------------------------------------------------------------
+// PathTracerPipeline (Unified Compute Path Tracer + Dual RT + OIDN 2.5)
+// ----------------------------------------------------------------------------
+
+class PathTracerPipeline
+{
+public:
+
+  PathTracerPipeline() = default;
+  ~PathTracerPipeline();
+
+  PathTracerPipeline( const PathTracerPipeline & ) = delete;
+  PathTracerPipeline & operator=( const PathTracerPipeline & ) = delete;
+
+  bool Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler = nullptr, std::string * oError = nullptr );
+  void Shutdown();
+  bool IsInitialized() const { return _Initialized; }
+
+  void ResetAccumulation() { _FrameIndex = 0u; }
+  uint32_t GetAccumulatedFrames() const { return _FrameIndex; }
+
+  bool HasHardwareRayQueryPipeline() const { return _HwPipeline.IsValid(); }
+  bool HasComputeBvhPipeline() const { return _ComputePipeline.IsValid(); }
+  RayTraceBackend ResolveBackend( RayTraceBackend iRequested, const GpuAccelStruct & iAccel ) const;
+
+  // Records one progressive sample frame into RenderGraph
+  bool RecordFrame(
+    Gpu::RenderGraph &           ioGraph,
+    GpuScene &                   iScene,
+    const GpuAccelStruct &       iAccel,
+    const PathTracerCameraData & iCamera,
+    const PathTracerSettings &   iSettings,
+    uint32_t                     iWidth,
+    uint32_t                     iHeight );
+
+  // Headless multi-frame render + optional OIDN 2.5 denoising
+  bool RenderToCpuImage(
+    GpuScene &                   iScene,
+    const GpuAccelStruct &       iAccel,
+    const PathTracerCameraData & iCamera,
+    const PathTracerSettings &   iSettings,
+    uint32_t                     iWidth,
+    uint32_t                     iHeight,
+    uint32_t                     iFrameCount,
+    std::vector<float> &         oLinearRgba32f,
+    std::vector<uint8_t> *       oSrgbRgba8 = nullptr );
+
+  Gpu::BufferHandle GetAccumRadianceBuffer() const { return _AccumRadianceBuf; }
+  Gpu::BufferHandle GetAlbedoAovBuffer()     const { return _AlbedoAovBuf; }
+  Gpu::BufferHandle GetNormalAovBuffer()     const { return _NormalAovBuf; }
+
+private:
+
+  bool EnsureFilmBuffers( uint32_t iWidth, uint32_t iHeight );
+
+  Gpu::Device *       _Device          = nullptr;
+  bool                _Initialized     = false;
+
+  Gpu::PipelineHandle _ComputePipeline;
+  Gpu::PipelineHandle _HwPipeline;
+
+  Gpu::BufferHandle   _ParamsBuffer;
+  Gpu::BufferHandle   _BvhAddrBuffer;
+  Gpu::BufferHandle   _AccumRadianceBuf;
+  Gpu::BufferHandle   _AlbedoAovBuf;
+  Gpu::BufferHandle   _NormalAovBuf;
+
+  uint32_t            _FilmWidth       = 0u;
+  uint32_t            _FilmHeight      = 0u;
+  uint32_t            _FrameIndex      = 0u;
+
+  OidnDenoiser        _Oidn;
+};
+
+} // namespace RTRT::Render
+
+#endif // _RTRT_Render_PathTracerPipeline_

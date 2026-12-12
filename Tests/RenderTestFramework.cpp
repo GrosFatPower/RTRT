@@ -11,6 +11,7 @@
 #include "Unit/VulkanDeferredTests.h"
 #include "Unit/GpuAccelStructTests.h"
 #include "Unit/RayTracerParityTests.h"
+#include "Unit/VulkanPathTracerTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1533,6 +1534,12 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("dual_ray_tracer_hw_vs_compute_parity", []() { return TestDualRayTracerHwVsComputeParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_pathtracer_dual_rt_parity", []() { return TestVulkanPathTracerDualRtParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_pathtracer_oidn_denoise", []() { return TestVulkanPathTracerOidnDenoise(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {
