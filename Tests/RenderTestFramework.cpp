@@ -10,6 +10,7 @@
 #include "Unit/GpuSceneTests.h"
 #include "Unit/VulkanDeferredTests.h"
 #include "Unit/GpuAccelStructTests.h"
+#include "Unit/RayTracerParityTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1529,6 +1530,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("gpu_accel_struct_tlas_update", []() { return TestGpuAccelStructTlasUpdate(); }) )
+    return 1;
+
+  if ( !RunUnitTest("dual_ray_tracer_hw_vs_compute_parity", []() { return TestDualRayTracerHwVsComputeParity(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {
