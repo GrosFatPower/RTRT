@@ -94,6 +94,15 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   endif()
 endif()
 
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  add_custom_command(TARGET TetrisGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${SLANG_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:TetrisGame>
+    COMMENT "Copying Slang runtime libraries to $<TARGET_FILE_DIR:TetrisGame>"
+  )
+endif()
+
 if(BUILD_TESTING)
   add_test(NAME UnitTetrisGuideline COMMAND TetrisGame --unit-tests)
   set_tests_properties(UnitTetrisGuideline PROPERTIES
@@ -112,6 +121,13 @@ install(TARGETS TetrisGame
 
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   install(FILES ${OIDN_RUNTIME_FILES}
+    DESTINATION .
+    COMPONENT TetrisGame
+  )
+endif()
+
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  install(FILES ${SLANG_RUNTIME_FILES}
     DESTINATION .
     COMPONENT TetrisGame
   )

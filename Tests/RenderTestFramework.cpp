@@ -5,6 +5,7 @@
 #include "Unit/WorldSerializerTests.h"
 #include "Unit/RenderExtractorTests.h"
 #include "Unit/PhysicsWorldTests.h"
+#include "Unit/SlangCompilerTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1488,6 +1489,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("physics_heightfield", []() { return TestPhysicsHeightField(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_compile_compute_and_file_spirv", []() { return TestSlangCompileComputeAndFileSpirv(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_interface_specialization", []() { return TestSlangInterfaceSpecialization(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_diagnostics_on_error", []() { return TestSlangDiagnosticsOnError(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

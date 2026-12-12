@@ -186,6 +186,55 @@ if(RTRT_ENABLE_OIDN)
   endif()
 endif()
 
+# Slang Shader Compiler (bundled in Vulkan SDK or custom SLANG_SDK_DIR)
+option(RTRT_ENABLE_SLANG "Enable Slang shader compiler" ON)
+set(RTRT_HAS_SLANG FALSE)
+if(RTRT_ENABLE_SLANG)
+  set(_SLANG_HINTS "")
+  if(DEFINED SLANG_SDK_DIR AND NOT SLANG_SDK_DIR STREQUAL "")
+    list(APPEND _SLANG_HINTS "${SLANG_SDK_DIR}")
+  endif()
+  if(DEFINED ENV{VULKAN_SDK} AND NOT "$ENV{VULKAN_SDK}" STREQUAL "")
+    list(APPEND _SLANG_HINTS "$ENV{VULKAN_SDK}")
+  endif()
+
+  find_path(SLANG_INCLUDE_DIR
+    NAMES slang.h
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES include include/slang Include Include/slang
+  )
+  find_library(SLANG_LIBRARY
+    NAMES slang
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES lib Lib lib64
+  )
+  find_program(SLANGC_EXECUTABLE
+    NAMES slangc
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES bin Bin
+  )
+
+  if(SLANG_INCLUDE_DIR AND SLANG_LIBRARY)
+    set(RTRT_HAS_SLANG TRUE)
+    set(SLANG_RUNTIME_FILES "")
+    get_filename_component(_SLANG_LIB_DIR "${SLANG_LIBRARY}" DIRECTORY)
+    get_filename_component(_SLANG_ROOT_DIR "${_SLANG_LIB_DIR}" DIRECTORY)
+    if(WIN32)
+      file(GLOB SLANG_RUNTIME_FILES
+        "${_SLANG_ROOT_DIR}/Bin/slang*.dll"
+        "${_SLANG_ROOT_DIR}/bin/slang*.dll"
+      )
+    elseif(APPLE)
+      file(GLOB SLANG_RUNTIME_FILES "${_SLANG_LIB_DIR}/libslang*.dylib")
+    else()
+      file(GLOB SLANG_RUNTIME_FILES "${_SLANG_LIB_DIR}/libslang*.so*")
+    endif()
+    message(STATUS "Slang shader compiler enabled: ${SLANG_LIBRARY}")
+  else()
+    message(WARNING "Slang shader compiler not found (set VULKAN_SDK or SLANG_SDK_DIR).")
+  endif()
+endif()
+
 # Dependencies (glfw, glm, nlohmann_json, imgui, imguizmo)
 add_subdirectory(Dependencies)
 

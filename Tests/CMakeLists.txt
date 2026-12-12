@@ -59,6 +59,15 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   endif()
 endif()
 
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  add_custom_command(TARGET RenderRegression POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${SLANG_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:RenderRegression>
+    COMMENT "Copying Slang runtime libraries to $<TARGET_FILE_DIR:RenderRegression>"
+  )
+endif()
+
 add_custom_target(RenderWhiteFurnace
   COMMAND $<TARGET_FILE:RenderRegression> --manifest ${CMAKE_CURRENT_SOURCE_DIR}/RenderTests.WhiteFurnace.json --all
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
