@@ -35,6 +35,7 @@ public:
   GpuScene & operator=( const GpuScene & ) = delete;
 
   bool Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler = nullptr, std::string * oError = nullptr );
+  void ClearScene();
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 

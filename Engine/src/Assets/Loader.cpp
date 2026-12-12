@@ -286,13 +286,18 @@ bool Loader::LoadScene( const std::string & iFilename,
     oWorld.AddLight(entity, light);
   }
 
-  // 8. Import Camera
+  // 8. Import Camera (preserving authored position + Right/Up/-Forward orientation)
   {
     const RTRT::Camera & srcCam = legacyScene.GetCamera();
     const Core::EntityHandle camEntity = oWorld.CreateEntity("MainCamera");
     if ( World::TransformComponent * t = oWorld.GetTransform(camEntity) )
     {
       t->_LocalPos = srcCam.GetPos();
+      const Vec3 f = glm::normalize(srcCam.GetForward());
+      const Vec3 r = glm::normalize(srcCam.GetRight());
+      const Vec3 u = glm::normalize(glm::cross(f, r));
+      const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(r, u, -f)));
+      t->_LocalRot = Vec4(q.x, q.y, q.z, q.w);
       t->_Dirty    = true;
     }
     World::CameraComponent cam;

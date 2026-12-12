@@ -55,6 +55,16 @@ struct PathTracerPush
 };
 static_assert(sizeof(PathTracerPush) == 8u, "PathTracerPush layout check");
 
+struct PresentAccumPush
+{
+  uint64_t _RadianceAddr = 0u;
+  uint32_t _Width        = 0u;
+  uint32_t _Height       = 0u;
+  float    _Exposure     = 1.0f;
+  uint32_t _ToneMapping  = 1u;
+};
+static_assert(sizeof(PresentAccumPush) == 24u, "PresentAccumPush layout check");
+
 float ToneMapAcesChannel( float iX )
 {
   const float a = 2.51f;
@@ -83,7 +93,11 @@ PathTracerPipeline::~PathTracerPipeline()
   Shutdown();
 }
 
-bool PathTracerPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler, std::string * oError )
+bool PathTracerPipeline::Initialize(
+  Gpu::Device &        iDevice,
+  Gpu::SlangCompiler * iCompiler,
+  std::string *        oError,
+  Gpu::Format          iPresentFormat )
 {
   if ( !iDevice.IsInitialized() )
   {
@@ -167,6 +181,36 @@ bool PathTracerPipeline::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler *
     }
   }
 
+  // 3. Fullscreen GPU presentation pipeline (PresentAccum.slang)
+  {
+    const auto vs = compiler->CompileFile("Shaders/Slang/PathTracer/PresentAccum.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
+    const auto fs = compiler->CompileFile("Shaders/Slang/PathTracer/PresentAccum.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
+    if ( !vs._Success || !fs._Success )
+    {
+      if ( oError )
+        *oError = "PathTracerPipeline: PresentAccum.slang compile failed: " + vs._Diagnostics + "\n" + fs._Diagnostics;
+      Shutdown();
+      return false;
+    }
+
+    Gpu::GraphicsPipelineDesc desc;
+    desc._VertexSpirv      = vs._Spirv;
+    desc._FragmentSpirv    = fs._Spirv;
+    desc._ColorFormats     = { iPresentFormat };
+    desc._CullMode         = Gpu::CullMode::None;
+    desc._DepthTestEnable  = false;
+    desc._DepthWriteEnable = false;
+    desc._PushConstantSize = sizeof(PresentAccumPush);
+    desc._UseBindlessSet   = false;
+    desc._DebugName        = "PathTracer_Present";
+    _PresentPipeline = _Device->CreateGraphicsPipeline(desc, oError);
+    if ( !_PresentPipeline.IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
+  }
+
   Gpu::BufferDesc paramsDesc;
   paramsDesc._Size        = sizeof(PathTracerParamsGpu);
   paramsDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
@@ -196,26 +240,31 @@ void PathTracerPipeline::Shutdown()
   if ( _Device && _Device->IsInitialized() )
   {
     _Device->WaitIdle();
-    if ( _ComputePipeline.IsValid() )  _Device->DestroyPipeline(_ComputePipeline);
-    if ( _HwPipeline.IsValid() )       _Device->DestroyPipeline(_HwPipeline);
-    if ( _ParamsBuffer.IsValid() )     _Device->DestroyBuffer(_ParamsBuffer);
-    if ( _BvhAddrBuffer.IsValid() )    _Device->DestroyBuffer(_BvhAddrBuffer);
-    if ( _AccumRadianceBuf.IsValid() ) _Device->DestroyBuffer(_AccumRadianceBuf);
-    if ( _AlbedoAovBuf.IsValid() )     _Device->DestroyBuffer(_AlbedoAovBuf);
-    if ( _NormalAovBuf.IsValid() )     _Device->DestroyBuffer(_NormalAovBuf);
+    if ( _ComputePipeline.IsValid() )     _Device->DestroyPipeline(_ComputePipeline);
+    if ( _HwPipeline.IsValid() )          _Device->DestroyPipeline(_HwPipeline);
+    if ( _PresentPipeline.IsValid() )     _Device->DestroyPipeline(_PresentPipeline);
+    if ( _ParamsBuffer.IsValid() )        _Device->DestroyBuffer(_ParamsBuffer);
+    if ( _BvhAddrBuffer.IsValid() )       _Device->DestroyBuffer(_BvhAddrBuffer);
+    if ( _AccumRadianceBuf.IsValid() )    _Device->DestroyBuffer(_AccumRadianceBuf);
+    if ( _DenoisedRadianceBuf.IsValid() ) _Device->DestroyBuffer(_DenoisedRadianceBuf);
+    if ( _AlbedoAovBuf.IsValid() )        _Device->DestroyBuffer(_AlbedoAovBuf);
+    if ( _NormalAovBuf.IsValid() )        _Device->DestroyBuffer(_NormalAovBuf);
   }
 
-  _ComputePipeline  = Gpu::PipelineHandle::Invalid();
-  _HwPipeline       = Gpu::PipelineHandle::Invalid();
-  _ParamsBuffer     = Gpu::BufferHandle::Invalid();
-  _BvhAddrBuffer    = Gpu::BufferHandle::Invalid();
-  _AccumRadianceBuf = Gpu::BufferHandle::Invalid();
-  _AlbedoAovBuf     = Gpu::BufferHandle::Invalid();
-  _NormalAovBuf     = Gpu::BufferHandle::Invalid();
+  _ComputePipeline     = Gpu::PipelineHandle::Invalid();
+  _HwPipeline          = Gpu::PipelineHandle::Invalid();
+  _PresentPipeline     = Gpu::PipelineHandle::Invalid();
+  _ParamsBuffer        = Gpu::BufferHandle::Invalid();
+  _BvhAddrBuffer       = Gpu::BufferHandle::Invalid();
+  _AccumRadianceBuf    = Gpu::BufferHandle::Invalid();
+  _DenoisedRadianceBuf = Gpu::BufferHandle::Invalid();
+  _AlbedoAovBuf        = Gpu::BufferHandle::Invalid();
+  _NormalAovBuf        = Gpu::BufferHandle::Invalid();
 
-  _FilmWidth   = 0u;
-  _FilmHeight  = 0u;
-  _FrameIndex  = 0u;
+  _FilmWidth       = 0u;
+  _FilmHeight      = 0u;
+  _FrameIndex      = 0u;
+  _HasDenoisedFilm = false;
   _Device      = nullptr;
   _Initialized = false;
 }
@@ -235,26 +284,29 @@ bool PathTracerPipeline::EnsureFilmBuffers( uint32_t iWidth, uint32_t iHeight )
   if ( ( _FilmWidth == iWidth ) && ( _FilmHeight == iHeight ) && _AccumRadianceBuf.IsValid() )
     return true;
 
-  if ( _AccumRadianceBuf.IsValid() ) _Device->DestroyBuffer(_AccumRadianceBuf);
-  if ( _AlbedoAovBuf.IsValid() )     _Device->DestroyBuffer(_AlbedoAovBuf);
-  if ( _NormalAovBuf.IsValid() )     _Device->DestroyBuffer(_NormalAovBuf);
+  if ( _AccumRadianceBuf.IsValid() )    _Device->DestroyBuffer(_AccumRadianceBuf);
+  if ( _DenoisedRadianceBuf.IsValid() ) _Device->DestroyBuffer(_DenoisedRadianceBuf);
+  if ( _AlbedoAovBuf.IsValid() )        _Device->DestroyBuffer(_AlbedoAovBuf);
+  if ( _NormalAovBuf.IsValid() )        _Device->DestroyBuffer(_NormalAovBuf);
 
   const uint64_t bytes = static_cast<uint64_t>(iWidth) * static_cast<uint64_t>(iHeight) * sizeof(float) * 4u;
   Gpu::BufferDesc desc;
   desc._Size        = bytes;
-  desc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferSrc;
+  desc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferSrc | Gpu::BufferUsage::TransferDst;
   desc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
 
-  _AccumRadianceBuf = _Device->CreateBuffer(desc);
-  _AlbedoAovBuf     = _Device->CreateBuffer(desc);
-  _NormalAovBuf     = _Device->CreateBuffer(desc);
+  _AccumRadianceBuf    = _Device->CreateBuffer(desc);
+  _DenoisedRadianceBuf = _Device->CreateBuffer(desc);
+  _AlbedoAovBuf        = _Device->CreateBuffer(desc);
+  _NormalAovBuf        = _Device->CreateBuffer(desc);
 
-  if ( !_AccumRadianceBuf.IsValid() || !_AlbedoAovBuf.IsValid() || !_NormalAovBuf.IsValid() )
+  if ( !_AccumRadianceBuf.IsValid() || !_DenoisedRadianceBuf.IsValid() || !_AlbedoAovBuf.IsValid() || !_NormalAovBuf.IsValid() )
     return false;
 
-  _FilmWidth  = iWidth;
-  _FilmHeight = iHeight;
-  _FrameIndex = 0u;
+  _FilmWidth       = iWidth;
+  _FilmHeight      = iHeight;
+  _FrameIndex      = 0u;
+  _HasDenoisedFilm = false;
   return true;
 }
 
@@ -344,6 +396,88 @@ bool PathTracerPipeline::RecordFrame(
     });
 
   ++_FrameIndex;
+  _HasDenoisedFilm = false;
+  return true;
+}
+
+void PathTracerPipeline::RecordPresent(
+  Gpu::RenderGraph & ioGraph,
+  Gpu::TextureHandle iDstTarget,
+  uint32_t           iDstWidth,
+  uint32_t           iDstHeight,
+  float              iExposure,
+  bool               iToneMapping )
+{
+  if ( !_Initialized || !_Device || !_PresentPipeline.IsValid() || !iDstTarget.IsValid() || !_AccumRadianceBuf.IsValid() )
+    return;
+
+  const Gpu::BufferHandle srcBuf = ( _HasDenoisedFilm && _DenoisedRadianceBuf.IsValid() )
+    ? _DenoisedRadianceBuf
+    : _AccumRadianceBuf;
+
+  const Gpu::PipelineHandle pipe = _PresentPipeline;
+  PresentAccumPush push;
+  push._RadianceAddr = _Device->GetBufferDeviceAddress(srcBuf);
+  push._Width        = _FilmWidth;
+  push._Height       = _FilmHeight;
+  push._Exposure     = iExposure;
+  push._ToneMapping  = iToneMapping ? 1u : 0u;
+
+  ioGraph.AddGraphicsPass(
+    "PathTracer_Present",
+    {
+      Gpu::PassResourceAccess::ReadBuffer(srcBuf,      Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::WriteTexture(iDstTarget, Gpu::ResourceState::ColorAttachment)
+    },
+    [pipe, push, iDstTarget, iDstWidth, iDstHeight]( Gpu::CommandList & ioCmd ) {
+      Gpu::RenderPassColorAttachment att;
+      att._Texture = iDstTarget;
+      att._LoadOp  = Gpu::LoadOp::DontCare;
+
+      ioCmd.BeginRendering(iDstWidth, iDstHeight, { att });
+      ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iDstWidth), static_cast<float>(iDstHeight));
+      ioCmd.SetScissor(0, 0, iDstWidth, iDstHeight);
+      ioCmd.BindPipeline(pipe);
+      ioCmd.PushConstants(pipe, &push, sizeof(push));
+      ioCmd.Draw(3u);
+      ioCmd.EndRendering();
+    });
+}
+
+bool PathTracerPipeline::RunOidnDenoiseOnGpuFilm( std::string * oError )
+{
+  if ( !_Initialized || !_Device || !_AccumRadianceBuf.IsValid() || ( _FilmWidth == 0u ) || ( _FilmHeight == 0u ) )
+    return false;
+  if ( !OidnDenoiser::IsAvailable() )
+  {
+    if ( oError ) *oError = "Intel OIDN is not available in this build.";
+    return false;
+  }
+  if ( !_Oidn.IsInitialized() && !_Oidn.Initialize(oError) )
+    return false;
+
+  _Device->WaitIdle();
+
+  const size_t pixelCount = static_cast<size_t>(_FilmWidth) * static_cast<size_t>(_FilmHeight);
+  const size_t byteSize   = pixelCount * sizeof(float) * 4u;
+
+  std::vector<float> beauty(pixelCount * 4u);
+  std::vector<float> albedo(pixelCount * 4u);
+  std::vector<float> normal(pixelCount * 4u);
+
+  if ( !_Device->ReadbackBuffer(_AccumRadianceBuf, beauty.data(), byteSize)
+    || !_Device->ReadbackBuffer(_AlbedoAovBuf, albedo.data(), byteSize)
+    || !_Device->ReadbackBuffer(_NormalAovBuf, normal.data(), byteSize) )
+    return false;
+
+  std::vector<float> denoised;
+  if ( !_Oidn.Denoise(_FilmWidth, _FilmHeight, beauty.data(), albedo.data(), normal.data(), denoised, oError) )
+    return false;
+
+  if ( !_Device->UploadBuffer(_DenoisedRadianceBuf, denoised.data(), byteSize) )
+    return false;
+
+  _HasDenoisedFilm = true;
   return true;
 }
 

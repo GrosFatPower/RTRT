@@ -63,12 +63,17 @@ public:
   PathTracerPipeline( const PathTracerPipeline & ) = delete;
   PathTracerPipeline & operator=( const PathTracerPipeline & ) = delete;
 
-  bool Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler = nullptr, std::string * oError = nullptr );
+  bool Initialize(
+    Gpu::Device &        iDevice,
+    Gpu::SlangCompiler * iCompiler      = nullptr,
+    std::string *        oError         = nullptr,
+    Gpu::Format          iPresentFormat = Gpu::Format::RGBA8Unorm );
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 
-  void ResetAccumulation() { _FrameIndex = 0u; }
+  void ResetAccumulation() { _FrameIndex = 0u; _HasDenoisedFilm = false; }
   uint32_t GetAccumulatedFrames() const { return _FrameIndex; }
+  bool HasDenoisedFilm() const { return _HasDenoisedFilm; }
 
   bool HasHardwareRayQueryPipeline() const { return _HwPipeline.IsValid(); }
   bool HasComputeBvhPipeline() const { return _ComputePipeline.IsValid(); }
@@ -83,6 +88,18 @@ public:
     const PathTracerSettings &   iSettings,
     uint32_t                     iWidth,
     uint32_t                     iHeight );
+
+  // Records fullscreen GPU presentation of accumulated (or OIDN-denoised) HDR film to a render target / swapchain
+  void RecordPresent(
+    Gpu::RenderGraph & ioGraph,
+    Gpu::TextureHandle iDstTarget,
+    uint32_t           iDstWidth,
+    uint32_t           iDstHeight,
+    float              iExposure    = 1.0f,
+    bool               iToneMapping = true );
+
+  // Runs OIDN 2.5 on the current GPU film + AOVs and uploads the denoised result for RecordPresent
+  bool RunOidnDenoiseOnGpuFilm( std::string * oError = nullptr );
 
   // Headless multi-frame render + optional OIDN 2.5 denoising
   bool RenderToCpuImage(
@@ -109,16 +126,19 @@ private:
 
   Gpu::PipelineHandle _ComputePipeline;
   Gpu::PipelineHandle _HwPipeline;
+  Gpu::PipelineHandle _PresentPipeline;
 
   Gpu::BufferHandle   _ParamsBuffer;
   Gpu::BufferHandle   _BvhAddrBuffer;
   Gpu::BufferHandle   _AccumRadianceBuf;
+  Gpu::BufferHandle   _DenoisedRadianceBuf;
   Gpu::BufferHandle   _AlbedoAovBuf;
   Gpu::BufferHandle   _NormalAovBuf;
 
   uint32_t            _FilmWidth       = 0u;
   uint32_t            _FilmHeight      = 0u;
   uint32_t            _FrameIndex      = 0u;
+  bool                _HasDenoisedFilm = false;
 
   OidnDenoiser        _Oidn;
 };

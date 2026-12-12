@@ -142,6 +142,51 @@ bool GpuScene::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler
   return true;
 }
 
+void GpuScene::ClearScene()
+{
+  if ( _Device && _Device->IsInitialized() )
+  {
+    _Device->WaitIdle();
+    if ( _EnvMapTexture.IsValid() )    _Device->DestroyTexture(_EnvMapTexture);
+    if ( _EnvMapCdfTexture.IsValid() ) _Device->DestroyTexture(_EnvMapCdfTexture);
+    for ( auto & kv : _TextureMap )
+    {
+      if ( kv.second.IsValid() )
+        _Device->DestroyTexture(kv.second);
+    }
+  }
+
+  _EnvMapTexture    = Gpu::TextureHandle::Invalid();
+  _EnvMapCdfTexture = Gpu::TextureHandle::Invalid();
+  _CurrentEnvMap    = Core::EnvMapHandle::Invalid();
+  _TextureMap.clear();
+
+  _CpuVertices.clear();
+  _CpuIndices.clear();
+  _CpuSkinVertices.clear();
+  _CpuMeshHeaders.clear();
+  _CpuMaterials.clear();
+  _CpuInstances.clear();
+  _CpuLights.clear();
+  _CpuBoneMatrices.clear();
+  _PendingSkinJobs.clear();
+
+  _MeshToIndex.clear();
+  _MaterialToIndex.clear();
+  _EntityToInstanceSlot.clear();
+  _EntityToSkinnedVertexOffset.clear();
+
+  _VerticesDirty    = false;
+  _IndicesDirty     = false;
+  _SkinVertsDirty   = false;
+  _MeshHeadersDirty = false;
+  _MaterialsDirty   = false;
+  _InstancesDirty   = false;
+  _LightsDirty      = false;
+
+  RefreshAddresses();
+}
+
 void GpuScene::Shutdown()
 {
   if ( _Device && _Device->IsInitialized() )
