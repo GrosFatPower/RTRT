@@ -80,6 +80,7 @@ endif()
 target_link_libraries(RTRTCore
   PRIVATE
     nlohmann_json::nlohmann_json
+    Jolt
 )
 
 if(RTRT_HAS_OIDN)

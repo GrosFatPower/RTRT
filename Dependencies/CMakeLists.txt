@@ -155,3 +155,29 @@ else()
     target_compile_definitions(miniupnpc PRIVATE _XOPEN_SOURCE=600)
   endif()
 endif()
+
+# ---------------------------------------------------------------------------
+# Jolt Physics (MIT, static library, /MD runtime on MSVC)
+# ---------------------------------------------------------------------------
+include(FetchContent)
+set(TARGET_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+set(TARGET_HELLO_WORLD OFF CACHE BOOL "" FORCE)
+set(TARGET_PERFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+set(TARGET_SAMPLES OFF CACHE BOOL "" FORCE)
+set(TARGET_VIEWER OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
+set(JPH_USE_AVX2 ${ARCH_X64} CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  JoltPhysics
+  GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+  GIT_TAG        v5.2.0
+  GIT_SHALLOW    TRUE
+  SOURCE_SUBDIR  Build
+)
+FetchContent_MakeAvailable(JoltPhysics)
