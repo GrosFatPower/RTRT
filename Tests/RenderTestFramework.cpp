@@ -1,5 +1,6 @@
 #include "RenderTestFramework.h"
 #include "Unit/CoreContainerTests.h"
+#include "Unit/AssetRegistryTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1431,6 +1432,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("core_sparse_set", []() { return TestCoreSparseSet(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_meshes_and_dedup", []() { return TestAssetRegistryMeshesAndDedup(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_dirty_tracking", []() { return TestAssetRegistryDirtyTracking(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_all_types", []() { return TestAssetRegistryAllAssetTypes(); }) )
     return 1;
 
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
