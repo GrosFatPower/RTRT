@@ -3,6 +3,7 @@
 #include "Unit/AssetRegistryTests.h"
 #include "Unit/EntityWorldTests.h"
 #include "Unit/WorldSerializerTests.h"
+#include "Unit/RenderExtractorTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1461,6 +1462,15 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("unified_assets_loader", []() { return TestUnifiedAssetsLoader(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_config_legacy_bridge", []() { return TestRenderConfigLegacyBridge(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_extractor_deltas", []() { return TestRenderExtractorDeltas(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_extractor_legacy_sync", []() { return TestRenderExtractorLegacySync(); }) )
     return 1;
 
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;

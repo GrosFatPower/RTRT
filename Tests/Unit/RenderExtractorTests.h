@@ -1,0 +1,13 @@
+#ifndef _RTRT_Tests_RenderExtractorTests_
+#define _RTRT_Tests_RenderExtractorTests_
+
+namespace RTRT::Tests
+{
+
+bool TestRenderConfigLegacyBridge();
+bool TestRenderExtractorDeltas();
+bool TestRenderExtractorLegacySync();
+
+} // namespace RTRT::Tests
+
+#endif /* _RTRT_Tests_RenderExtractorTests_ */
