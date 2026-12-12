@@ -6,26 +6,32 @@
 #include "EnvMap.h"
 #include "Mesh.h"
 #include "MeshInstance.h"
-#include "ShaderProgram.h"
 #include "SoftwareVertexShader.h"
 #include "SoftwareFragmentShader.h"
 #include "SutherlandHodgman.h"
 #include "JobSystem.h"
 #include "PathUtils.h"
 
+#include <chrono>
 #include <string>
 #include <iostream>
 #include <execution>
 #include <unordered_map>
-//#include <omp.h>
 #include <thread>
 #include <cstring>
 #include <limits>
 
-#include <GL/glew.h>
-#include <GLFW/glfw3.h> // Will drag system OpenGL headers
+namespace
+{
 
-#include "stb_image_write.h"
+double SoftwareNowSeconds()
+{
+  using Clock = std::chrono::steady_clock;
+  static const Clock::time_point s_Start = Clock::now();
+  return std::chrono::duration<double>(Clock::now() - s_Start).count();
+}
+
+} // namespace
 
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -112,28 +118,21 @@ SoftwareRasterizer::SoftwareRasterizer(Scene& iScene, RenderSettings& iSettings)
 // ----------------------------------------------------------------------------
 SoftwareRasterizer::~SoftwareRasterizer()
 {
-  for ( GLsync & fence : _UploadFences )
-  {
-    if ( fence )
-      glDeleteSync(fence);
-    fence = nullptr;
-  }
-  if ( _UploadPBOs[0] || _UploadPBOs[1] )
-    glDeleteBuffers(2, _UploadPBOs.data());
-  for ( auto & timerIDs : _TimerIDs )
-  {
-    if ( timerIDs[0] )
-      glDeleteQueries(1, &timerIDs[0]);
-    if ( timerIDs[1] )
-      glDeleteQueries(1, &timerIDs[1]);
-  }
-
-  GLUtil::DeleteFBO(_RenderTargetFBO);
-
-  GLUtil::DeleteTEX(_RenderTargetTEX);
-  GLUtil::DeleteTEX(_ColorBufferTEX);
+  if ( _Presenter )
+    _Presenter->Shutdown();
+  _Presenter.reset();
 
   UnloadScene();
+}
+
+// ----------------------------------------------------------------------------
+// SetPresenter
+// ----------------------------------------------------------------------------
+void SoftwareRasterizer::SetPresenter( std::unique_ptr<Render::ISoftwarePresenter> iPresenter )
+{
+  if ( _Presenter )
+    _Presenter->Shutdown();
+  _Presenter = std::move(iPresenter);
 }
 
 // ----------------------------------------------------------------------------
@@ -163,11 +162,8 @@ int SoftwareRasterizer::Initialize()
     return 1;
   }
 
-  if ((0 != RecompileShaders()) || !_RenderToTextureShader || !_RenderToScreenShader)
-  {
-    std::cout << "SoftwareRasterizer : Shader compilation failed !" << std::endl;
-    return 1;
-  }
+  if ( !_Presenter )
+    _Presenter = Render::CreateDefaultSoftwarePresenter();
 
   if (0 != InitializeFrameBuffers())
   {
@@ -256,7 +252,7 @@ int SoftwareRasterizer::Update()
   _Stats._TransparentHitBufferBytes = 0;
   _Stats._AverageTransparentLayers = 0.;
 
-  const double updateStartTime = glfwGetTime();
+  const double updateStartTime = SoftwareNowSeconds();
   if (_DirtyStates & (unsigned long)DirtyState::RenderSettings)
   {
     this->ResizeRenderTarget();
@@ -271,7 +267,7 @@ int SoftwareRasterizer::Update()
 
   if (_DirtyStates & ( (unsigned long)DirtyState::SceneInstances | (unsigned long)DirtyState::SceneMeshData ))
   {
-    const double refreshStartTime = glfwGetTime();
+    const double refreshStartTime = SoftwareNowSeconds();
     _PassEnabled[TimingInstanceRefresh] = true;
     if ( CanRefreshSceneInstanceTransforms() )
     {
@@ -281,21 +277,19 @@ int SoftwareRasterizer::Update()
     }
     else if ( 0 != this->ReloadScene() )
       return 1;
-    _PassTimes[TimingInstanceRefresh] = glfwGetTime() - refreshStartTime;
+    _PassTimes[TimingInstanceRefresh] = SoftwareNowSeconds() - refreshStartTime;
   }
 
   this->UpdateImageBuffer();
 
-  const double uploadStartTime = glfwGetTime();
+  const double uploadStartTime = SoftwareNowSeconds();
   _PassEnabled[TimingColorUpload] = true;
   this->UpdateTextures();
-  _PassTimes[TimingColorUpload] = glfwGetTime() - uploadStartTime;
+  _PassTimes[TimingColorUpload] = SoftwareNowSeconds() - uploadStartTime;
   _Stats._CopiedBytes += static_cast<std::uint64_t>(_ImageBuffer._ColorBuffer.size()) * sizeof(RGBA8);
 
-  this->UpdateRenderToTextureUniforms();
-  this->UpdateRenderToScreenUniforms();
   _PassEnabled[TimingUniformUpdate] = true;
-  _PassTimes[TimingUniformUpdate] = glfwGetTime() - updateStartTime
+  _PassTimes[TimingUniformUpdate] = SoftwareNowSeconds() - updateStartTime
     - _PassTimes[TimingInstanceRefresh]
     - _PassTimes[TimingFrameClear]
     - _PassTimes[TimingBackground]
@@ -329,16 +323,6 @@ int SoftwareRasterizer::InitializeStats()
 {
   _PassTimes.fill(0.);
   _PassEnabled.fill(false);
-  _TimerWritten.fill(false);
-
-  for ( auto & timerIDs : _TimerIDs )
-  {
-    if ( !timerIDs[0] )
-      glGenQueries(1, &timerIDs[0]);
-    if ( !timerIDs[1] )
-      glGenQueries(1, &timerIDs[1]);
-  }
-
   return 0;
 }
 
@@ -347,82 +331,17 @@ int SoftwareRasterizer::InitializeStats()
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::UpdateStats()
 {
-  if ( _TimerWritten[TimingCopyToRenderTarget] )
-    _PassTimes[TimingCopyToRenderTarget] = ReadTimer(TimingCopyToRenderTarget);
+  if ( _Presenter )
+    _Presenter->UpdateTimings(_PassTimes[TimingCopyToRenderTarget], _PassTimes[TimingCompositeScreen]);
   else
+  {
     _PassTimes[TimingCopyToRenderTarget] = 0.;
-
-  if ( _TimerWritten[TimingCompositeScreen] )
-    _PassTimes[TimingCompositeScreen] = ReadTimer(TimingCompositeScreen);
-  else
-    _PassTimes[TimingCompositeScreen] = 0.;
+    _PassTimes[TimingCompositeScreen]    = 0.;
+  }
 
   _PassEnabled.fill(false);
 
   return 0;
-}
-
-// ----------------------------------------------------------------------------
-// BeginTimer
-// ----------------------------------------------------------------------------
-void SoftwareRasterizer::BeginTimer( int iTimerID )
-{
-  if ( ( iTimerID < 0 ) || ( iTimerID >= TimingCount ) )
-    return;
-
-  _PassEnabled[iTimerID] = true;
-  _TimerWritten[iTimerID] = true;
-#if defined(__APPLE__)
-  glBeginQuery(GL_TIME_ELAPSED, _TimerIDs[iTimerID][0]);
-#else
-  glQueryCounter(_TimerIDs[iTimerID][0], GL_TIMESTAMP);
-#endif
-}
-
-// ----------------------------------------------------------------------------
-// EndTimer
-// ----------------------------------------------------------------------------
-void SoftwareRasterizer::EndTimer( int iTimerID )
-{
-  if ( ( iTimerID < 0 ) || ( iTimerID >= TimingCount ) )
-    return;
-
-#if defined(__APPLE__)
-  glEndQuery(GL_TIME_ELAPSED);
-#else
-  glQueryCounter(_TimerIDs[iTimerID][1], GL_TIMESTAMP);
-#endif
-}
-
-// ----------------------------------------------------------------------------
-// ReadTimer
-// ----------------------------------------------------------------------------
-double SoftwareRasterizer::ReadTimer( int iTimerID )
-{
-  if ( ( iTimerID < 0 ) || ( iTimerID >= TimingCount ) )
-    return 0.;
-
-  GLuint64 startTime = 0, endTime = 0, executionTime = 0;
-  GLint resultAvailable = 0;
-
-#if defined(__APPLE__)
-  while ( !resultAvailable )
-    glGetQueryObjectiv(_TimerIDs[iTimerID][0], GL_QUERY_RESULT_AVAILABLE, &resultAvailable);
-  glGetQueryObjectui64v(_TimerIDs[iTimerID][0], GL_QUERY_RESULT, &executionTime);
-#else
-  while ( !resultAvailable )
-    glGetQueryObjectiv(_TimerIDs[iTimerID][0], GL_QUERY_RESULT_AVAILABLE, &resultAvailable);
-  glGetQueryObjectui64v(_TimerIDs[iTimerID][0], GL_QUERY_RESULT, &startTime);
-
-  resultAvailable = 0;
-  while ( !resultAvailable )
-    glGetQueryObjectiv(_TimerIDs[iTimerID][1], GL_QUERY_RESULT_AVAILABLE, &resultAvailable);
-  glGetQueryObjectui64v(_TimerIDs[iTimerID][1], GL_QUERY_RESULT, &endTime);
-
-  executionTime = endTime - startTime;
-#endif
-
-  return (double)executionTime / 1000000000.;
 }
 
 // ----------------------------------------------------------------------------
@@ -453,59 +372,14 @@ int SoftwareRasterizer::GetRenderPassTimings( std::vector<RenderPassTiming> & oT
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::UpdateTextures()
 {
-  if ( !_ColorBufferTEX._Handle || ( RenderWidth() <= 0 ) || ( RenderHeight() <= 0 ) || _ImageBuffer._ColorBuffer.empty() )
+  if ( !_Presenter || ( RenderWidth() <= 0 ) || ( RenderHeight() <= 0 ) || _ImageBuffer._ColorBuffer.empty() )
     return 0;
 
   const size_t expectedSize = static_cast<size_t>(RenderWidth()) * static_cast<size_t>(RenderHeight());
   if ( _ImageBuffer._ColorBuffer.size() < expectedSize )
     return 1;
 
-  if ( _EnablePBOUpload )
-  {
-    const size_t uploadSize = expectedSize * sizeof(RGBA8);
-    if ( !_UploadPBOs[0] )
-      glGenBuffers(2, _UploadPBOs.data());
-    if ( _UploadPBOSize != uploadSize )
-    {
-      for ( unsigned int index = 0; index < _UploadPBOs.size(); ++index )
-      {
-        if ( _UploadFences[index] )
-        {
-          glClientWaitSync(_UploadFences[index], GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
-          glDeleteSync(_UploadFences[index]);
-          _UploadFences[index] = nullptr;
-        }
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, _UploadPBOs[index]);
-        glBufferData(GL_PIXEL_UNPACK_BUFFER, uploadSize, nullptr, GL_STREAM_DRAW);
-      }
-      _UploadPBOSize = uploadSize;
-    }
-    const unsigned int pboIndex = _UploadPBOIndex++ % 2;
-    if ( _UploadFences[pboIndex] )
-    {
-      glClientWaitSync(_UploadFences[pboIndex], GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
-      glDeleteSync(_UploadFences[pboIndex]);
-      _UploadFences[pboIndex] = nullptr;
-    }
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, _UploadPBOs[pboIndex]);
-    void * mapped = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, uploadSize, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT);
-    if ( !mapped )
-    {
-      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-      return 1;
-    }
-    std::memcpy(mapped, _ImageBuffer._ColorBuffer.data(), uploadSize);
-    glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
-    glActiveTexture(GL_TEXTURE0 + _ColorBufferTEX._Slot);
-    glBindTexture(_ColorBufferTEX._Target, _ColorBufferTEX._Handle);
-    glTexSubImage2D(_ColorBufferTEX._Target, 0, 0, 0, RenderWidth(), RenderHeight(), _ColorBufferTEX._DataFormat, _ColorBufferTEX._DataType, nullptr);
-    _UploadFences[pboIndex] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-  }
-  else if ( !GLUtil::UpdateTexture2D(_ColorBufferTEX, RenderWidth(), RenderHeight(), &_ImageBuffer._ColorBuffer[0]) )
-    return 1;
-
-  return 0;
+  return _Presenter->UploadColorBuffer(_ImageBuffer._ColorBuffer.data(), RenderWidth(), RenderHeight(), _EnablePBOUpload);
 }
 
 // ----------------------------------------------------------------------------
@@ -520,7 +394,7 @@ int SoftwareRasterizer::UpdateImageBuffer()
   float zNear, zFar = 1.f;
   if (_Settings._WBuffer)
     _Scene.GetCamera().GetZNearFar(zNear, zFar);
-  const double clearStartTime = glfwGetTime();
+  const double clearStartTime = SoftwareNowSeconds();
   _PassEnabled[TimingFrameClear] = true;
   std::fill(policy, _ImageBuffer._DepthBuffer.begin(), _ImageBuffer._DepthBuffer.end(), zFar);
 
@@ -533,38 +407,38 @@ int SoftwareRasterizer::UpdateImageBuffer()
   _Scene.GetCamera().ComputePerspectiveProjMatrix(ratio, dummyM, &bgTop, &bgRight);
 
   ResetTiles();
-  _PassTimes[TimingFrameClear] = glfwGetTime() - clearStartTime;
+  _PassTimes[TimingFrameClear] = SoftwareNowSeconds() - clearStartTime;
 
   const bool directColorWrites = TiledRendering() && _EnableCompactHits && _EnableDirectColorWrites;
   if ( !directColorWrites )
   {
-    const double backgroundStartTime = glfwGetTime();
+    const double backgroundStartTime = SoftwareNowSeconds();
     _PassEnabled[TimingBackground] = true;
     RenderBackground(bgTop, bgRight);
-    _PassTimes[TimingBackground] = glfwGetTime() - backgroundStartTime;
+    _PassTimes[TimingBackground] = SoftwareNowSeconds() - backgroundStartTime;
   }
 
   RenderScene();
 
   if ( directColorWrites )
   {
-    const double backgroundStartTime = glfwGetTime();
+    const double backgroundStartTime = SoftwareNowSeconds();
     _PassEnabled[TimingBackground] = true;
     RenderUncoveredBackground(bgTop, bgRight);
-    _PassTimes[TimingBackground] = glfwGetTime() - backgroundStartTime;
+    _PassTimes[TimingBackground] = SoftwareNowSeconds() - backgroundStartTime;
   }
 
   if ( _Settings._Transparency )
   {
     _PassEnabled[TimingTransparentRasterize] = true;
-    const double transparentRasterStart = glfwGetTime();
+    const double transparentRasterStart = SoftwareNowSeconds();
     RasterizeTransparent();
-    _PassTimes[TimingTransparentRasterize] = glfwGetTime() - transparentRasterStart;
+    _PassTimes[TimingTransparentRasterize] = SoftwareNowSeconds() - transparentRasterStart;
 
     _PassEnabled[TimingTransparentFragments] = true;
-    const double transparentShadeStart = glfwGetTime();
+    const double transparentShadeStart = SoftwareNowSeconds();
     ProcessTransparentFragments();
-    _PassTimes[TimingTransparentFragments] = glfwGetTime() - transparentShadeStart;
+    _PassTimes[TimingTransparentFragments] = SoftwareNowSeconds() - transparentShadeStart;
   }
   else
   {
@@ -578,77 +452,14 @@ int SoftwareRasterizer::UpdateImageBuffer()
 }
 
 // ----------------------------------------------------------------------------
-// UpdateRenderToTextureUniforms
-// ----------------------------------------------------------------------------
-int SoftwareRasterizer::UpdateRenderToTextureUniforms()
-{
-  _RenderToTextureShader->Use();
-
-  _RenderToTextureShader->SetUniform("u_ImageTexture", (int)RasterTexSlot::_ColorBuffer);
-
-  _RenderToTextureShader->StopUsing();
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
-// BindRenderToTextureTextures
-// ----------------------------------------------------------------------------
-int SoftwareRasterizer::BindRenderToTextureTextures()
-{
-  GLUtil::ActivateTexture(_ColorBufferTEX);
-
-  GLUtil::ActivateTextures(_RenderTargetFBO);
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
 // RenderToTexture
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RenderToTexture()
 {
-  BeginTimer(TimingCopyToRenderTarget);
-
-  glBindFramebuffer(GL_FRAMEBUFFER, _RenderTargetFBO._Handle);
-  glViewport(0, 0, RenderWidth(), RenderHeight());
-
-  this->BindRenderToTextureTextures();
-
-  _Quad.Render(*_RenderToTextureShader);
-
-  EndTimer(TimingCopyToRenderTarget);
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
-// UpdateRenderToScreenUniforms
-// ----------------------------------------------------------------------------
-int SoftwareRasterizer::UpdateRenderToScreenUniforms()
-{
-  _RenderToScreenShader->Use();
-
-  _RenderToScreenShader->SetUniform("u_ScreenTexture", (int)RasterTexSlot::_RenderTarget);
-  _RenderToScreenShader->SetUniform("u_RenderRes", (float)_Settings._WindowResolution.x, (float)_Settings._WindowResolution.y);
-  _RenderToScreenShader->SetUniform("u_Gamma", _Settings._Gamma);
-  _RenderToScreenShader->SetUniform("u_Exposure", _Settings._Exposure);
-  _RenderToScreenShader->SetUniform("u_ToneMapping", _Settings._ToneMapping);
-  _RenderToScreenShader->SetUniform("u_FXAA", (_Settings._FXAA ? 1 : 0));
-
-  _RenderToScreenShader->StopUsing();
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
-// BindRenderToScreenTextures
-// ----------------------------------------------------------------------------
-int SoftwareRasterizer::BindRenderToScreenTextures()
-{
-  GLUtil::ActivateTextures(_RenderTargetFBO);
-
-  return 0;
+  _PassEnabled[TimingCopyToRenderTarget] = true;
+  if ( !_Presenter )
+    return 0;
+  return _Presenter->PresentToTexture(RenderWidth(), RenderHeight());
 }
 
 // ----------------------------------------------------------------------------
@@ -656,18 +467,10 @@ int SoftwareRasterizer::BindRenderToScreenTextures()
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RenderToScreen()
 {
-  BeginTimer(TimingCompositeScreen);
-
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
-
-  this->BindRenderToScreenTextures();
-
-  _Quad.Render(*_RenderToScreenShader);
-
-  EndTimer(TimingCompositeScreen);
-
-  return 0;
+  _PassEnabled[TimingCompositeScreen] = true;
+  if ( !_Presenter )
+    return 0;
+  return _Presenter->PresentToScreen(_Settings);
 }
 
 // ----------------------------------------------------------------------------
@@ -708,68 +511,9 @@ int SoftwareRasterizer::ReadbackFinalColor( RenderImage & oImage )
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RenderToFile(const fs::path& iFilePath)
 {
-  GLFrameBuffer temporaryFBO;
-  GLTexture temporaryTEX = { 0, GL_TEXTURE_2D, RasterTexSlot::_Temporary };
-
-  // Temporary frame buffer
-  GLTextureDesc tempDesc;
-  tempDesc._Target         = temporaryTEX._Target;
-  tempDesc._Slot           = temporaryTEX._Slot;
-  tempDesc._Width          = _Settings._WindowResolution.x;
-  tempDesc._Height         = _Settings._WindowResolution.y;
-  tempDesc._InternalFormat = GL_RGBA32F;
-  tempDesc._DataFormat     = GL_RGBA;
-  tempDesc._DataType       = GL_FLOAT;
-  tempDesc._MinFilter      = GL_LINEAR;
-  tempDesc._MagFilter      = GL_LINEAR;
-  GLUtil::CreateTexture(tempDesc, temporaryTEX);
-
-  GLFrameBufferDesc tempFBODesc;
-  tempFBODesc._Attachments.push_back({ GL_COLOR_ATTACHMENT0, &temporaryTEX });
-  if (!GLUtil::CreateFrameBuffer(tempFBODesc, temporaryFBO))
-  {
-    GLUtil::DeleteTEX(temporaryTEX);
+  if ( !_Presenter )
     return 1;
-  }
-
-  // Render to texture
-  {
-    glBindFramebuffer(GL_FRAMEBUFFER, temporaryFBO._Handle);
-    glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
-
-    glActiveTexture(GL_TEX_UNIT(temporaryTEX));
-    glBindTexture(GL_TEXTURE_2D, temporaryTEX._Handle);
-    this->BindRenderToScreenTextures();
-
-    _Quad.Render(*_RenderToScreenShader);
-  }
-
-  // Retrieve image et save to file
-  int saved = 0;
-  {
-    int w = _Settings._WindowResolution.x;
-    int h = _Settings._WindowResolution.y;
-    unsigned char* frameData = new unsigned char[w * h * 4];
-
-    glActiveTexture(GL_TEX_UNIT(temporaryTEX));
-    glBindTexture(GL_TEXTURE_2D, temporaryTEX._Handle);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, frameData);
-    stbi_flip_vertically_on_write(true);
-    saved = stbi_write_png(iFilePath.string().c_str(), w, h, 4, frameData, w * 4);
-
-    DeleteTab(frameData);
-  }
-
-  if (saved && fs::exists(iFilePath))
-    std::cout << "Frame saved in " << fs::absolute(iFilePath) << std::endl;
-  else
-    std::cout << "ERROR : Failed to save screen capture in " << fs::absolute(iFilePath) << std::endl;
-
-  // Clean
-  GLUtil::DeleteFBO(temporaryFBO);
-  GLUtil::DeleteTEX(temporaryTEX);
-
-  return 0;
+  return _Presenter->RenderToFile(iFilePath, _ImageBuffer._ColorBuffer.data(), RenderWidth(), RenderHeight(), _Settings);
 }
 
 // ----------------------------------------------------------------------------
@@ -798,9 +542,8 @@ int SoftwareRasterizer::ResizeRenderTarget()
 {
   UpdateRenderResolution();
 
-  GLUtil::ResizeFBO(_RenderTargetFBO, RenderWidth(), RenderHeight());
-  if ( _ColorBufferTEX._Handle )
-    GLUtil::ResizeTexture(_ColorBufferTEX, RenderWidth(), RenderHeight());
+  if ( _Presenter )
+    return _Presenter->Resize(RenderWidth(), RenderHeight());
 
   return 0;
 }
@@ -812,58 +555,8 @@ int SoftwareRasterizer::InitializeFrameBuffers()
 {
   UpdateRenderResolution();
 
-  GLTextureDesc renderTargetDesc;
-  renderTargetDesc._Target         = _RenderTargetTEX._Target;
-  renderTargetDesc._Slot           = _RenderTargetTEX._Slot;
-  renderTargetDesc._Width          = RenderWidth();
-  renderTargetDesc._Height         = RenderHeight();
-  renderTargetDesc._InternalFormat = _RenderTargetTEX._InternalFormat;
-  renderTargetDesc._DataFormat     = _RenderTargetTEX._DataFormat;
-  renderTargetDesc._DataType       = _RenderTargetTEX._DataType;
-  renderTargetDesc._MinFilter      = GL_LINEAR;
-  renderTargetDesc._MagFilter      = GL_LINEAR;
-  GLUtil::CreateTexture(renderTargetDesc, _RenderTargetTEX);
-
-  GLFrameBufferDesc renderTargetFBODesc;
-  renderTargetFBODesc._Attachments.push_back({ GL_COLOR_ATTACHMENT0, &_RenderTargetTEX });
-  if (!GLUtil::CreateFrameBuffer(renderTargetFBODesc, _RenderTargetFBO))
-    return 1;
-
-  // Color buffer Texture
-  GLTextureDesc colorBufferDesc;
-  colorBufferDesc._Target         = _ColorBufferTEX._Target;
-  colorBufferDesc._Slot           = _ColorBufferTEX._Slot;
-  colorBufferDesc._Width          = RenderWidth();
-  colorBufferDesc._Height         = RenderHeight();
-  colorBufferDesc._InternalFormat = _ColorBufferTEX._InternalFormat;
-  colorBufferDesc._DataFormat     = _ColorBufferTEX._DataFormat;
-  colorBufferDesc._DataType       = _ColorBufferTEX._DataType;
-  colorBufferDesc._MinFilter      = GL_LINEAR;
-  colorBufferDesc._MagFilter      = GL_LINEAR;
-  GLUtil::CreateTexture(colorBufferDesc, _ColorBufferTEX);
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
-// RecompileShaders
-// ----------------------------------------------------------------------------
-int SoftwareRasterizer::RecompileShaders()
-{
-  ShaderSource vertexShaderSrc = Shader::LoadShader(PathUtils::GetShaderPath("vertex_Default.glsl"));
-  ShaderSource fragmentShaderSrc = Shader::LoadShader(PathUtils::GetShaderPath("fragment_drawTexture.glsl"));
-
-  ShaderProgram* newShader = ShaderProgram::LoadShaders(vertexShaderSrc, fragmentShaderSrc);
-  newShader = ShaderProgram::LoadShaders(vertexShaderSrc, fragmentShaderSrc);
-  if (!newShader)
-    return 1;
-  _RenderToTextureShader.reset(newShader);
-
-  fragmentShaderSrc = Shader::LoadShader(PathUtils::GetShaderPath("fragment_Postprocess.glsl"));
-  newShader = ShaderProgram::LoadShaders(vertexShaderSrc, fragmentShaderSrc);
-  if (!newShader)
-    return 1;
-  _RenderToScreenShader.reset(newShader);
+  if ( _Presenter )
+    return _Presenter->Initialize(RenderWidth(), RenderHeight());
 
   return 0;
 }
@@ -873,8 +566,6 @@ int SoftwareRasterizer::RecompileShaders()
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::UnloadScene()
 {
-  GLUtil::DeleteTEX(_EnvMapTEX);
-
   _FrameNum = 0;
 
   _CachedMeshInstanceCount = 0;
@@ -1505,26 +1196,7 @@ void SoftwareRasterizer::CopyTileToMainBuffer8x(const RasterData::Tile& iTile)
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::ReloadEnvMap()
 {
-  GLUtil::DeleteTEX(_EnvMapTEX);
-
-  if (_Scene.GetEnvMap().IsInitialized())
-  {
-    GLTextureDesc envDesc;
-    envDesc._Target         = _EnvMapTEX._Target;
-    envDesc._Slot           = _EnvMapTEX._Slot;
-    envDesc._Width          = _Scene.GetEnvMap().GetWidth();
-    envDesc._Height         = _Scene.GetEnvMap().GetHeight();
-    envDesc._InternalFormat = _EnvMapTEX._InternalFormat;
-    envDesc._DataFormat     = _EnvMapTEX._DataFormat;
-    envDesc._DataType       = _EnvMapTEX._DataType;
-    envDesc._Data           = _Scene.GetEnvMap().GetRawData();
-    envDesc._MinFilter      = GL_LINEAR;
-    envDesc._MagFilter      = GL_LINEAR;
-    GLUtil::CreateTexture(envDesc, _EnvMapTEX);
-
-    _Scene.GetEnvMap().SetHandle(_EnvMapTEX._Handle);
-  }
-  else
+  if ( !_Scene.GetEnvMap().IsInitialized() )
     _Settings._EnableSkybox = false;
 
   return 0;
@@ -1681,7 +1353,7 @@ void SoftwareRasterizer::RenderBackground(Vec3 iBottomLeft, Vec3 iDX, Vec3 iDY, 
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RenderScene()
 {
-  const double sceneStartTime = glfwGetTime();
+  const double sceneStartTime = SoftwareNowSeconds();
   _PassEnabled[TimingRenderScene] = true;
   _PassEnabled[TimingProcessVertices] = true;
   _PassEnabled[TimingClipTriangles] = false;
@@ -1691,9 +1363,9 @@ int SoftwareRasterizer::RenderScene()
   _PassTimes[TimingRasterize] = 0.;
   _PassTimes[TimingProcessFragments] = 0.;
 
-  const double verticesStartTime = glfwGetTime();
+  const double verticesStartTime = SoftwareNowSeconds();
   int ko = ProcessVertices();
-  _PassTimes[TimingProcessVertices] = glfwGetTime() - verticesStartTime;
+  _PassTimes[TimingProcessVertices] = SoftwareNowSeconds() - verticesStartTime;
 
   if (!ko)
   {
@@ -1701,28 +1373,28 @@ int SoftwareRasterizer::RenderScene()
     _Scene.GetCamera().ComputeRasterMatrix(RenderWidth(), RenderHeight(), RasterM);
 
     _PassEnabled[TimingClipTriangles] = true;
-    const double clipStartTime = glfwGetTime();
+    const double clipStartTime = SoftwareNowSeconds();
     ko = ClipTriangles(RasterM);
-    _PassTimes[TimingClipTriangles] = glfwGetTime() - clipStartTime;
+    _PassTimes[TimingClipTriangles] = SoftwareNowSeconds() - clipStartTime;
   }
 
   if (!ko)
   {
     _PassEnabled[TimingRasterize] = true;
-    const double rasterStartTime = glfwGetTime();
+    const double rasterStartTime = SoftwareNowSeconds();
     ko = Rasterize();
-    _PassTimes[TimingRasterize] = glfwGetTime() - rasterStartTime;
+    _PassTimes[TimingRasterize] = SoftwareNowSeconds() - rasterStartTime;
   }
 
   if (!ko)
   {
     _PassEnabled[TimingProcessFragments] = true;
-    const double fragmentsStartTime = glfwGetTime();
+    const double fragmentsStartTime = SoftwareNowSeconds();
     ko = ProcessFragments();
-    _PassTimes[TimingProcessFragments] = glfwGetTime() - fragmentsStartTime;
+    _PassTimes[TimingProcessFragments] = SoftwareNowSeconds() - fragmentsStartTime;
   }
 
-  _PassTimes[TimingRenderScene] = glfwGetTime() - sceneStartTime;
+  _PassTimes[TimingRenderScene] = SoftwareNowSeconds() - sceneStartTime;
 
   return ko;
 }

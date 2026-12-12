@@ -3,10 +3,13 @@
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/Simulation/BoidWorldBinding.h>
 #include <RTRT/Render/Extractor.h>
+#include <RTRT/Render/ISoftwarePresenter.h>
 #include <RTRT/Render/RenderConfig.h>
 #include <RTRT/World/EntityWorld.h>
 
+#include "Mesh.h"
 #include "Scene.h"
+#include "SoftwareRasterizer.h"
 
 #include <cmath>
 #include <iostream>
@@ -246,6 +249,75 @@ bool TestBoidWorldBinding()
     return false;
   }
 
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// TestSoftwareRasterizerHeadlessCpu
+// Runs SoftwareRasterizer with NullSoftwarePresenter (no OpenGL context!).
+// ----------------------------------------------------------------------------
+bool TestSoftwareRasterizerHeadlessCpu()
+{
+  Scene scene;
+  scene.GetCamera().Initialize(Vec3(0.f, 0.f, -3.f), Vec3(0.f, 0.f, 0.f), 60.f);
+  scene.GetCamera().SetZNearFar(0.1f, 50.f);
+
+  RTRT::Material mat;
+  mat._Albedo   = Vec3(0.9f, 0.2f, 0.2f);
+  mat._Emission = Vec3(0.8f, 0.0f, 0.0f);
+  const int matId = scene.AddMaterial(mat, "RedHeadless");
+
+  RTRT::Light light;
+  light._Pos       = Vec3(0.f, 0.f, -2.f);
+  light._Emission  = Vec3(1.f, 1.f, 1.f);
+  light._Intensity = 5.f;
+  scene.AddLight(light);
+
+  std::vector<Vec3> verts = { Vec3(-1.5f, -1.5f, 0.f), Vec3(1.5f, -1.5f, 0.f), Vec3(0.f, 1.5f, 0.f),
+                              Vec3(-1.5f, -1.5f, 0.f), Vec3(0.f, 1.5f, 0.f), Vec3(1.5f, -1.5f, 0.f) };
+  std::vector<Vec3> norms = { Vec3(0.f, 0.f, -1.f), Vec3(0.f, 0.f, -1.f), Vec3(0.f, 0.f, -1.f),
+                              Vec3(0.f, 0.f, -1.f), Vec3(0.f, 0.f, -1.f), Vec3(0.f, 0.f, -1.f) };
+  std::vector<Vec2> uvs   = { Vec2(0.f, 0.f), Vec2(1.f, 0.f), Vec2(0.5f, 1.f),
+                              Vec2(0.f, 0.f), Vec2(0.5f, 1.f), Vec2(1.f, 0.f) };
+  std::vector<Vec3i> idx  = { Vec3i(0, 0, 0), Vec3i(1, 1, 1), Vec3i(2, 2, 2),
+                              Vec3i(3, 3, 3), Vec3i(4, 4, 4), Vec3i(5, 5, 5) };
+  const int meshId = scene.AddMesh(new RTRT::Mesh("HeadlessTri", verts, norms, uvs, idx));
+  MeshInstance inst("HeadlessTriInst", meshId, matId, Mat4x4(1.f));
+  scene.AddMeshInstance(inst);
+
+  RenderSettings settings;
+  settings._WindowResolution   = { 64, 64 };
+  settings._RenderResolution   = { 64, 64 };
+  settings._RenderScale        = 100;
+  settings._EnableBackGround   = true;
+  settings._BackgroundColor    = Vec3(0.1f, 0.1f, 0.2f);
+  settings._EnableUniformLight = true;
+  settings._ShadingType        = ShadingType::Flat;
+
+  SoftwareRasterizer rasterizer(scene, settings);
+  rasterizer.SetPresenter(std::make_unique<NullSoftwarePresenter>());
+  if ( ( 0 != rasterizer.Initialize() ) || ( 0 != rasterizer.Update() ) || ( 0 != rasterizer.RenderToTexture() ) )
+  {
+    std::cerr << "Unit test failed: headless SoftwareRasterizer pipeline returned error." << std::endl;
+    return false;
+  }
+
+  RenderImage img;
+  if ( ( 0 != rasterizer.ReadbackFinalColor(img) ) || !img.IsValid() || ( img._Width != 64 ) || ( img._Height != 64 ) )
+  {
+    std::cerr << "Unit test failed: headless SoftwareRasterizer ReadbackFinalColor failed." << std::endl;
+    return false;
+  }
+
+  // Center pixel should show the red triangle (R > B).
+  const size_t centerIdx = ( static_cast<size_t>(32) * 64u + 32u ) * 4u;
+  if ( img._Pixels[centerIdx + 0] <= img._Pixels[centerIdx + 2] )
+  {
+    std::cerr << "Unit test failed: headless SoftwareRasterizer center pixel did not rasterize red triangle." << std::endl;
+    return false;
+  }
+
+  rasterizer.Done();
   return true;
 }
 

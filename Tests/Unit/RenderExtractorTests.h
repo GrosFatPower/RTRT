@@ -8,6 +8,7 @@ bool TestRenderConfigLegacyBridge();
 bool TestRenderExtractorDeltas();
 bool TestRenderExtractorLegacySync();
 bool TestBoidWorldBinding();
+bool TestSoftwareRasterizerHeadlessCpu();
 
 } // namespace RTRT::Tests
 

@@ -1478,6 +1478,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("boid_world_binding", []() { return TestBoidWorldBinding(); }) )
     return 1;
 
+  if ( !RunUnitTest("software_rasterizer_headless_cpu", []() { return TestSoftwareRasterizerHeadlessCpu(); }) )
+    return 1;
+
   if ( !RunUnitTest("physics_box_drop_and_sync", []() { return TestPhysicsBoxDropAndSync(); }) )
     return 1;
 

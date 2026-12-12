@@ -4,27 +4,16 @@
 #include "Renderer.h"
 #include <cstdint>
 #include "RenderSettings.h"
-#include "QuadMesh.h"
-#include "GLUtil.h"
 #include "RGBA8.h"
 #include "RasterData.h"
 #include "SIMDUtils.h"
-
-#include "GL/glew.h"
+#include <RTRT/Render/ISoftwarePresenter.h>
 
 #include <array>
 #include <memory>
 
 namespace RTRT
 {
-
-struct RasterTexSlot
-{
-  static const TextureSlot _RenderTarget = 0;
-  static const TextureSlot _ColorBuffer  = 1;
-  static const TextureSlot _EnvMap       = 3;
-  static const TextureSlot _Temporary    = 4;
-};
 
 enum class RasterDebugModes
 {
@@ -35,7 +24,6 @@ enum class RasterDebugModes
 };
 
 
-class ShaderProgram;
 class Scene;
 struct Material;
 class Texture;
@@ -113,6 +101,9 @@ public:
   void SetGenerateMipMaps(bool iGenerate);
   bool GetGenerateMipMaps() const { return _Settings._GenerateMipMaps; }
 
+  void SetPresenter( std::unique_ptr<Render::ISoftwarePresenter> iPresenter );
+  const std::vector<RGBA8> & GetColorBuffer() const noexcept { return _ImageBuffer._ColorBuffer; }
+
 protected:
 
   struct CompiledInstanceRange;
@@ -123,7 +114,6 @@ protected:
   int InitializeFrameBuffers();
   int InitializeStats();
   int UpdateStats();
-  int RecompileShaders();
 
   int UpdateNumberOfWorkers(bool iForce = false);
 
@@ -136,11 +126,6 @@ protected:
 
   int UpdateTextures();
   int UpdateImageBuffer();
-
-  int UpdateRenderToTextureUniforms();
-  int UpdateRenderToScreenUniforms();
-  int BindRenderToTextureTextures();
-  int BindRenderToScreenTextures();
 
   void ResizeTileMap();
   void ResetTiles();
@@ -204,9 +189,6 @@ protected:
   void ComputeLOD( RasterData::RasterTriangle & ioRasterTri, const RasterData::Varying iVaryings[3] );
   void UpdateInstanceBounds( CompiledInstanceRange & ioRange );
   bool IsInstanceVisible( const CompiledInstanceRange & iRange, const Mat4x4 & iViewProjection ) const;
-  void BeginTimer( int iTimerID );
-  void EndTimer( int iTimerID );
-  double ReadTimer( int iTimerID );
 
 protected:
 
@@ -231,19 +213,8 @@ protected:
     AABB<Vec3> _WorldBounds;
   };
 
-  QuadMesh _Quad;
-
-  // Frame buffers
-  GLFrameBuffer _RenderTargetFBO;
-
-  // Textures
-  GLTexture _RenderTargetTEX = { 0, GL_TEXTURE_2D, RasterTexSlot::_RenderTarget, GL_RGBA32F, GL_RGBA, GL_FLOAT };
-  GLTexture _ColorBufferTEX = { 0, GL_TEXTURE_2D, RasterTexSlot::_ColorBuffer, GL_RGBA8,  GL_RGBA, GL_UNSIGNED_BYTE };
-  GLTexture _EnvMapTEX      = { 0, GL_TEXTURE_2D, RasterTexSlot::_EnvMap,      GL_RGB32F, GL_RGB,  GL_FLOAT         };
-
-  // Shaders
-  std::unique_ptr<ShaderProgram> _RenderToTextureShader;
-  std::unique_ptr<ShaderProgram> _RenderToScreenShader;
+  // Decoupled presentation backend (GL in Phase 2, Vulkan in Phase 3, or Null headless)
+  std::unique_ptr<Render::ISoftwarePresenter> _Presenter;
 
   // Multi-threading
   unsigned int _NbJobs = 1;
@@ -269,10 +240,6 @@ protected:
   unsigned int _FrameNum = 1;
   unsigned int _NbCompleteFrames = 0;
   RasterData::FrameBuffer _ImageBuffer;
-  std::array<GLuint, 2> _UploadPBOs = { 0, 0 };
-  std::array<GLsync, 2> _UploadFences = { nullptr, nullptr };
-  size_t _UploadPBOSize = 0;
-  unsigned int _UploadPBOIndex = 0;
 
   enum TimingID
   {
@@ -295,8 +262,6 @@ protected:
 
   std::array<double, TimingCount> _PassTimes = {};
   std::array<bool, TimingCount>   _PassEnabled = {};
-  std::array<bool, TimingCount>   _TimerWritten = {};
-  std::array<std::array<GLuint, 2>, TimingCount> _TimerIDs = {};
   SoftwareRasterizerStats _Stats;
 
   // Scene data
