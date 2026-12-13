@@ -81,6 +81,12 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   }
 
   float3 N = surf._WorldNormal;
+  if ( mat._NormalTexIdx != 0xFFFFFFFFu )
+  {
+    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
+    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb;
+    N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
+  }
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 

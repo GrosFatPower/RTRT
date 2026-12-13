@@ -166,7 +166,20 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       }
 
       bool frontFace = ( dot(surf._WorldNormal, ray._Direction) < 0.0f );
-      float3 N = frontFace ? surf._WorldNormal : -surf._WorldNormal;
+      float3 N = surf._WorldNormal;
+      if ( mat._NormalTexIdx != 0xFFFFFFFFu )
+      {
+        float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)]
+          .SampleLevel(defSamp, surf._Uv, 0.0f).xyz;
+        N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
+      }
+      if ( !frontFace )
+        N = -N;
+      if ( dot(N, -ray._Direction) < 0.02f )
+      {
+        float3 geomN = frontFace ? surf._GeomNormal : -surf._GeomNormal;
+        N = normalize(lerp(N, geomN, 0.5f));
+      }
 
       if ( ( bounce == 0u ) && ( s == 0u ) )
       {

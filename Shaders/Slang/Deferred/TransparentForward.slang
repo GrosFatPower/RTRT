@@ -130,6 +130,12 @@ float3 TraceGlassReflection<T : IRayTracer>(
   }
 
   float3 N = surf._WorldNormal;
+  if ( mat._NormalTexIdx != 0xFFFFFFFFu )
+  {
+    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].SampleLevel(texSamp, surf._Uv, 1.5f).xyz;
+    N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
+  }
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 
@@ -198,6 +204,11 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 N        = normalize(iIn._WorldNormal);
   if ( dot(N, V) < 0.0f )
     N = -N;
+  if ( mat._NormalTexIdx != 0xFFFFFFFFu )
+  {
+    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].Sample(defSamp, iIn._Uv).xyz;
+    N = PerturbNormalScreenSpace(N, iIn._WorldPos, iIn._Uv, mapN);
+  }
 
   float ior    = max(mat._IOR, 1.0f);
   float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);

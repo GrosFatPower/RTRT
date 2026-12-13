@@ -49,7 +49,8 @@ struct VSOut
   float3 _WorldNormal : TEXCOORD2;
   float2 _Uv          : TEXCOORD3;
   float  _LinearViewZ : TEXCOORD4;
-  nointerpolation uint _MaterialIndex : TEXCOORD5;
+  float3 _WorldPos    : TEXCOORD5;
+  nointerpolation uint _MaterialIndex : TEXCOORD6;
 };
 
 [shader("vertex")]
@@ -76,6 +77,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   o._WorldNormal   = worldNrm;
   o._Uv            = float2(v._U, v._V);
   o._LinearViewZ   = clipPos.w;
+  o._WorldPos      = worldPos.xyz;
   o._MaterialIndex = inst._MaterialIndex;
   return o;
 }
@@ -128,6 +130,12 @@ GBufferOut FSMain( VSOut iIn )
   }
 
   float3 N = normalize(iIn._WorldNormal);
+  if ( mat._NormalTexIdx != 0xFFFFFFFFu )
+  {
+    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)]
+      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv).xyz;
+    N = PerturbNormalScreenSpace(N, iIn._WorldPos, iIn._Uv, mapN);
+  }
 
   float2 curNdc  = iIn._CurClip.xy  / max(abs(iIn._CurClip.w),  1e-6f);
   float2 prevNdc = iIn._PrevClip.xy / max(abs(iIn._PrevClip.w), 1e-6f);

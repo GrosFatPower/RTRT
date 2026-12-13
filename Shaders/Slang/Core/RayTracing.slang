@@ -43,6 +43,8 @@ public struct HitSurface
   public float3 _WorldPos;
   public float3 _WorldNormal;
   public float3 _GeomNormal;
+  public float3 _WorldTangent;
+  public float3 _WorldBitangent;
   public float2 _Uv;
   public uint   _MaterialIndex;
 };
@@ -79,12 +81,46 @@ public HitSurface EvaluateHitSurface(
 
   float nLen = length(worldNrm);
   float gLen = length(worldGeomN);
+  float3 N = ( nLen > 1e-6f ) ? ( worldNrm / nLen ) : ( ( gLen > 1e-6f ) ? ( worldGeomN / gLen ) : float3(0.0f, 1.0f, 0.0f) );
+
+  // Compute world-space tangent & bitangent from triangle edges and UV deltas
+  float3 edge1 = v1._Position - v0._Position;
+  float3 edge2 = v2._Position - v0._Position;
+  float2 duv1  = float2(v1._U - v0._U, v1._V - v0._V);
+  float2 duv2  = float2(v2._U - v0._U, v2._V - v0._V);
+  float  det   = duv1.x * duv2.y - duv2.x * duv1.y;
+
+  float3 T;
+  if ( abs(det) > 1e-8f )
+  {
+    float3 localT = (edge1 * duv2.y - edge2 * duv1.y) / det;
+    T = mul((float3x3)inst._WorldMatrix, localT);
+  }
+  else
+  {
+    float3 refAxis = ( abs(N.y) < 0.99f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    T = cross(refAxis, N);
+  }
+  T = T - N * dot(N, T);
+  float tLen = length(T);
+  if ( tLen > 1e-6f )
+    T /= tLen;
+  else
+  {
+    float3 refAxis = ( abs(N.y) < 0.99f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    T = normalize(cross(refAxis, N));
+  }
+  float3 B = cross(N, T);
+  if ( det < 0.0f )
+    B = -B;
 
   HitSurface s;
-  s._WorldPos      = worldPos;
-  s._GeomNormal    = ( gLen > 1e-6f ) ? ( worldGeomN / gLen ) : float3(0.0f, 1.0f, 0.0f);
-  s._WorldNormal   = ( nLen > 1e-6f ) ? ( worldNrm / nLen ) : s._GeomNormal;
-  s._Uv            = uv;
-  s._MaterialIndex = inst._MaterialIndex;
+  s._WorldPos       = worldPos;
+  s._GeomNormal     = ( gLen > 1e-6f ) ? ( worldGeomN / gLen ) : float3(0.0f, 1.0f, 0.0f);
+  s._WorldNormal    = N;
+  s._WorldTangent   = T;
+  s._WorldBitangent = B;
+  s._Uv             = uv;
+  s._MaterialIndex  = inst._MaterialIndex;
   return s;
 }

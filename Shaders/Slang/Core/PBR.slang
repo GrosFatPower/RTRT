@@ -18,6 +18,37 @@ public float3 SrgbToLinear( float3 iSrgb )
     c.z <= 0.04045f ? lo.z : hi.z);
 }
 
+// Perturb world-space normal using a tangent-space normal map sample [0, 1] and an explicit TBN
+public float3 PerturbNormalTBN( float3 iNormal, float3 iTangent, float3 iBitangent, float3 iMapNormal01 )
+{
+  float3 mapN = iMapNormal01 * 2.0f - 1.0f;
+  float  mLen = length(mapN);
+  if ( mLen < 1e-5f )
+    return iNormal;
+  mapN /= mLen;
+  return normalize(iTangent * mapN.x + iBitangent * mapN.y + iNormal * mapN.z);
+}
+
+// Mikkelsen-style screen-space derivative cotangent frame for rasterized GBuffer / Forward passes
+public float3 PerturbNormalScreenSpace( float3 iNormal, float3 iWorldPos, float2 iUv, float3 iMapNormal01 )
+{
+  float3 dp1  = ddx(iWorldPos);
+  float3 dp2  = ddy(iWorldPos);
+  float2 duv1 = ddx(iUv);
+  float2 duv2 = ddy(iUv);
+
+  float3 dp2perp = cross(dp2, iNormal);
+  float3 dp1perp = cross(iNormal, dp1);
+  float3 T       = dp2perp * duv1.x + dp1perp * duv2.x;
+  float3 B       = dp2perp * duv1.y + dp1perp * duv2.y;
+
+  float invmax = rsqrt(max(dot(T, T), dot(B, B)));
+  if ( !isfinite(invmax) )
+    return iNormal;
+
+  return PerturbNormalTBN(iNormal, T * invmax, B * invmax, iMapNormal01);
+}
+
 public float DistributionGGX( float iNdotH, float iRoughness )
 {
   float a  = iRoughness * iRoughness;
