@@ -74,6 +74,12 @@ public float3 FresnelSchlick( float iCosTheta, float3 iF0 )
   return iF0 + (1.0f - iF0) * pow(saturate(1.0f - iCosTheta), 5.0f);
 }
 
+// Roughness-attenuated Fresnel for environment IBL & hybrid reflections (prevents mirror-like grazing edges on matte surfaces)
+public float3 FresnelSchlickRoughness( float iCosTheta, float3 iF0, float iRoughness )
+{
+  return iF0 + (max(float3(1.0f - iRoughness), iF0) - iF0) * pow(saturate(1.0f - iCosTheta), 5.0f);
+}
+
 public float3 EvaluateDirectPBR(
   float3 iAlbedo,
   float  iMetallic,

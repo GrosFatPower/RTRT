@@ -137,10 +137,10 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
   float  viewDist = length(toCam);
   float3 V        = ( viewDist > 1e-5f ) ? ( toCam / viewDist ) : float3(0.0f, 0.0f, 1.0f);
 
-  // Real-time Hybrid Deferred uses clean deterministic RT specular reflections without unaccumulated 1-spp GI noise.
-  // (Full multi-bounce diffuse GI runs in the progressive Compute PathTracer.)
+  // Real-time Hybrid Deferred traces crisp RT specular reflections for glossy/mirror surfaces (rough < 0.42)
+  // and crossfades smoothly into pre-filtered rough IBL for matte/semi-rough materials (default roughness = 0.50).
   float3 reflRad = float3(0.0f);
-  if ( rough < 0.72f )
+  if ( rough < 0.42f )
   {
     float normalBias = max(3e-3f, viewDist * 2.5e-3f);
     Ray reflRay;
@@ -149,8 +149,8 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
     reflRay._Direction = normalize(reflect(-V, N));
     reflRay._TMax      = 500.0f;
 
-    float roughWeight = saturate((0.72f - rough) / 0.72f);
-    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay) * (roughWeight * (1.0f - rough * 0.6f));
+    float roughWeight = 1.0f - smoothstep(0.15f, 0.42f, rough);
+    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay) * roughWeight;
   }
 
   iP._DiffuseGiOut[pixelIdx]    = float4(0.0f, 0.0f, 0.0f, 1.0f);

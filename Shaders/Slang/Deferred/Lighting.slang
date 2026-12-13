@@ -106,10 +106,10 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( ( gPush._HybridFlags & 1u ) != 0u )
     shadowFactor = saturate(gPush._ShadowMask[pixelIdx]);
 
-  float3 F0    = lerp(float3(0.04f), albedo, metallic);
-  float  NdotV = max(dot(N, V), 1e-4f);
-  float3 F     = FresnelSchlick(NdotV, F0);
-  float3 kD    = (float3(1.0f) - F) * (1.0f - metallic);
+  float3 F0        = lerp(float3(0.04f), albedo, metallic);
+  float  NdotV     = max(dot(N, V), 1e-4f);
+  float3 roughF    = FresnelSchlickRoughness(NdotV, F0, roughness);
+  float3 kD        = (float3(1.0f) - roughF) * (1.0f - metallic);
 
   float3 ambient = albedo * kD * 0.03f;
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
@@ -125,15 +125,17 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float3 envDiffuse = min(d0 * 0.5f + (d1 + d2) * 0.25f, float3(4.0f));
     ambient = albedo * kD * envDiffuse * 0.65f;
 
-    // Pre-filtered rough specular IBL where RT specular reflections are disabled or fade out at high roughness
-    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.55f, 0.75f, roughness) : 1.0f;
+    // Crossfade pre-filtered rough specular IBL with sharp RT reflections in [0.15, 0.42]
+    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.15f, 0.42f, roughness) : 1.0f;
     if ( iblSpecWeight > 1e-3f )
     {
       float3 R       = reflect(-V, N);
       float2 reflUv  = DirectionToEquirectUv(R, cam._SkyRotationRad);
+      float  envLod  = clamp(roughness * 6.5f, 0.0f, 6.5f);
       float3 envSpec = min(gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)]
-        .SampleLevel(envSamp, reflUv, clamp(roughness * 6.0f, 0.0f, 6.0f)).rgb, float3(8.0f));
-      ambient += envSpec * F * (1.0f - roughness * 0.7f) * 0.5f * iblSpecWeight;
+        .SampleLevel(envSamp, reflUv, envLod).rgb, float3(8.0f));
+      float  specAtten = (1.0f - roughness) * (1.0f - roughness);
+      ambient += envSpec * roughF * specAtten * 0.45f * iblSpecWeight;
     }
   }
   float3 color = emission + ambient;
@@ -153,7 +155,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   {
     float3 gi   = gPush._DiffuseGi[pixelIdx].rgb;
     float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
-    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * F;
+    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * roughF;
   }
 
   return float4(color, 1.0f);
