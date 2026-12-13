@@ -77,11 +77,19 @@ public:
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 
-  // Full rebuild of both BLASes (per mesh) and TLAS (per visible instance)
-  bool Build( const GpuScene & iScene, std::string * oError = nullptr );
+  // Full rebuild of BLASes (per mesh) and TLAS (per visible instance).
+  // When iDeferComputeBvhIfHwAvailable is true and HW RT is active, the CPU Compute BVH
+  // build is deferred until EnsureComputeBvh() is called (e.g. if user switches to ComputeBvh).
+  bool Build(
+    const GpuScene & iScene,
+    std::string *    oError                        = nullptr,
+    bool             iDeferComputeBvhIfHwAvailable = false );
 
   // Fast per-frame TLAS update (reuses existing static BLASes)
   bool UpdateTlas( const GpuScene & iScene, std::string * oError = nullptr );
+
+  // Builds the Compute BVH on demand if it was deferred during Build()
+  bool EnsureComputeBvh( const GpuScene & iScene ) const;
 
   // Compute BVH accessors (always available on any Vulkan 1.3 GPU)
   const GpuComputeBvhAddresses & GetComputeBvhAddresses() const { return _ComputeAddresses; }
@@ -109,35 +117,36 @@ private:
     Vec3     _LocalMax   = Vec3(0.0f);
   };
 
-  bool BuildComputeBlas( const GpuScene & iScene );
-  bool BuildComputeTlas( const GpuScene & iScene );
+  bool BuildComputeBlas( const GpuScene & iScene ) const;
+  bool BuildComputeTlas( const GpuScene & iScene ) const;
   bool BuildHwBlas( const GpuScene & iScene, std::string * oError );
   bool BuildHwTlas( const GpuScene & iScene, std::string * oError );
 
   bool UploadStorageBuffer(
     Gpu::BufferHandle & ioBuffer,
     const void *        iData,
-    uint64_t            iSizeBytes );
+    uint64_t            iSizeBytes ) const;
 
-  void RefreshComputeAddresses();
+  void RefreshComputeAddresses() const;
 
   Gpu::Device *                 _Device      = nullptr;
   bool                          _Initialized = false;
 
-  // Compute BVH CPU mirrors & GPU buffers
-  std::vector<BlasRange>        _MeshBlasRanges;
-  std::vector<GpuBvhNode>       _CpuBlasNodes;
-  std::vector<uint32_t>         _CpuBlasTriIndices;
-  std::vector<GpuBvhNode>       _CpuTlasNodes;
-  std::vector<uint32_t>         _CpuTlasInstIndices;
-  std::vector<GpuBvhInstance>   _CpuBvhInstances;
+  // Compute BVH CPU mirrors & GPU buffers (mutable to support on-demand EnsureComputeBvh)
+  mutable bool                        _ComputeBlasDirty = false;
+  mutable std::vector<BlasRange>      _MeshBlasRanges;
+  mutable std::vector<GpuBvhNode>     _CpuBlasNodes;
+  mutable std::vector<uint32_t>       _CpuBlasTriIndices;
+  mutable std::vector<GpuBvhNode>     _CpuTlasNodes;
+  mutable std::vector<uint32_t>       _CpuTlasInstIndices;
+  mutable std::vector<GpuBvhInstance> _CpuBvhInstances;
 
-  Gpu::BufferHandle             _BlasNodesBuffer;
-  Gpu::BufferHandle             _BlasTriIndicesBuffer;
-  Gpu::BufferHandle             _TlasNodesBuffer;
-  Gpu::BufferHandle             _TlasInstIndicesBuffer;
-  Gpu::BufferHandle             _BvhInstancesBuffer;
-  GpuComputeBvhAddresses        _ComputeAddresses;
+  mutable Gpu::BufferHandle           _BlasNodesBuffer;
+  mutable Gpu::BufferHandle           _BlasTriIndicesBuffer;
+  mutable Gpu::BufferHandle           _TlasNodesBuffer;
+  mutable Gpu::BufferHandle           _TlasInstIndicesBuffer;
+  mutable Gpu::BufferHandle           _BvhInstancesBuffer;
+  mutable GpuComputeBvhAddresses      _ComputeAddresses;
 
   // Hardware RT PIMPL (isolates VkAccelerationStructureKHR)
   struct HwImpl;

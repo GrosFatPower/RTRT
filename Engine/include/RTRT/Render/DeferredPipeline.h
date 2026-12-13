@@ -100,6 +100,8 @@ private:
 
   Gpu::PipelineHandle          _GBufferPipeline;
   Gpu::PipelineHandle          _LightingPipeline;
+  Gpu::PipelineHandle          _TransparentComputePipe;
+  Gpu::PipelineHandle          _TransparentHwPipe;
   Gpu::PipelineHandle          _PostProcessPipeline;
 
   // Dual-RT Hybrid Deferred compute pipelines
@@ -112,6 +114,7 @@ private:
   Gpu::BufferHandle            _BvhAddrBuffer;
   Gpu::BufferHandle            _ShadowParamsBuffer;
   Gpu::BufferHandle            _GiReflParamsBuffer;
+  Gpu::BufferHandle            _TransparentParamsBuffer;
 
   Gpu::BufferHandle            _ShadowRawBuffer;
   Gpu::BufferHandle            _ShadowDenoisedBuffer;

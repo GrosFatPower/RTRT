@@ -306,6 +306,8 @@ int AppHost::Run( IApplication & ioApp )
           if ( ( _Context._Width <= 0 ) || ( _Context._Height <= 0 ) )
             continue;
 
+          _GpuSwapchain->WaitForCurrentFrame();
+
           if ( ( static_cast<uint32_t>(_Context._Width) != _GpuSwapchain->GetWidth() )
             || ( static_cast<uint32_t>(_Context._Height) != _GpuSwapchain->GetHeight() ) )
           {
@@ -343,7 +345,8 @@ int AppHost::Run( IApplication & ioApp )
             ImGui::Render();
 
           uint32_t imageIndex = 0u;
-          if ( _GpuSwapchain->AcquireNextImage(imageIndex) )
+          bool needsResize = false;
+          if ( _GpuSwapchain->AcquireNextImage(imageIndex, &needsResize) )
           {
             _Context._SwapchainImageIndex = imageIndex;
             _Context._SwapchainImage      = _GpuSwapchain->GetImageTexture(imageIndex);
@@ -385,12 +388,21 @@ int AppHost::Run( IApplication & ioApp )
               ? Gpu::ResourceState::ColorAttachment
               : Gpu::ResourceState::Undefined;
 
+            bool presentResize = false;
             _GpuSwapchain->SubmitAndPresent(imageIndex, [&]( Gpu::CommandList & ioCmd ) {
               _RenderGraph->Execute(*_GpuDevice, ioCmd, true);
               ioCmd.Barrier(presentTex, prePresentState, Gpu::ResourceState::Present);
-            });
+            }, &presentResize);
 
             _RenderGraph->CollectTimestamps(*_GpuDevice);
+            needsResize = needsResize || presentResize;
+          }
+
+          if ( needsResize )
+          {
+            glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
+            if ( ( _Context._Width > 0 ) && ( _Context._Height > 0 ) )
+              _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
           }
 #endif
         }

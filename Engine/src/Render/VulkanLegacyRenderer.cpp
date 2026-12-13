@@ -116,7 +116,7 @@ bool VulkanSceneBridge::SyncScene(
 
   if ( !_SceneBoundOnce || needFullAccel || ( iForceFullAccelForRayTracer && _SkinnedDirtyForRt ) )
   {
-    _Accel.Build(_GpuScene);
+    _Accel.Build(_GpuScene, nullptr, true);
     _SkinnedDirtyForRt = false;
   }
   else if ( needTlas )

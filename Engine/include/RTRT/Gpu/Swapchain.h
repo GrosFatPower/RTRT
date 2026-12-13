@@ -45,8 +45,9 @@ public:
   void Shutdown();
   bool IsValid() const;
 
-  bool AcquireNextImage( uint32_t & oImageIndex );
-  bool SubmitAndPresent( uint32_t iImageIndex, const std::function<void(CommandList &)> & iRecordFn );
+  void WaitForCurrentFrame();
+  bool AcquireNextImage( uint32_t & oImageIndex, bool * oOutNeedsResize = nullptr );
+  bool SubmitAndPresent( uint32_t iImageIndex, const std::function<void(CommandList &)> & iRecordFn, bool * oOutNeedsResize = nullptr );
   bool Present( uint32_t iImageIndex );
 
   uint32_t      GetWidth() const;

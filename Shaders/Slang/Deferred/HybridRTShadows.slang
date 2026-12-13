@@ -34,6 +34,9 @@ struct HybridShadowParamsGpu
   uint              _FrameIndex;
   uint              _Pad0;
 
+  float3            _CameraPos;
+  float             _Pad1;
+
   GpuVertex *       _Vertices;
   uint *            _Indices;
   GpuLightData *    _Lights;
@@ -67,25 +70,9 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
 
   GpuLightData light = iP._Lights[0];
   float3 L;
+  float3 unusedRad;
   float  maxT;
-  if ( light._Type == 2u ) // DistantLight
-  {
-    float lenSq = dot(light._Position, light._Position);
-    L    = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
-    maxT = 1e20f;
-  }
-  else
-  {
-    float3 toLight = light._Position - worldPos;
-    float  dist    = length(toLight);
-    if ( dist < 1e-4f )
-    {
-      iP._ShadowOut[pixelIdx] = 1.0f;
-      return;
-    }
-    L    = toLight / dist;
-    maxT = max(dist - 3e-3f, 1e-4f);
-  }
+  EvaluateLightSample(light, worldPos, float2(0.5f, 0.5f), L, unusedRad, maxT);
 
   if ( dot(N, L) <= 0.0f )
   {
@@ -93,13 +80,24 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
     return;
   }
 
+  // Scale ray bias with camera distance so float32 depth reconstruction at 50-300m never self-shadows
+  float viewDist   = length(worldPos - iP._CameraPos);
+  float normalBias = max(3e-3f, viewDist * 2.5e-3f);
+  float rayTMin    = max(1e-3f, viewDist * 5e-4f);
+  if ( maxT <= rayTMin )
+  {
+    iP._ShadowOut[pixelIdx] = 1.0f;
+    return;
+  }
+
   Ray shadowRay;
-  shadowRay._Origin    = worldPos + N * 2e-3f;
-  shadowRay._TMin      = 1e-4f;
+  shadowRay._Origin    = worldPos + N * normalBias;
+  shadowRay._TMin      = rayTMin;
   shadowRay._Direction = L;
   shadowRay._TMax      = maxT;
 
-  bool occluded = iTracer.TraceAnyHit(shadowRay, 0xFFu);
+  // Mask 0x01u hits opaque casters (0xFFu) while letting light pass through glass/transparent surfaces (0x02u)
+  bool occluded = iTracer.TraceAnyHit(shadowRay, 0x01u);
   iP._ShadowOut[pixelIdx] = occluded ? 0.0f : 1.0f;
 }
 

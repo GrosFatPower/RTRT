@@ -335,6 +335,9 @@ bool PathTracerPipeline::RecordFrame(
   if ( !pipe.IsValid() )
     return false;
 
+  if ( backend == RayTraceBackend::ComputeBvh )
+    iAccel.EnsureComputeBvh(iScene);
+
   const GpuComputeBvhAddresses bvhAddr = iAccel.GetComputeBvhAddresses();
   _Device->UploadBuffer(_BvhAddrBuffer, &bvhAddr, sizeof(bvhAddr));
 

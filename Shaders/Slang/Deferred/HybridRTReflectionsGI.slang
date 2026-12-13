@@ -58,7 +58,8 @@ HybridGiReflPush gPush;
 
 float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, Ray iRay )
 {
-  RayHit hit = iTracer.TraceClosest(iRay, 0xFFu);
+  // Trace opaque geometry (0x01u) so reflections see through glass windows out to the skybox
+  RayHit hit = iTracer.TraceClosest(iRay, 0x01u);
   if ( !hit._Hit )
   {
     if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
@@ -72,11 +73,18 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
 
   HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
   GpuMaterialData mat = iP._Materials[surf._MaterialIndex];
+  float3 albedo = mat._Albedo;
+  if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
+  {
+    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
+    albedo *= gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb;
+  }
+
   float3 N = surf._WorldNormal;
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 
-  float3 col = mat._Emission + mat._Albedo * 0.04f;
+  float3 col = mat._Emission + albedo * 0.05f;
   float3 V = -iRay._Direction;
 
   for ( uint li = 0u; li < iP._LightCount; ++li )
@@ -84,22 +92,10 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
     GpuLightData light = iP._Lights[li];
     float3 L;
     float3 rad;
-    if ( light._Type == 2u )
-    {
-      float lenSq = dot(light._Position, light._Position);
-      L   = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
-      rad = light._Emission * light._Intensity;
-    }
-    else
-    {
-      float3 toLight = light._Position - surf._WorldPos;
-      float  distSq  = max(dot(toLight, toLight), 1e-4f);
-      float  dist    = sqrt(distSq);
-      L   = toLight / dist;
-      rad = light._Emission * light._Intensity / distSq;
-    }
+    float  maxShadowT;
+    EvaluateLightSample(light, surf._WorldPos, float2(0.5f, 0.5f), L, rad, maxShadowT);
     if ( dot(N, L) > 0.0f )
-      col += EvaluateDirectPBR(mat._Albedo, mat._Metallic, mat._Roughness, N, V, L, rad);
+      col += EvaluateDirectPBR(albedo, mat._Metallic, mat._Roughness, N, V, L, rad);
   }
   return col;
 }
@@ -122,32 +118,27 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
   float3 N        = normalize(nrmRough.xyz);
   float  rough    = clamp(nrmRough.w, 0.045f, 1.0f);
   float3 worldPos = ReconstructWorldPosFromDepth(uv, depth, iP._InvViewProj);
-  float3 V        = normalize(iP._CameraPos - worldPos);
+  float3 toCam    = iP._CameraPos - worldPos;
+  float  viewDist = length(toCam);
+  float3 V        = ( viewDist > 1e-5f ) ? ( toCam / viewDist ) : float3(0.0f, 0.0f, 1.0f);
 
-  uint rng = PcgHash(pixelIdx ^ PcgHash(iP._FrameIndex * 2654435761u + 97u));
-  float2 xi = float2(RngNextFloat(rng), RngNextFloat(rng));
-
-  // 1-bounce cosine-weighted Diffuse GI
-  Ray giRay;
-  giRay._Origin    = worldPos + N * 2e-3f;
-  giRay._TMin      = 1e-4f;
-  giRay._Direction = SampleCosineHemisphere(xi, N);
-  giRay._TMax      = 100.0f;
-  float3 giRad = ShadeSecondaryHit(iTracer, iP, giRay);
-
-  // 1-bounce Specular Reflection (smooth/metallic surfaces)
+  // Real-time Hybrid Deferred uses clean deterministic RT specular reflections without unaccumulated 1-spp GI noise.
+  // (Full multi-bounce diffuse GI runs in the progressive Compute PathTracer.)
   float3 reflRad = float3(0.0f);
-  if ( rough < 0.65f )
+  if ( rough < 0.72f )
   {
+    float normalBias = max(3e-3f, viewDist * 2.5e-3f);
     Ray reflRay;
-    reflRay._Origin    = worldPos + N * 2e-3f;
-    reflRay._TMin      = 1e-4f;
+    reflRay._Origin    = worldPos + N * normalBias;
+    reflRay._TMin      = max(1e-3f, viewDist * 5e-4f);
     reflRay._Direction = normalize(reflect(-V, N));
-    reflRay._TMax      = 100.0f;
-    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay) * (1.0f - rough);
+    reflRay._TMax      = 500.0f;
+
+    float roughWeight = saturate((0.72f - rough) / 0.72f);
+    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay) * (roughWeight * (1.0f - rough * 0.6f));
   }
 
-  iP._DiffuseGiOut[pixelIdx]    = float4(giRad, 1.0f);
+  iP._DiffuseGiOut[pixelIdx]    = float4(0.0f, 0.0f, 0.0f, 1.0f);
   iP._SpecularReflOut[pixelIdx] = float4(reflRad, 1.0f);
 }
 

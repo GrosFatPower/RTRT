@@ -78,7 +78,7 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   }
 
   _HybridSettings._EnableRtShadows       = true;
-  _HybridSettings._EnableRtGiReflections = false;
+  _HybridSettings._EnableRtGiReflections = true;
   _HybridSettings._EnableDenoiser        = true;
   _HybridSettings._RtBackend             = Render::RayTraceBackend::Auto;
 
@@ -198,9 +198,9 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
 
-  // Full GpuScene + GpuAccelStruct upload
+  // Full GpuScene + GpuAccelStruct upload (defer CPU Compute BVH when HW RT is active)
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
-  _Accel.Build(_GpuScene);
+  _Accel.Build(_GpuScene, nullptr, true);
 
   _NeedFullAccelBuild = false;
   _NeedTlasUpdate     = false;
@@ -487,7 +487,7 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
     _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
     if ( !pkt._DirtyMeshes.empty() || _NeedFullAccelBuild )
     {
-      _Accel.Build(_GpuScene);
+      _Accel.Build(_GpuScene, nullptr, true);
       _NeedFullAccelBuild = false;
       _NeedTlasUpdate     = false;
     }
@@ -645,7 +645,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       {
         ImGui::Text("Hybrid RT Deferred Settings");
         ImGui::Checkbox("RT Shadows", &_HybridSettings._EnableRtShadows);
-        ImGui::Checkbox("RT Diffuse GI & Reflections", &_HybridSettings._EnableRtGiReflections);
+        ImGui::Checkbox("RT Specular Reflections", &_HybridSettings._EnableRtGiReflections);
         ImGui::Checkbox("Edge-Stopping Denoiser (NRD)", &_HybridSettings._EnableDenoiser);
 
         int rtBackend = static_cast<int>(_HybridSettings._RtBackend);
@@ -799,15 +799,17 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     const Mat4x4 viewProj = proj * view;
 
     Render::DeferredCameraData cam;
-    cam._ViewProj        = viewProj;
-    cam._InvViewProj     = glm::inverse(viewProj);
-    cam._PrevViewProj    = _PrevViewProjValid ? _PrevViewProj : viewProj;
-    cam._CameraPos       = _Camera.GetPos();
-    cam._Near            = zNear;
-    cam._Far             = zFar;
-    cam._BackgroundColor = _BackgroundColor;
-    cam._Exposure        = _Exposure;
-    cam._ToneMapping     = _ToneMapping;
+    cam._ViewProj           = viewProj;
+    cam._InvViewProj        = glm::inverse(viewProj);
+    cam._PrevViewProj       = _PrevViewProjValid ? _PrevViewProj : viewProj;
+    cam._CameraPos          = _Camera.GetPos();
+    cam._Near               = zNear;
+    cam._Far                = zFar;
+    cam._BackgroundColor    = _BackgroundColor;
+    cam._Exposure           = _Exposure;
+    cam._ToneMapping        = _ToneMapping;
+    cam._EnableSkybox       = _LegacyLoadSettings._EnableSkybox && _LegacyLoadSettings._EnableBackGround;
+    cam._SkyRotationRadians = MathUtil::ToRadians(_LegacyLoadSettings._SkyBoxRotation);
 
     _PrevViewProj      = viewProj;
     _PrevViewProjValid = true;
@@ -826,14 +828,16 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
   else
   {
     Render::PathTracerCameraData ptCam;
-    ptCam._CameraPos       = _Camera.GetPos();
-    ptCam._CameraForward   = glm::normalize(_Camera.GetForward());
-    ptCam._CameraRight     = glm::normalize(_Camera.GetRight());
-    ptCam._CameraUp        = glm::normalize(_Camera.GetUp());
-    ptCam._FovYDegrees     = glm::degrees(vFovRad);
-    ptCam._BackgroundColor = _BackgroundColor;
-    ptCam._Exposure        = _Exposure;
-    ptCam._ToneMapping     = _ToneMapping;
+    ptCam._CameraPos          = _Camera.GetPos();
+    ptCam._CameraForward      = glm::normalize(_Camera.GetForward());
+    ptCam._CameraRight        = glm::normalize(_Camera.GetRight());
+    ptCam._CameraUp           = glm::normalize(_Camera.GetUp());
+    ptCam._FovYDegrees        = glm::degrees(vFovRad);
+    ptCam._BackgroundColor    = _BackgroundColor;
+    ptCam._Exposure           = _Exposure;
+    ptCam._ToneMapping        = _ToneMapping;
+    ptCam._EnableSkybox       = _LegacyLoadSettings._EnableSkybox && _LegacyLoadSettings._EnableBackGround;
+    ptCam._SkyRotationRadians = MathUtil::ToRadians(_LegacyLoadSettings._SkyBoxRotation);
 
     if ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples )
     {

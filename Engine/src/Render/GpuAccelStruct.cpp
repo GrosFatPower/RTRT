@@ -137,9 +137,15 @@ struct GpuAccelStruct::HwImpl
   };
 
   std::vector<HwBlasEntry>   _BlasEntries;
-  VkAccelerationStructureKHR _TlasHandle        = VK_NULL_HANDLE;
+  VkAccelerationStructureKHR _TlasHandle                = VK_NULL_HANDLE;
   Gpu::BufferHandle          _TlasBuffer;
-  uint64_t                   _TlasDeviceAddress = 0u;
+  uint64_t                   _TlasBufferCapacityBytes   = 0u;
+  uint64_t                   _TlasDeviceAddress         = 0u;
+
+  Gpu::BufferHandle          _TlasInstanceBuffer;
+  uint64_t                   _TlasInstanceCapacityBytes = 0u;
+  Gpu::BufferHandle          _TlasScratchBuffer;
+  uint64_t                   _TlasScratchCapacityBytes  = 0u;
 
   void DestroyTlas( Gpu::Device & iDevice )
   {
@@ -153,12 +159,24 @@ struct GpuAccelStruct::HwImpl
       iDevice.DestroyBuffer(_TlasBuffer);
       _TlasBuffer = Gpu::BufferHandle::Invalid();
     }
-    _TlasDeviceAddress = 0u;
+    if ( _TlasInstanceBuffer.IsValid() )
+    {
+      iDevice.DestroyBuffer(_TlasInstanceBuffer);
+      _TlasInstanceBuffer = Gpu::BufferHandle::Invalid();
+    }
+    if ( _TlasScratchBuffer.IsValid() )
+    {
+      iDevice.DestroyBuffer(_TlasScratchBuffer);
+      _TlasScratchBuffer = Gpu::BufferHandle::Invalid();
+    }
+    _TlasBufferCapacityBytes   = 0u;
+    _TlasInstanceCapacityBytes = 0u;
+    _TlasScratchCapacityBytes  = 0u;
+    _TlasDeviceAddress         = 0u;
   }
 
-  void DestroyAll( Gpu::Device & iDevice )
+  void DestroyBlas( Gpu::Device & iDevice )
   {
-    DestroyTlas(iDevice);
     for ( HwBlasEntry & entry : _BlasEntries )
     {
       if ( entry._Handle != VK_NULL_HANDLE )
@@ -167,6 +185,12 @@ struct GpuAccelStruct::HwImpl
         iDevice.DestroyBuffer(entry._Buffer);
     }
     _BlasEntries.clear();
+  }
+
+  void DestroyAll( Gpu::Device & iDevice )
+  {
+    DestroyTlas(iDevice);
+    DestroyBlas(iDevice);
   }
 #endif
 };
@@ -224,6 +248,7 @@ void GpuAccelStruct::Shutdown()
   _TlasInstIndicesBuffer = Gpu::BufferHandle::Invalid();
   _BvhInstancesBuffer    = Gpu::BufferHandle::Invalid();
 
+  _ComputeBlasDirty = false;
   _MeshBlasRanges.clear();
   _CpuBlasNodes.clear();
   _CpuBlasTriIndices.clear();
@@ -240,19 +265,34 @@ void GpuAccelStruct::Shutdown()
 // Build & Update
 // ----------------------------------------------------------------------------
 
-bool GpuAccelStruct::Build( const GpuScene & iScene, std::string * oError )
+bool GpuAccelStruct::Build(
+  const GpuScene & iScene,
+  std::string *    oError,
+  bool             iDeferComputeBvhIfHwAvailable )
 {
   if ( !_Initialized || !_Device )
     return false;
 
-  if ( !BuildComputeBlas(iScene) || !BuildComputeTlas(iScene) )
+  const bool hasHw = _Device->GetFeatures()._HasAccelerationStructure;
+  const bool deferCompute = iDeferComputeBvhIfHwAvailable && hasHw;
+
+  if ( deferCompute )
   {
-    if ( oError )
-      *oError = "GpuAccelStruct::Build failed while building Compute BVH.";
-    return false;
+    _ComputeBlasDirty = true;
+    _MeshBlasRanges.resize(iScene.GetCpuMeshHeaders().size());
+  }
+  else
+  {
+    if ( !BuildComputeBlas(iScene) || !BuildComputeTlas(iScene) )
+    {
+      if ( oError )
+        *oError = "GpuAccelStruct::Build failed while building Compute BVH.";
+      return false;
+    }
+    _ComputeBlasDirty = false;
   }
 
-  if ( _Device->GetFeatures()._HasAccelerationStructure )
+  if ( hasHw )
   {
     if ( !BuildHwBlas(iScene, oError) || !BuildHwTlas(iScene, oError) )
       return false;
@@ -268,13 +308,16 @@ bool GpuAccelStruct::UpdateTlas( const GpuScene & iScene, std::string * oError )
     return false;
 
   if ( _MeshBlasRanges.size() != iScene.GetCpuMeshHeaders().size() )
-    return Build(iScene, oError);
+    return Build(iScene, oError, _ComputeBlasDirty);
 
-  if ( !BuildComputeTlas(iScene) )
+  if ( !_ComputeBlasDirty )
   {
-    if ( oError )
-      *oError = "GpuAccelStruct::UpdateTlas failed while updating Compute BVH TLAS.";
-    return false;
+    if ( !BuildComputeTlas(iScene) )
+    {
+      if ( oError )
+        *oError = "GpuAccelStruct::UpdateTlas failed while updating Compute BVH TLAS.";
+      return false;
+    }
   }
 
   if ( _Device->GetFeatures()._HasAccelerationStructure )
@@ -287,11 +330,27 @@ bool GpuAccelStruct::UpdateTlas( const GpuScene & iScene, std::string * oError )
   return true;
 }
 
+bool GpuAccelStruct::EnsureComputeBvh( const GpuScene & iScene ) const
+{
+  if ( !_Initialized || !_Device )
+    return false;
+
+  if ( !_ComputeBlasDirty )
+    return true;
+
+  if ( !BuildComputeBlas(iScene) || !BuildComputeTlas(iScene) )
+    return false;
+
+  _ComputeBlasDirty = false;
+  RefreshComputeAddresses();
+  return true;
+}
+
 // ----------------------------------------------------------------------------
 // Compute BVH (Permanent Vulkan 1.3 Compute Fallback)
 // ----------------------------------------------------------------------------
 
-bool GpuAccelStruct::BuildComputeBlas( const GpuScene & iScene )
+bool GpuAccelStruct::BuildComputeBlas( const GpuScene & iScene ) const
 {
   const auto & headers  = iScene.GetCpuMeshHeaders();
   const auto & vertices = iScene.GetCpuVertices();
@@ -372,7 +431,7 @@ bool GpuAccelStruct::BuildComputeBlas( const GpuScene & iScene )
   return true;
 }
 
-bool GpuAccelStruct::BuildComputeTlas( const GpuScene & iScene )
+bool GpuAccelStruct::BuildComputeTlas( const GpuScene & iScene ) const
 {
   const auto & instances = iScene.GetCpuInstances();
 
@@ -436,7 +495,7 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
   _Device->WaitIdle();
-  _Hw->DestroyAll(*_Device);
+  _Hw->DestroyBlas(*_Device);
 
   const auto & headers = iScene.GetCpuMeshHeaders();
   const GpuSceneAddresses & addr = iScene.GetAddresses();
@@ -446,12 +505,34 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
   VkDevice vkDev = _Device->GetImpl()->_Device;
   _Hw->_BlasEntries.resize(headers.size());
 
+  struct PendingBlasBuild
+  {
+    size_t                                      _MeshIdx     = 0u;
+    uint32_t                                    _TriCount    = 0u;
+    uint64_t                                    _ScratchSize = 0u;
+    VkAccelerationStructureGeometryKHR          _Geom        = {};
+    VkAccelerationStructureBuildGeometryInfoKHR _BuildInfo   = {};
+    VkAccelerationStructureBuildRangeInfoKHR    _RangeInfo   = {};
+  };
+
+  std::vector<PendingBlasBuild> pending;
+  pending.reserve(headers.size());
+
+  constexpr uint64_t kScratchAlignment = 256u;
+  auto alignUp = []( uint64_t iVal, uint64_t iAlign ) -> uint64_t {
+    return (iVal + iAlign - 1u) & ~(iAlign - 1u);
+  };
+
   for ( size_t m = 0; m < headers.size(); ++m )
   {
     const GpuMeshHeader & h = headers[m];
     const uint32_t triCount = h._IndexCount / 3u;
     if ( ( triCount == 0u ) || ( h._VertexCount == 0u ) )
       continue;
+
+    PendingBlasBuild item;
+    item._MeshIdx  = m;
+    item._TriCount = triCount;
 
     VkAccelerationStructureGeometryTrianglesDataKHR triData = {};
     triData.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
@@ -462,27 +543,25 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
     triData.indexType = VK_INDEX_TYPE_UINT32;
     triData.indexData.deviceAddress = addr._IndicesAddr + static_cast<uint64_t>(h._IndexOffset) * sizeof(uint32_t);
 
-    VkAccelerationStructureGeometryKHR geom = {};
-    geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-    geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
-    geom.geometry.triangles = triData;
+    item._Geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+    item._Geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+    item._Geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+    item._Geom.geometry.triangles = triData;
 
-    VkAccelerationStructureBuildGeometryInfoKHR buildInfo = {};
-    buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-    buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    buildInfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+    item._BuildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+    item._BuildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    item._BuildInfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
       | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
-    buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    buildInfo.geometryCount = 1u;
-    buildInfo.pGeometries = &geom;
+    item._BuildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    item._BuildInfo.geometryCount = 1u;
+    item._BuildInfo.pGeometries = &item._Geom;
 
     VkAccelerationStructureBuildSizesInfoKHR sizeInfo = {};
     sizeInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
     vkGetAccelerationStructureBuildSizesKHR(
       vkDev,
       VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-      &buildInfo,
+      &item._BuildInfo,
       &triCount,
       &sizeInfo);
 
@@ -512,32 +591,6 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
       return false;
     }
 
-    Gpu::BufferDesc scratchDesc;
-    scratchDesc._Size        = std::max<uint64_t>(sizeInfo.buildScratchSize, 256u);
-    scratchDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
-    scratchDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
-    Gpu::BufferHandle scratchBuf = _Device->CreateBuffer(scratchDesc);
-
-    buildInfo.dstAccelerationStructure  = blasHandle;
-    buildInfo.scratchData.deviceAddress = _Device->GetBufferDeviceAddress(scratchBuf);
-
-    VkAccelerationStructureBuildRangeInfoKHR rangeInfo = {};
-    rangeInfo.primitiveCount = triCount;
-    const VkAccelerationStructureBuildRangeInfoKHR * pRange = &rangeInfo;
-
-    const bool ok = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
-      vkCmdBuildAccelerationStructuresKHR(static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()), 1u, &buildInfo, &pRange);
-    });
-    _Device->DestroyBuffer(scratchBuf);
-
-    if ( !ok )
-    {
-      vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
-      _Device->DestroyBuffer(asBuf);
-      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas: GPU build execution failed.";
-      return false;
-    }
-
     VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
     addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
     addrInfo.accelerationStructure = blasHandle;
@@ -545,6 +598,78 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
     _Hw->_BlasEntries[m]._Handle        = blasHandle;
     _Hw->_BlasEntries[m]._Buffer        = asBuf;
     _Hw->_BlasEntries[m]._DeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
+
+    item._BuildInfo.dstAccelerationStructure = blasHandle;
+    item._RangeInfo.primitiveCount           = triCount;
+    item._ScratchSize                        = alignUp(std::max<uint64_t>(sizeInfo.buildScratchSize, kScratchAlignment), kScratchAlignment);
+    pending.push_back(item);
+  }
+
+  if ( pending.empty() )
+    return true;
+
+  // Execute BLAS builds in batched submissions (up to 64 MB shared scratch buffer per batch)
+  constexpr uint64_t kMaxBatchScratchBytes = 64ull * 1024ull * 1024ull;
+  size_t cursor = 0u;
+  while ( cursor < pending.size() )
+  {
+    size_t batchEnd = cursor;
+    uint64_t batchScratchBytes = 0u;
+    while ( batchEnd < pending.size() )
+    {
+      const uint64_t needed = pending[batchEnd]._ScratchSize;
+      if ( ( batchEnd > cursor ) && ( batchScratchBytes + needed > kMaxBatchScratchBytes ) )
+        break;
+      batchScratchBytes += needed;
+      ++batchEnd;
+    }
+
+    Gpu::BufferDesc scratchDesc;
+    scratchDesc._Size        = std::max<uint64_t>(batchScratchBytes, kScratchAlignment);
+    scratchDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
+    scratchDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+    Gpu::BufferHandle scratchBuf = _Device->CreateBuffer(scratchDesc);
+    if ( !scratchBuf.IsValid() )
+    {
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas: failed to allocate BLAS scratch buffer.";
+      return false;
+    }
+
+    const uint64_t baseScratchAddr = _Device->GetBufferDeviceAddress(scratchBuf);
+    const size_t batchCount = batchEnd - cursor;
+
+    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfos(batchCount);
+    std::vector<const VkAccelerationStructureBuildRangeInfoKHR *> rangePtrs(batchCount);
+
+    uint64_t runningOffset = 0u;
+    for ( size_t i = 0u; i < batchCount; ++i )
+    {
+      PendingBlasBuild & item = pending[cursor + i];
+      item._BuildInfo.pGeometries               = &item._Geom;
+      item._BuildInfo.scratchData.deviceAddress = baseScratchAddr + runningOffset;
+      runningOffset += item._ScratchSize;
+
+      buildInfos[i] = item._BuildInfo;
+      rangePtrs[i]  = &item._RangeInfo;
+    }
+
+    const bool ok = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+      VkCommandBuffer vkCmd = static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle());
+      vkCmdBuildAccelerationStructuresKHR(
+        vkCmd,
+        static_cast<uint32_t>(batchCount),
+        buildInfos.data(),
+        rangePtrs.data());
+    });
+
+    _Device->DestroyBuffer(scratchBuf);
+    if ( !ok )
+    {
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas: batched GPU BLAS build failed.";
+      return false;
+    }
+
+    cursor = batchEnd;
   }
 
   return true;
@@ -557,9 +682,6 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
 bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError )
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-  _Device->WaitIdle();
-  _Hw->DestroyTlas(*_Device);
-
   const auto & instances = iScene.GetCpuInstances();
   std::vector<VkAccelerationStructureInstanceKHR> vkInstances;
   vkInstances.reserve(instances.size());
@@ -588,32 +710,48 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
     vkInstances.push_back(vkInst);
   }
 
-  if ( vkInstances.empty() )
+  if ( vkInstances.empty() && ( _Hw->_TlasHandle == VK_NULL_HANDLE ) )
     return true;
 
-  Gpu::BufferDesc instBufDesc;
-  instBufDesc._Size        = vkInstances.size() * sizeof(VkAccelerationStructureInstanceKHR);
-  instBufDesc._Usage       = Gpu::BufferUsage::AccelStructInput | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
-  instBufDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
-  Gpu::BufferHandle instBuf = _Device->CreateBuffer(instBufDesc, vkInstances.data());
-  if ( !instBuf.IsValid() )
+  const uint32_t instCount = static_cast<uint32_t>(vkInstances.size());
+  const uint64_t instBytes = std::max<uint64_t>(
+    vkInstances.size() * sizeof(VkAccelerationStructureInstanceKHR),
+    sizeof(VkAccelerationStructureInstanceKHR));
+
+  // Persistent CpuToGpu TLAS instance buffer (grow with 2x headroom when needed)
+  if ( !_Hw->_TlasInstanceBuffer.IsValid() || ( _Hw->_TlasInstanceCapacityBytes < instBytes ) )
   {
-    if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: failed to create instance buffer.";
-    return false;
+    if ( _Hw->_TlasInstanceBuffer.IsValid() )
+      _Device->DestroyBuffer(_Hw->_TlasInstanceBuffer);
+
+    const uint64_t newCap = std::max<uint64_t>(instBytes * 2u, 64u * sizeof(VkAccelerationStructureInstanceKHR));
+    Gpu::BufferDesc instBufDesc;
+    instBufDesc._Size        = newCap;
+    instBufDesc._Usage       = Gpu::BufferUsage::AccelStructInput | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
+    instBufDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
+    _Hw->_TlasInstanceBuffer = _Device->CreateBuffer(instBufDesc);
+    if ( !_Hw->_TlasInstanceBuffer.IsValid() )
+    {
+      _Hw->_TlasInstanceCapacityBytes = 0u;
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: failed to create persistent instance buffer.";
+      return false;
+    }
+    _Hw->_TlasInstanceCapacityBytes = newCap;
   }
+
+  if ( !vkInstances.empty() )
+    _Device->UploadBuffer(_Hw->_TlasInstanceBuffer, vkInstances.data(), vkInstances.size() * sizeof(VkAccelerationStructureInstanceKHR));
 
   VkAccelerationStructureGeometryInstancesDataKHR instData = {};
   instData.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
   instData.arrayOfPointers = VK_FALSE;
-  instData.data.deviceAddress = _Device->GetBufferDeviceAddress(instBuf);
+  instData.data.deviceAddress = _Device->GetBufferDeviceAddress(_Hw->_TlasInstanceBuffer);
 
   VkAccelerationStructureGeometryKHR geom = {};
   geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
   geom.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
   geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
   geom.geometry.instances = instData;
-
-  const uint32_t instCount = static_cast<uint32_t>(vkInstances.size());
 
   VkAccelerationStructureBuildGeometryInfoKHR buildInfo = {};
   buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
@@ -624,6 +762,10 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
   buildInfo.pGeometries = &geom;
 
   VkDevice vkDev = _Device->GetImpl()->_Device;
+  const uint32_t maxCapacityInstances = std::max<uint32_t>(
+    instCount,
+    static_cast<uint32_t>(_Hw->_TlasInstanceCapacityBytes / sizeof(VkAccelerationStructureInstanceKHR)));
+
   VkAccelerationStructureBuildSizesInfoKHR sizeInfo = {};
   sizeInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
   vkGetAccelerationStructureBuildSizesKHR(
@@ -633,66 +775,149 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
     &instCount,
     &sizeInfo);
 
-  Gpu::BufferDesc tlasBufDesc;
-  tlasBufDesc._Size        = sizeInfo.accelerationStructureSize;
-  tlasBufDesc._Usage       = Gpu::BufferUsage::AccelStructStorage | Gpu::BufferUsage::ShaderDeviceAddress;
-  tlasBufDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
-  Gpu::BufferHandle tlasBuf = _Device->CreateBuffer(tlasBufDesc);
-
-  const Gpu::GpuBufferRecord * tlasBufRec = _Device->GetImpl()->_Buffers.TryGet(tlasBuf);
-  VkAccelerationStructureCreateInfoKHR asCI = {};
-  asCI.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-  asCI.buffer = tlasBufRec->_Buffer;
-  asCI.size   = sizeInfo.accelerationStructureSize;
-  asCI.type   = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-
-  VkAccelerationStructureKHR tlasHandle = VK_NULL_HANDLE;
-  if ( vkCreateAccelerationStructureKHR(vkDev, &asCI, nullptr, &tlasHandle) != VK_SUCCESS )
+  // Only reallocate TLAS handle/buffer + update bindless descriptor when capacity is exceeded
+  if ( ( _Hw->_TlasHandle == VK_NULL_HANDLE )
+    || !_Hw->_TlasBuffer.IsValid()
+    || ( sizeInfo.accelerationStructureSize > _Hw->_TlasBufferCapacityBytes ) )
   {
-    _Device->DestroyBuffer(tlasBuf);
-    _Device->DestroyBuffer(instBuf);
-    if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: vkCreateAccelerationStructureKHR failed.";
-    return false;
+    _Device->WaitIdle();
+
+    if ( _Hw->_TlasHandle != VK_NULL_HANDLE )
+    {
+      vkDestroyAccelerationStructureKHR(vkDev, _Hw->_TlasHandle, nullptr);
+      _Hw->_TlasHandle = VK_NULL_HANDLE;
+    }
+    if ( _Hw->_TlasBuffer.IsValid() )
+    {
+      _Device->DestroyBuffer(_Hw->_TlasBuffer);
+      _Hw->_TlasBuffer = Gpu::BufferHandle::Invalid();
+    }
+
+    VkAccelerationStructureBuildSizesInfoKHR capSizeInfo = {};
+    capSizeInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+    vkGetAccelerationStructureBuildSizesKHR(
+      vkDev,
+      VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+      &buildInfo,
+      &maxCapacityInstances,
+      &capSizeInfo);
+
+    const uint64_t allocSize = std::max<uint64_t>(
+      std::max<uint64_t>(sizeInfo.accelerationStructureSize, capSizeInfo.accelerationStructureSize),
+      65536u);
+
+    Gpu::BufferDesc tlasBufDesc;
+    tlasBufDesc._Size        = allocSize;
+    tlasBufDesc._Usage       = Gpu::BufferUsage::AccelStructStorage | Gpu::BufferUsage::ShaderDeviceAddress;
+    tlasBufDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+    _Hw->_TlasBuffer = _Device->CreateBuffer(tlasBufDesc);
+    if ( !_Hw->_TlasBuffer.IsValid() )
+    {
+      _Hw->_TlasBufferCapacityBytes = 0u;
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: failed to create TLAS storage buffer.";
+      return false;
+    }
+    _Hw->_TlasBufferCapacityBytes = allocSize;
+
+    const Gpu::GpuBufferRecord * tlasBufRec = _Device->GetImpl()->_Buffers.TryGet(_Hw->_TlasBuffer);
+    VkAccelerationStructureCreateInfoKHR asCI = {};
+    asCI.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+    asCI.buffer = tlasBufRec->_Buffer;
+    asCI.size   = allocSize;
+    asCI.type   = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+
+    if ( vkCreateAccelerationStructureKHR(vkDev, &asCI, nullptr, &_Hw->_TlasHandle) != VK_SUCCESS )
+    {
+      _Device->DestroyBuffer(_Hw->_TlasBuffer);
+      _Hw->_TlasBuffer = Gpu::BufferHandle::Invalid();
+      _Hw->_TlasBufferCapacityBytes = 0u;
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: vkCreateAccelerationStructureKHR failed.";
+      return false;
+    }
+
+    VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
+    addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+    addrInfo.accelerationStructure = _Hw->_TlasHandle;
+    _Hw->_TlasDeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
+
+    // Update global bindless Set 0, Binding 2 only when _TlasHandle changes
+    _Device->GetImpl()->UpdateBindlessTlas(_Hw->_TlasHandle);
   }
 
-  Gpu::BufferDesc scratchDesc;
-  scratchDesc._Size        = std::max<uint64_t>(sizeInfo.buildScratchSize, 256u);
-  scratchDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
-  scratchDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
-  Gpu::BufferHandle scratchBuf = _Device->CreateBuffer(scratchDesc);
+  // Persistent TLAS scratch buffer
+  const uint64_t neededScratch = std::max<uint64_t>(sizeInfo.buildScratchSize, 256u);
+  if ( !_Hw->_TlasScratchBuffer.IsValid() || ( _Hw->_TlasScratchCapacityBytes < neededScratch ) )
+  {
+    if ( _Hw->_TlasScratchBuffer.IsValid() )
+      _Device->DestroyBuffer(_Hw->_TlasScratchBuffer);
 
-  buildInfo.dstAccelerationStructure  = tlasHandle;
-  buildInfo.scratchData.deviceAddress = _Device->GetBufferDeviceAddress(scratchBuf);
+    const uint64_t newScratchCap = std::max<uint64_t>(neededScratch * 2u, 65536u);
+    Gpu::BufferDesc scratchDesc;
+    scratchDesc._Size        = newScratchCap;
+    scratchDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
+    scratchDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+    _Hw->_TlasScratchBuffer = _Device->CreateBuffer(scratchDesc);
+    if ( !_Hw->_TlasScratchBuffer.IsValid() )
+    {
+      _Hw->_TlasScratchCapacityBytes = 0u;
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: failed to create TLAS scratch buffer.";
+      return false;
+    }
+    _Hw->_TlasScratchCapacityBytes = newScratchCap;
+  }
+
+  buildInfo.dstAccelerationStructure  = _Hw->_TlasHandle;
+  buildInfo.scratchData.deviceAddress = _Device->GetBufferDeviceAddress(_Hw->_TlasScratchBuffer);
 
   VkAccelerationStructureBuildRangeInfoKHR rangeInfo = {};
   rangeInfo.primitiveCount = instCount;
   const VkAccelerationStructureBuildRangeInfoKHR * pRange = &rangeInfo;
 
   const bool ok = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
-    vkCmdBuildAccelerationStructuresKHR(static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()), 1u, &buildInfo, &pRange);
-  });
+    VkCommandBuffer vkCmd = static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle());
 
-  _Device->DestroyBuffer(scratchBuf);
-  _Device->DestroyBuffer(instBuf);
+    VkMemoryBarrier2 preBarrier = {};
+    preBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    preBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                             | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+    preBarrier.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT
+                             | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR
+                             | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+    preBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+    preBarrier.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR
+                             | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+
+    VkDependencyInfo preDep = {};
+    preDep.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    preDep.memoryBarrierCount = 1u;
+    preDep.pMemoryBarriers    = &preBarrier;
+    vkCmdPipelineBarrier2(vkCmd, &preDep);
+
+    vkCmdBuildAccelerationStructuresKHR(vkCmd, 1u, &buildInfo, &pRange);
+
+    VkMemoryBarrier2 postBarrier = {};
+    postBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    postBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+    postBarrier.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+    postBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                              | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    postBarrier.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR
+                              | VK_ACCESS_2_SHADER_READ_BIT;
+
+    VkDependencyInfo postDep = {};
+    postDep.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    postDep.memoryBarrierCount = 1u;
+    postDep.pMemoryBarriers    = &postBarrier;
+    vkCmdPipelineBarrier2(vkCmd, &postDep);
+  });
 
   if ( !ok )
   {
-    vkDestroyAccelerationStructureKHR(vkDev, tlasHandle, nullptr);
-    _Device->DestroyBuffer(tlasBuf);
     if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas: GPU TLAS build failed.";
     return false;
   }
 
-  VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
-  addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
-  addrInfo.accelerationStructure = tlasHandle;
-
-  _Hw->_TlasHandle        = tlasHandle;
-  _Hw->_TlasBuffer        = tlasBuf;
-  _Hw->_TlasDeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
-
-  // Bind TLAS into global bindless Set 0, Binding 2
-  _Device->GetImpl()->UpdateBindlessTlas(_Hw->_TlasHandle);
   return true;
 #else
   (void)iScene; (void)oError;
@@ -704,7 +929,7 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
 // Helpers & Accessors
 // ----------------------------------------------------------------------------
 
-bool GpuAccelStruct::UploadStorageBuffer( Gpu::BufferHandle & ioBuffer, const void * iData, uint64_t iSizeBytes )
+bool GpuAccelStruct::UploadStorageBuffer( Gpu::BufferHandle & ioBuffer, const void * iData, uint64_t iSizeBytes ) const
 {
   if ( !_Device || !iData || ( iSizeBytes == 0u ) )
     return false;
@@ -718,16 +943,16 @@ bool GpuAccelStruct::UploadStorageBuffer( Gpu::BufferHandle & ioBuffer, const vo
   if ( !ioBuffer.IsValid() )
   {
     Gpu::BufferDesc desc;
-    desc._Size        = std::max<uint64_t>(iSizeBytes, 256u);
+    desc._Size        = std::max<uint64_t>(iSizeBytes + (iSizeBytes / 2u), 1024u);
     desc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferSrc | Gpu::BufferUsage::TransferDst;
-    desc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+    desc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
     ioBuffer = _Device->CreateBuffer(desc);
   }
 
   return ioBuffer.IsValid() && _Device->UploadBuffer(ioBuffer, iData, static_cast<size_t>(iSizeBytes));
 }
 
-void GpuAccelStruct::RefreshComputeAddresses()
+void GpuAccelStruct::RefreshComputeAddresses() const
 {
   if ( !_Device )
     return;

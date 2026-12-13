@@ -167,6 +167,7 @@ private:
   std::vector<uint8_t>  _LegacyMeshSingleIndexed;
   std::vector<uint32_t> _LegacyMeshIndexCounts;
   std::vector<uint32_t> _LegacyMeshVertexCounts;
+  std::vector<uint64_t> _LegacyMeshContentHashes;
   size_t                _LegacyTextureCount = 0u;
   bool                  _LegacyEnvSynced    = false;
 

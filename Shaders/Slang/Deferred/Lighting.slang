@@ -121,19 +121,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     GpuLightData light = gPush._Lights[i];
     float3 L;
     float3 radiance;
-    if ( light._Type == 2u ) // DistantLight
-    {
-      float lenSq = dot(light._Position, light._Position);
-      L = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
-      radiance = light._Emission * light._Intensity;
-    }
-    else
-    {
-      float3 toLight = light._Position - worldPos;
-      float  distSq  = max(dot(toLight, toLight), 1e-4f);
-      L        = toLight * rsqrt(distSq);
-      radiance = light._Emission * light._Intensity / distSq;
-    }
+    float  maxShadowT;
+    EvaluateLightSample(light, worldPos, float2(0.5f, 0.5f), L, radiance, maxShadowT);
     float vis = ( i == 0u ) ? shadowFactor : 1.0f;
     color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance) * vis;
   }

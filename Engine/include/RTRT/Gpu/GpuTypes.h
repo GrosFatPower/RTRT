@@ -167,7 +167,8 @@ enum class BlendMode : uint8_t
 {
   None = 0,
   AlphaBlend,
-  Additive
+  Additive,
+  PremultipliedAlpha
 };
 
 enum class LoadOp : uint8_t

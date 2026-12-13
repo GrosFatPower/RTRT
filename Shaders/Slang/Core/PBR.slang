@@ -2,6 +2,8 @@
 
 module PBR;
 
+import GpuScene;
+
 public static const float kPi = 3.14159265359f;
 
 public float DistributionGGX( float iNdotH, float iRoughness )
@@ -77,4 +79,49 @@ public float2 DirectionToEquirectUv( float3 iDir, float iRotationRad )
   float u     = frac(phi * (0.5f / kPi) + 0.5f);
   float v     = saturate(theta / kPi);
   return float2(u, v);
+}
+
+public void EvaluateLightSample(
+  GpuLightData iLight,
+  float3       iWorldPos,
+  float2       iAreaUv,
+  out float3   oLightDir,
+  out float3   oRadiance,
+  out float    oMaxShadowT )
+{
+  if ( iLight._Type == 2u ) // DistantLight
+  {
+    float lenSq = dot(iLight._Position, iLight._Position);
+    oLightDir   = ( lenSq > 1e-8f ) ? ( iLight._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+    oRadiance   = iLight._Emission * iLight._Intensity;
+    oMaxShadowT = 1e20f;
+    return;
+  }
+
+  if ( iLight._Type == 0u ) // RectLight (Quad area light)
+  {
+    float3 ln    = cross(iLight._DirU, iLight._DirV);
+    float  lnLen = length(ln);
+    if ( lnLen > 1e-5f )
+    {
+      float3 lightPos = iLight._Position + iAreaUv.x * iLight._DirU + iAreaUv.y * iLight._DirV;
+      float3 toLight  = lightPos - iWorldPos;
+      float  distSq   = max(dot(toLight, toLight), 1e-4f);
+      float  dist     = sqrt(distSq);
+      oLightDir       = toLight / dist;
+      oMaxShadowT     = max(dist - 4e-3f, 1e-4f);
+      float  facing   = abs(dot(ln / lnLen, oLightDir));
+      float  area     = ( iLight._Area > 1e-4f ) ? iLight._Area : lnLen;
+      oRadiance       = iLight._Emission * iLight._Intensity * (area * facing / distSq);
+      return;
+    }
+  }
+
+  // SphereLight / point light fallback
+  float3 toLight = iLight._Position - iWorldPos;
+  float  distSq  = max(dot(toLight, toLight), 1e-4f);
+  float  dist    = sqrt(distSq);
+  oLightDir      = toLight / dist;
+  oRadiance      = iLight._Emission * iLight._Intensity / distSq;
+  oMaxShadowT    = max(dist - 4e-3f, 1e-4f);
 }

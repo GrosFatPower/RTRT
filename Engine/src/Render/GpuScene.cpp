@@ -72,6 +72,44 @@ std::vector<uint8_t> ConvertToRgba8( const Assets::Texture & iTex )
   return rgba;
 }
 
+uint64_t HashMeshPositions( const std::vector<Vec3> & iVertices )
+{
+  uint64_t h = 14695981039346656037ULL;
+  const size_t n = iVertices.size();
+  h ^= static_cast<uint64_t>(n);
+  h *= 1099511628211ULL;
+  if ( n == 0u )
+    return h;
+
+  const size_t step = std::max<size_t>(1u, n / 64u);
+  for ( size_t i = 0u; i < n; i += step )
+  {
+    uint32_t bits[3] = {};
+    std::memcpy(bits, &iVertices[i].x, sizeof(bits));
+    for ( int c = 0; c < 3; ++c )
+    {
+      h ^= static_cast<uint64_t>(bits[c]);
+      h *= 1099511628211ULL;
+    }
+  }
+  // Always include the last vertex too
+  {
+    uint32_t bits[3] = {};
+    std::memcpy(bits, &iVertices[n - 1u].x, sizeof(bits));
+    for ( int c = 0; c < 3; ++c )
+    {
+      h ^= static_cast<uint64_t>(bits[c]);
+      h *= 1099511628211ULL;
+    }
+  }
+  return h;
+}
+
+bool IsTransparentOrTransmissive( const GpuMaterialData & iMat )
+{
+  return ( iMat._AlphaMode == 1u ) || ( iMat._Opacity < 0.995f ) || ( iMat._SpecTrans > 0.01f );
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -184,6 +222,7 @@ void GpuScene::ClearScene()
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
   _LegacyMeshVertexCounts.clear();
+  _LegacyMeshContentHashes.clear();
   _LegacyTextureCount = 0u;
   _LegacyEnvSynced    = false;
 
@@ -260,6 +299,7 @@ void GpuScene::Shutdown()
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
   _LegacyMeshVertexCounts.clear();
+  _LegacyMeshContentHashes.clear();
   _LegacyTextureCount = 0u;
   _LegacyEnvSynced    = false;
 
@@ -405,17 +445,21 @@ bool GpuScene::SyncFromFramePacket(
       }
     }
 
+    const uint32_t resolvedMatIdx = ( matIdx != 0xFFFFFFFFu ) ? matIdx : 0u;
+    const bool isTransparent = ( resolvedMatIdx < _CpuMaterials.size() )
+      && IsTransparentOrTransmissive(_CpuMaterials[resolvedMatIdx]);
+
     GpuInstanceData & inst = _CpuInstances[slot];
     inst._WorldMatrix     = delta._WorldMatrix;
     inst._PrevWorldMatrix = delta._PrevWorldMatrix;
     inst._MeshIndex       = meshIdx;
-    inst._MaterialIndex   = ( matIdx != 0xFFFFFFFFu ) ? matIdx : 0u;
+    inst._MaterialIndex   = resolvedMatIdx;
     inst._VertexOffset    = vertexOffset;
     inst._IndexOffset     = header._IndexOffset;
     inst._IndexCount      = header._IndexCount;
     inst._Visible         = delta._Visible ? 1u : 0u;
-    inst._RayTraceMask    = delta._RayTraceMask;
-    inst._Flags           = ( delta._CastShadow ? 1u : 0u ) | ( isSkinned ? 2u : 0u );
+    inst._RayTraceMask    = ( isTransparent && ( delta._RayTraceMask == 0xFFu ) ) ? 0x02u : delta._RayTraceMask;
+    inst._Flags           = ( delta._CastShadow ? 1u : 0u ) | ( isSkinned ? 2u : 0u ) | ( isTransparent ? 4u : 0u );
     _InstancesDirty = true;
   }
 
@@ -585,6 +629,7 @@ bool GpuScene::SyncFromLegacyScene(
     _LegacyMeshSingleIndexed.assign(srcMeshes.size(), 0u);
     _LegacyMeshIndexCounts.assign(srcMeshes.size(), 0u);
     _LegacyMeshVertexCounts.assign(srcMeshes.size(), 0u);
+    _LegacyMeshContentHashes.assign(srcMeshes.size(), 0u);
 
     for ( size_t m = 0u; m < srcMeshes.size(); ++m )
     {
@@ -601,8 +646,9 @@ bool GpuScene::SyncFromLegacyScene(
       const auto & uvs     = sm->GetUVs();
       const auto & indices = sm->GetIndices();
 
-      _LegacyMeshIndexCounts[m]  = static_cast<uint32_t>(indices.size());
-      _LegacyMeshVertexCounts[m] = static_cast<uint32_t>(verts.size());
+      _LegacyMeshIndexCounts[m]   = static_cast<uint32_t>(indices.size());
+      _LegacyMeshVertexCounts[m]  = static_cast<uint32_t>(verts.size());
+      _LegacyMeshContentHashes[m] = HashMeshPositions(verts);
 
       bool singleIndexed = ( norms.empty() || ( norms.size() == verts.size() ) )
         && ( uvs.empty() || ( uvs.size() == verts.size() ) );
@@ -706,8 +752,14 @@ bool GpuScene::SyncFromLegacyScene(
       if ( hasAnyDynamicFlag && !sm->IsDynamic() )
         continue;
 
-      GpuMeshHeader & hdr  = _CpuMeshHeaders[m];
       const auto & verts   = sm->GetVertices();
+      const uint64_t curHash = HashMeshPositions(verts);
+      if ( ( m < _LegacyMeshContentHashes.size() ) && ( curHash == _LegacyMeshContentHashes[m] ) )
+        continue;
+      if ( m < _LegacyMeshContentHashes.size() )
+        _LegacyMeshContentHashes[m] = curHash;
+
+      GpuMeshHeader & hdr  = _CpuMeshHeaders[m];
       const auto & norms   = sm->GetNormals();
       const auto & uvs     = sm->GetUVs();
       const auto & indices = sm->GetIndices();
@@ -745,7 +797,21 @@ bool GpuScene::SyncFromLegacyScene(
       hdr._BoundsMin[0] = bb._Low.x;  hdr._BoundsMin[1] = bb._Low.y;  hdr._BoundsMin[2] = bb._Low.z;
       hdr._BoundsMax[0] = bb._High.x; hdr._BoundsMax[1] = bb._High.y; hdr._BoundsMax[2] = bb._High.z;
 
-      _VerticesDirty    = true;
+      // Partial upload of ONLY this changed mesh's vertex slice instead of the whole scene mega-buffer
+      if ( _VertexBuffer.IsValid() && ( hdr._VertexCount > 0u ) )
+      {
+        const size_t sliceBytes  = static_cast<size_t>(hdr._VertexCount) * sizeof(GpuVertex);
+        const size_t offsetBytes = static_cast<size_t>(hdr._VertexOffset) * sizeof(GpuVertex);
+        if ( offsetBytes + sliceBytes <= _VertexCapacityBytes )
+          _Device->UploadBuffer(_VertexBuffer, &_CpuVertices[hdr._VertexOffset], sliceBytes, offsetBytes);
+        else
+          _VerticesDirty = true;
+      }
+      else
+      {
+        _VerticesDirty = true;
+      }
+
       _MeshHeadersDirty = true;
       if ( !sm->IsSkinned() )
         anyNonSkinnedUpdated = true;
@@ -827,12 +893,15 @@ bool GpuScene::SyncFromLegacyScene(
         ? static_cast<uint32_t>(si._MaterialID)
         : 0u;
 
+      const bool isTransparent = ( matIdx < _CpuMaterials.size() )
+        && IsTransparentOrTransmissive(_CpuMaterials[matIdx]);
+
       GpuInstanceData gi;
       gi._WorldMatrix     = si._Transform;
       gi._PrevWorldMatrix = prevMatrices[i];
       gi._MaterialIndex   = matIdx;
-      gi._RayTraceMask    = 0xFFu;
-      gi._Flags           = 1u;
+      gi._RayTraceMask    = isTransparent ? 0x02u : 0xFFu;
+      gi._Flags           = 1u | ( isTransparent ? 4u : 0u );
 
       if ( meshIdx != 0xFFFFFFFFu )
       {
@@ -1346,7 +1415,7 @@ void GpuScene::FlushGpuBuffers()
   if ( _MeshHeadersDirty && !_CpuMeshHeaders.empty() )
   {
     const uint64_t bytes = _CpuMeshHeaders.size() * sizeof(GpuMeshHeader);
-    if ( EnsureBufferCapacity(_MeshHeaderBuffer, _MeshHeaderCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::GpuOnly) )
+    if ( EnsureBufferCapacity(_MeshHeaderBuffer, _MeshHeaderCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
       _Device->UploadBuffer(_MeshHeaderBuffer, _CpuMeshHeaders.data(), static_cast<size_t>(bytes));
     _MeshHeadersDirty = false;
   }
@@ -1354,7 +1423,7 @@ void GpuScene::FlushGpuBuffers()
   if ( _MaterialsDirty && !_CpuMaterials.empty() )
   {
     const uint64_t bytes = _CpuMaterials.size() * sizeof(GpuMaterialData);
-    if ( EnsureBufferCapacity(_MaterialBuffer, _MaterialCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::GpuOnly) )
+    if ( EnsureBufferCapacity(_MaterialBuffer, _MaterialCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
       _Device->UploadBuffer(_MaterialBuffer, _CpuMaterials.data(), static_cast<size_t>(bytes));
     _MaterialsDirty = false;
   }
@@ -1362,7 +1431,7 @@ void GpuScene::FlushGpuBuffers()
   if ( _InstancesDirty && !_CpuInstances.empty() )
   {
     const uint64_t bytes = _CpuInstances.size() * sizeof(GpuInstanceData);
-    if ( EnsureBufferCapacity(_InstanceBuffer, _InstanceCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::GpuOnly) )
+    if ( EnsureBufferCapacity(_InstanceBuffer, _InstanceCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
       _Device->UploadBuffer(_InstanceBuffer, _CpuInstances.data(), static_cast<size_t>(bytes));
     _InstancesDirty = false;
   }
@@ -1370,7 +1439,7 @@ void GpuScene::FlushGpuBuffers()
   if ( _LightsDirty && !_CpuLights.empty() )
   {
     const uint64_t bytes = _CpuLights.size() * sizeof(GpuLightData);
-    if ( EnsureBufferCapacity(_LightBuffer, _LightCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::GpuOnly) )
+    if ( EnsureBufferCapacity(_LightBuffer, _LightCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
       _Device->UploadBuffer(_LightBuffer, _CpuLights.data(), static_cast<size_t>(bytes));
     _LightsDirty = false;
   }

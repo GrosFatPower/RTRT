@@ -111,67 +111,101 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
       GpuMaterialData mat = iP._Materials[surf._MaterialIndex];
+      SamplerState defSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
 
       float3 albedo    = mat._Albedo;
-      float  metallic  = mat._Metallic;
-      float  roughness = clamp(mat._Roughness, 0.045f, 1.0f);
+      float  alpha     = saturate(mat._Opacity);
+      float  metallic  = saturate(mat._Metallic);
+      float  roughness = clamp(mat._Roughness, 0.03f, 1.0f);
       float3 emission  = mat._Emission;
+      float  specTrans = saturate(mat._SpecTrans);
 
       if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
       {
-        albedo *= gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
-          .SampleLevel(gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)], surf._Uv, 0.0f).rgb;
+        float4 tc = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
+          .SampleLevel(defSamp, surf._Uv, 0.0f);
+        albedo *= tc.rgb;
+        alpha  *= saturate(tc.a);
       }
 
-      float3 N = surf._WorldNormal;
-      if ( dot(N, ray._Direction) > 0.0f )
-        N = -N;
+      // Alpha-masked cutout pass-through
+      if ( ( mat._AlphaMode == 2u ) && ( alpha < max(mat._AlphaCutoff, 0.05f) ) )
+      {
+        ray._Origin = surf._WorldPos + ray._Direction * 2e-3f;
+        ray._TMin   = 1e-4f;
+        ray._TMax   = 1e30f;
+        continue;
+      }
+
+      if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
+      {
+        float4 mr = gBindlessTextures[NonUniformResourceIndex(mat._MetalRoughTexIdx)]
+          .SampleLevel(defSamp, surf._Uv, 0.0f);
+        roughness = clamp(roughness * mr.g, 0.03f, 1.0f);
+        metallic  = saturate(metallic * mr.b);
+      }
+
+      if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
+      {
+        emission *= gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
+          .SampleLevel(defSamp, surf._Uv, 0.0f).rgb;
+      }
+
+      bool frontFace = ( dot(surf._WorldNormal, ray._Direction) < 0.0f );
+      float3 N = frontFace ? surf._WorldNormal : -surf._WorldNormal;
 
       if ( ( bounce == 0u ) && ( s == 0u ) )
       {
-        primaryAlbedo = albedo;
+        primaryAlbedo = ( specTrans > 0.5f ) ? float3(1.0f) : albedo;
         primaryNormal = N;
       }
 
       radiance += throughput * emission;
 
-      // Next Event Estimation (direct lighting with shadow ray)
-      float3 V = -ray._Direction;
-      for ( uint li = 0u; li < iP._LightCount; ++li )
+      // Stochastic alpha-blend transparency pass-through (e.g. translucent board, decals, water)
+      if ( ( specTrans <= 0.01f ) && ( alpha < 0.995f ) )
       {
-        GpuLightData light = iP._Lights[li];
-        float3 L;
-        float3 lightRad;
-        float  maxShadowT;
-        if ( light._Type == 2u ) // DistantLight
+        float ior    = max(mat._IOR, 1.0f);
+        float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+        float fRefl  = dielF0 + (1.0f - dielF0) * pow(saturate(1.0f - max(dot(N, -ray._Direction), 0.0f)), 5.0f);
+        float passThroughProb = saturate((1.0f - alpha) * (1.0f - fRefl));
+        if ( RngNextFloat(rng) < passThroughProb )
         {
-          float lenSq = dot(light._Position, light._Position);
-          L          = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
-          lightRad   = light._Emission * light._Intensity;
-          maxShadowT = 1e20f;
+          ray._Origin = surf._WorldPos + ray._Direction * 2e-3f;
+          ray._TMin   = 1e-4f;
+          ray._TMax   = 1e30f;
+          continue;
         }
-        else
-        {
-          float3 toLight = light._Position - surf._WorldPos;
-          float  distSq  = max(dot(toLight, toLight), 1e-4f);
-          float  dist    = sqrt(distSq);
-          L          = toLight / dist;
-          lightRad   = light._Emission * light._Intensity / distSq;
-          maxShadowT = max(dist - 2e-3f, 1e-4f);
-        }
+      }
 
-        float NdotL = dot(N, L);
-        if ( NdotL > 0.0f )
+      // Next Event Estimation (direct lighting with opaque-mask 0x01u shadow ray + soft area light sampling)
+      float3 V = -ray._Direction;
+      if ( specTrans < 0.98f )
+      {
+        float directWeight = 1.0f - specTrans;
+        for ( uint li = 0u; li < iP._LightCount; ++li )
         {
-          Ray shadowRay;
-          shadowRay._Origin    = surf._WorldPos + N * 1e-3f;
-          shadowRay._TMin      = 1e-4f;
-          shadowRay._Direction = L;
-          shadowRay._TMax      = maxShadowT;
+          GpuLightData light = iP._Lights[li];
+          float2 lightXi = float2(RngNextFloat(rng), RngNextFloat(rng));
+          float3 L;
+          float3 lightRad;
+          float  maxShadowT;
+          EvaluateLightSample(light, surf._WorldPos, lightXi, L, lightRad, maxShadowT);
 
-          if ( !iTracer.TraceAnyHit(shadowRay, 0xFFu) )
+          float NdotL = dot(N, L);
+          if ( NdotL > 0.0f )
           {
-            radiance += throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad);
+            Ray shadowRay;
+            shadowRay._Origin    = surf._WorldPos + N * 2e-3f;
+            shadowRay._TMin      = 1e-4f;
+            shadowRay._Direction = L;
+            shadowRay._TMax      = maxShadowT;
+
+            // Mask 0x01u lets sunlight / window quad lights pass cleanly through glass panes (0x02u)
+            if ( !iTracer.TraceAnyHit(shadowRay, 0x01u) )
+            {
+              radiance += throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * directWeight;
+            }
           }
         }
       }
@@ -188,15 +222,73 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         throughput /= pSurvive;
       }
 
-      // Cosine-weighted diffuse / metallic reflection bounce
       float2 xi = float2(RngNextFloat(rng), RngNextFloat(rng));
-      float3 nextDir = SampleCosineHemisphere(xi, N);
-      throughput *= albedo * (1.0f - metallic * 0.5f);
 
-      ray._Origin    = surf._WorldPos + N * 1e-3f;
-      ray._TMin      = 1e-4f;
-      ray._Direction = nextDir;
-      ray._TMax      = 1e30f;
+      // 1. Dielectric Transmission / Glass BSDF (Fresnel reflection + Snell refraction)
+      if ( specTrans > 0.01f )
+      {
+        float ior       = max(mat._IOR, 1.01f);
+        float eta       = frontFace ? (1.0f / ior) : ior;
+        float3 H        = normalize(N + (roughness * roughness) * SampleCosineHemisphere(xi, N));
+        float cosTheta  = min(max(dot(-ray._Direction, H), 0.0f), 1.0f);
+        float sinTheta2 = max(0.0f, 1.0f - cosTheta * cosTheta);
+        bool  tir       = (eta * eta * sinTheta2) > 1.0f;
+
+        float r0    = (1.0f - ior) / (1.0f + ior);
+        r0          = r0 * r0;
+        float fDiel = r0 + (1.0f - r0) * pow(1.0f - cosTheta, 5.0f);
+        float pRefl = tir ? 1.0f : lerp(1.0f - specTrans, 1.0f, fDiel);
+
+        if ( RngNextFloat(rng) < pRefl )
+        {
+          float3 reflDir = normalize(reflect(ray._Direction, H));
+          if ( dot(reflDir, N) <= 1e-4f )
+            reflDir = normalize(reflect(ray._Direction, N));
+          ray._Origin    = surf._WorldPos + N * 2e-3f;
+          ray._Direction = reflDir;
+        }
+        else
+        {
+          float3 refrDir = refract(ray._Direction, H, eta);
+          if ( dot(refrDir, refrDir) < 1e-6f )
+            refrDir = ray._Direction;
+          ray._Origin    = surf._WorldPos - N * 2e-3f;
+          ray._Direction = normalize(refrDir);
+          throughput    *= lerp(float3(1.0f), albedo, 0.9f);
+        }
+        ray._TMin = 1e-4f;
+        ray._TMax = 1e30f;
+        continue;
+      }
+
+      // 2. Opaque / Translucent Conductor + Dielectric Glossy Specular vs. Cosine Diffuse BSDF
+      float3 F0       = lerp(float3(0.04f), albedo, metallic);
+      float3 F        = FresnelSchlick(max(dot(N, V), 0.0f), F0);
+      float  fMax     = max(F.x, max(F.y, F.z));
+      float  specProb = clamp(lerp(fMax, 1.0f, metallic) * (1.0f - roughness * 0.65f), 0.05f, 0.96f);
+      if ( ( metallic > 0.95f ) && ( roughness < 0.25f ) )
+        specProb = 1.0f;
+
+      if ( RngNextFloat(rng) < specProb )
+      {
+        float3 reflDir = normalize(reflect(ray._Direction, N));
+        float3 nextDir = normalize(reflDir + (roughness * roughness) * SampleCosineHemisphere(xi, reflDir));
+        if ( dot(nextDir, N) <= 1e-4f )
+          nextDir = reflDir;
+
+        throughput    *= F / max(specProb, 1e-3f);
+        ray._Origin    = surf._WorldPos + N * 2e-3f;
+        ray._Direction = nextDir;
+      }
+      else
+      {
+        float3 nextDir = SampleCosineHemisphere(xi, N);
+        throughput    *= (albedo * (1.0f - metallic) * (float3(1.0f) - F)) / max(1.0f - specProb, 1e-3f);
+        ray._Origin    = surf._WorldPos + N * 2e-3f;
+        ray._Direction = nextDir;
+      }
+      ray._TMin = 1e-4f;
+      ray._TMax = 1e30f;
     }
 
     totalRadiance += radiance;

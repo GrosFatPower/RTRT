@@ -1048,13 +1048,41 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
     return TextureHandle::Invalid();
 
   TextureDesc desc = iDesc;
+  const VkFormat vkFmt = ToVkFormat(desc._Format);
+  bool generateMipChain = false;
+
   if ( iInitialData && ( iDataSize > 0 ) )
+  {
     desc._Usage = desc._Usage | TextureUsage::TransferDst;
+    if ( ( desc._MipLevels <= 1u )
+      && ( desc._Depth <= 1u )
+      && ( desc._ArrayLayers <= 1u )
+      && HasFlag(desc._Usage, TextureUsage::Sampled)
+      && ( ( desc._Format == Format::RGBA8Unorm ) || ( desc._Format == Format::BGRA8Unorm ) || ( desc._Format == Format::RGBA16Float ) )
+      && ( ( desc._Width > 1u ) || ( desc._Height > 1u ) ) )
+    {
+      VkFormatProperties fmtProps = {};
+      vkGetPhysicalDeviceFormatProperties(_Impl->_PhysicalDevice, vkFmt, &fmtProps);
+      if ( ( fmtProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT ) != 0u )
+      {
+        uint32_t mips = 1u;
+        uint32_t maxDim = std::max(desc._Width, desc._Height);
+        while ( maxDim > 1u )
+        {
+          maxDim >>= 1u;
+          ++mips;
+        }
+        desc._MipLevels  = mips;
+        desc._Usage      = desc._Usage | TextureUsage::TransferSrc;
+        generateMipChain = ( mips > 1u );
+      }
+    }
+  }
 
   VkImageCreateInfo imgCI = {};
   imgCI.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
   imgCI.imageType = ( desc._Depth > 1 ) ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-  imgCI.format = ToVkFormat(desc._Format);
+  imgCI.format = vkFmt;
   imgCI.extent = { desc._Width, desc._Height, desc._Depth };
   imgCI.mipLevels = std::max(1u, desc._MipLevels);
   imgCI.arrayLayers = std::max(1u, desc._ArrayLayers);
@@ -1137,9 +1165,92 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
     if ( staging.IsValid() )
     {
       ExecuteImmediate([&]( CommandList & ioCmd ) {
-        ioCmd.Barrier(handle, ResourceState::Undefined, ResourceState::TransferDst);
-        ioCmd.CopyBufferToTexture(staging, handle, 0);
-        ioCmd.Barrier(handle, ResourceState::TransferDst, ResourceState::ShaderRead);
+        VkCommandBuffer vkCmd = static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle());
+        if ( !generateMipChain )
+        {
+          ioCmd.Barrier(handle, ResourceState::Undefined, ResourceState::TransferDst);
+          ioCmd.CopyBufferToTexture(staging, handle, 0);
+          ioCmd.Barrier(handle, ResourceState::TransferDst, ResourceState::ShaderRead);
+        }
+        else
+        {
+          auto mipBarrier = [&]( uint32_t iBaseMip, uint32_t iCount, VkImageLayout iOld, VkImageLayout iNew,
+                                 VkPipelineStageFlags2 iSrcStage, VkAccessFlags2 iSrcAccess,
+                                 VkPipelineStageFlags2 iDstStage, VkAccessFlags2 iDstAccess ) {
+            VkImageMemoryBarrier2 b = {};
+            b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            b.srcStageMask        = iSrcStage;
+            b.srcAccessMask       = iSrcAccess;
+            b.dstStageMask        = iDstStage;
+            b.dstAccessMask       = iDstAccess;
+            b.oldLayout           = iOld;
+            b.newLayout           = iNew;
+            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image               = rec._Image;
+            b.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
+            b.subresourceRange.baseMipLevel   = iBaseMip;
+            b.subresourceRange.levelCount     = iCount;
+            b.subresourceRange.baseArrayLayer = 0u;
+            b.subresourceRange.layerCount     = 1u;
+
+            VkDependencyInfo dep = {};
+            dep.sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dep.imageMemoryBarrierCount = 1u;
+            dep.pImageMemoryBarriers    = &b;
+            vkCmdPipelineBarrier2(vkCmd, &dep);
+          };
+
+          mipBarrier(0u, imgCI.mipLevels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0,
+                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+
+          const GpuBufferRecord * stgRec = _Impl->_Buffers.TryGet(staging);
+          VkBufferImageCopy region = {};
+          region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+          region.imageSubresource.mipLevel   = 0u;
+          region.imageSubresource.layerCount = 1u;
+          region.imageExtent                 = { desc._Width, desc._Height, 1u };
+          vkCmdCopyBufferToImage(vkCmd, stgRec->_Buffer, rec._Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &region);
+
+          int32_t mipW = static_cast<int32_t>(desc._Width);
+          int32_t mipH = static_cast<int32_t>(desc._Height);
+          for ( uint32_t mip = 1u; mip < imgCI.mipLevels; ++mip )
+          {
+            mipBarrier(mip - 1u, 1u, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+
+            const int32_t nextW = ( mipW > 1 ) ? ( mipW / 2 ) : 1;
+            const int32_t nextH = ( mipH > 1 ) ? ( mipH / 2 ) : 1;
+
+            VkImageBlit blit = {};
+            blit.srcOffsets[0] = { 0, 0, 0 };
+            blit.srcOffsets[1] = { mipW, mipH, 1 };
+            blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blit.srcSubresource.mipLevel   = mip - 1u;
+            blit.srcSubresource.layerCount = 1u;
+            blit.dstOffsets[0] = { 0, 0, 0 };
+            blit.dstOffsets[1] = { nextW, nextH, 1 };
+            blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blit.dstSubresource.mipLevel   = mip;
+            blit.dstSubresource.layerCount = 1u;
+
+            vkCmdBlitImage(vkCmd, rec._Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           rec._Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &blit, VK_FILTER_LINEAR);
+
+            mipBarrier(mip - 1u, 1u, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                       VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+
+            mipW = nextW;
+            mipH = nextH;
+          }
+
+          mipBarrier(imgCI.mipLevels - 1u, 1u, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+        }
       });
       DestroyBuffer(staging);
     }
@@ -1522,6 +1633,16 @@ PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDes
       att.colorBlendOp = VK_BLEND_OP_ADD;
       att.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
       att.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      att.alphaBlendOp = VK_BLEND_OP_ADD;
+    }
+    else if ( iDesc._BlendMode == BlendMode::PremultipliedAlpha )
+    {
+      att.blendEnable = VK_TRUE;
+      att.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+      att.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+      att.colorBlendOp = VK_BLEND_OP_ADD;
+      att.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      att.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
       att.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     blendAttachments.push_back(att);
