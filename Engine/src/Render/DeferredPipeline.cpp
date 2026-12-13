@@ -204,7 +204,7 @@ bool DeferredPipeline::Initialize(
     desc._VertexSpirv      = vs._Spirv;
     desc._FragmentSpirv    = fs._Spirv;
     desc._ColorFormats     = {
-      Gpu::Format::RGBA8Unorm,
+      Gpu::Format::RGBA16Float,
       Gpu::Format::RGBA16Float,
       Gpu::Format::RGBA16Float,
       Gpu::Format::RG16Float
@@ -556,7 +556,7 @@ void DeferredPipeline::RecordFrame(
     return d;
   };
 
-  const Gpu::TextureHandle rtAlbedoMetal   = ioGraph.CreateTransientTexture(*_Device, "GBufferAlbedoMetal",   makeTargetDesc(Gpu::Format::RGBA8Unorm,  Gpu::TextureUsage::ColorAttachment,        "GBufferAlbedoMetal"));
+  const Gpu::TextureHandle rtAlbedoMetal   = ioGraph.CreateTransientTexture(*_Device, "GBufferAlbedoMetal",   makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferAlbedoMetal"));
   const Gpu::TextureHandle rtNormalRough   = ioGraph.CreateTransientTexture(*_Device, "GBufferNormalRough",   makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferNormalRough"));
   const Gpu::TextureHandle rtEmissionViewZ = ioGraph.CreateTransientTexture(*_Device, "GBufferEmissionViewZ", makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferEmissionViewZ"));
   const Gpu::TextureHandle rtMotion        = ioGraph.CreateTransientTexture(*_Device, "GBufferMotion",        makeTargetDesc(Gpu::Format::RG16Float,   Gpu::TextureUsage::ColorAttachment,        "GBufferMotion"));

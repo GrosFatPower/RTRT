@@ -1,6 +1,7 @@
 // Vulkan 1.3 Deferred G-Buffer Pass (Vertex-pulling via BDA + Bindless Textures + Motion Vectors)
 
 import GpuScene;
+import PBR;
 
 [[vk::binding(0, 0)]]
 Texture2D gBindlessTextures[];
@@ -102,7 +103,7 @@ GBufferOut FSMain( VSOut iIn )
   {
     float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
       .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
-    albedo *= texColor.rgb;
+    albedo *= SrgbToLinear(texColor.rgb);
     alpha  *= texColor.a;
   }
 
@@ -123,7 +124,7 @@ GBufferOut FSMain( VSOut iIn )
   {
     float4 em = gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
       .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
-    emission *= em.rgb;
+    emission *= SrgbToLinear(em.rgb);
   }
 
   float3 N = normalize(iIn._WorldNormal);

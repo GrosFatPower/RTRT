@@ -839,7 +839,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     ptCam._EnableSkybox       = _LegacyLoadSettings._EnableSkybox && _LegacyLoadSettings._EnableBackGround;
     ptCam._SkyRotationRadians = MathUtil::ToRadians(_LegacyLoadSettings._SkyBoxRotation);
 
-    if ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples )
+    if ( !_PathTracer.HasDenoisedFilm() && ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples ) )
     {
       _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, w, h);
     }

@@ -77,14 +77,23 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
     SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-    albedo *= gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb;
+    albedo *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb);
   }
 
   float3 N = surf._WorldNormal;
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 
-  float3 col = mat._Emission + albedo * 0.05f;
+  float3 ambient = albedo * 0.04f;
+  if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
+  {
+    SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
+    float2 ambUv = DirectionToEquirectUv(N, iP._SkyRotationRad);
+    float3 envIrr = min(gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, ambUv, 6.5f).rgb, float3(4.0f));
+    ambient = albedo * (1.0f - mat._Metallic) * envIrr * 0.55f;
+  }
+
+  float3 col = mat._Emission + ambient;
   float3 V = -iRay._Direction;
 
   for ( uint li = 0u; li < iP._LightCount; ++li )

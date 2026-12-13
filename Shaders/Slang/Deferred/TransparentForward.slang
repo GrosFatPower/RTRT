@@ -126,7 +126,7 @@ float3 TraceGlassReflection<T : IRayTracer>(
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
     SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
-    albedo *= gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 1.5f).rgb;
+    albedo *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 1.5f).rgb);
   }
 
   float3 N = surf._WorldNormal;
@@ -137,7 +137,7 @@ float3 TraceGlassReflection<T : IRayTracer>(
   if ( iCam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     float3 envIrr = SampleSkyEnvironment(iCam, N, 1.0f);
-    ambient = albedo * (1.0f - mat._Metallic) * min(envIrr, float3(4.0f)) * 0.10f;
+    ambient = albedo * (1.0f - mat._Metallic) * min(envIrr, float3(4.0f)) * 0.55f;
   }
 
   float3 col = mat._Emission + ambient;
@@ -173,7 +173,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
     float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].Sample(defSamp, iIn._Uv);
-    albedo    *= texColor.rgb;
+    albedo    *= SrgbToLinear(texColor.rgb);
     baseAlpha *= saturate(texColor.a);
   }
 
@@ -189,7 +189,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
 
   if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
   {
-    emission *= gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)].Sample(defSamp, iIn._Uv).rgb;
+    emission *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)].Sample(defSamp, iIn._Uv).rgb);
   }
 
   float3 toCam    = cam._CameraPos - iIn._WorldPos;
@@ -264,7 +264,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     float3 envIrr = SampleSkyEnvironment(cam, N, 1.0f);
-    ambient = albedo * (1.0f - metallic) * min(envIrr, float3(4.0f)) * 0.12f;
+    ambient = albedo * (1.0f - metallic) * min(envIrr, float3(4.0f)) * 0.55f;
   }
 
   // Body coverage vs Fresnel reflection coverage (premultiplied alpha composite)

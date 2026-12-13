@@ -85,8 +85,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       + iP._CameraUp    * (ndc.y * iP._TanHalfFovY));
     ray._TMax      = 1e30f;
 
-    float3 throughput = float3(1.0f);
-    float3 radiance   = float3(0.0f);
+    float3 throughput          = float3(1.0f);
+    float3 radiance            = float3(0.0f);
+    float  prevBounceRoughness = 0.0f;
 
     for ( uint bounce = 0u; bounce <= iP._MaxBounces; ++bounce )
     {
@@ -98,12 +99,25 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         {
           SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
           float2 eqUv = DirectionToEquirectUv(ray._Direction, iP._SkyRotationRad);
-          envRad = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, 0.0f).rgb;
+          // Primary rays and sharp mirror/glass bounces sample mip 0; rough/diffuse bounces sample pre-filtered
+          // mip levels to eliminate single-pixel HDR sun fireflies and double-sun energy spikes under OIDN.
+          float envLod = ( bounce == 0u ) ? 0.0f : clamp(prevBounceRoughness * 6.0f, 0.0f, 6.0f);
+          envRad = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, envLod).rgb;
         }
-        radiance += throughput * envRad;
+
+        float3 envContrib = throughput * envRad;
+        if ( bounce > 0u )
+        {
+          float envLum = dot(envContrib, float3(0.2126f, 0.7152f, 0.0722f));
+          const float kMaxIndirectLum = 10.0f;
+          if ( envLum > kMaxIndirectLum )
+            envContrib *= (kMaxIndirectLum / envLum);
+        }
+        radiance += envContrib;
+
         if ( ( bounce == 0u ) && ( s == 0u ) )
         {
-          primaryAlbedo = clamp(envRad, float3(0.0f), float3(1.0f));
+          primaryAlbedo = float3(1.0f);
           primaryNormal = -ray._Direction;
         }
         break;
@@ -124,7 +138,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       {
         float4 tc = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
           .SampleLevel(defSamp, surf._Uv, 0.0f);
-        albedo *= tc.rgb;
+        albedo *= SrgbToLinear(tc.rgb);
         alpha  *= saturate(tc.a);
       }
 
@@ -147,8 +161,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
       {
-        emission *= gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
-          .SampleLevel(defSamp, surf._Uv, 0.0f).rgb;
+        emission *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
+          .SampleLevel(defSamp, surf._Uv, 0.0f).rgb);
       }
 
       bool frontFace = ( dot(surf._WorldNormal, ray._Direction) < 0.0f );
@@ -156,7 +170,13 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       if ( ( bounce == 0u ) && ( s == 0u ) )
       {
-        primaryAlbedo = ( specTrans > 0.5f ) ? float3(1.0f) : albedo;
+        // Guide albedo floor & glossy blend (matches legacy fragment_PathTracer.glsl so OIDN demodulation
+        // never amplifies specular highlights on dark surfaces)
+        float  nonDiffuse  = saturate(max(specTrans, (1.0f - roughness) * (1.0f - 0.5f * metallic)));
+        float3 guideAlbedo = lerp(albedo, float3(1.0f), nonDiffuse * 0.5f);
+        if ( dot(emission, emission) > 1e-6f )
+          guideAlbedo = float3(1.0f);
+        primaryAlbedo = max(guideAlbedo, float3(0.04f));
         primaryNormal = N;
       }
 
@@ -204,7 +224,15 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             // Mask 0x01u lets sunlight / window quad lights pass cleanly through glass panes (0x02u)
             if ( !iTracer.TraceAnyHit(shadowRay, 0x01u) )
             {
-              radiance += throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * directWeight;
+              float3 directContrib = throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * directWeight;
+              if ( bounce > 0u )
+              {
+                float dirLum = dot(directContrib, float3(0.2126f, 0.7152f, 0.0722f));
+                const float kMaxIndirectLum = 10.0f;
+                if ( dirLum > kMaxIndirectLum )
+                  directContrib *= (kMaxIndirectLum / dirLum);
+              }
+              radiance += directContrib;
             }
           }
         }
@@ -256,8 +284,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           ray._Direction = normalize(refrDir);
           throughput    *= lerp(float3(1.0f), albedo, 0.9f);
         }
-        ray._TMin = 1e-4f;
-        ray._TMax = 1e30f;
+        prevBounceRoughness = roughness;
+        ray._TMin           = 1e-4f;
+        ray._TMax           = 1e30f;
         continue;
       }
 
@@ -276,16 +305,18 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         if ( dot(nextDir, N) <= 1e-4f )
           nextDir = reflDir;
 
-        throughput    *= F / max(specProb, 1e-3f);
-        ray._Origin    = surf._WorldPos + N * 2e-3f;
-        ray._Direction = nextDir;
+        throughput          *= F / max(specProb, 1e-3f);
+        prevBounceRoughness  = roughness;
+        ray._Origin          = surf._WorldPos + N * 2e-3f;
+        ray._Direction       = nextDir;
       }
       else
       {
-        float3 nextDir = SampleCosineHemisphere(xi, N);
-        throughput    *= (albedo * (1.0f - metallic) * (float3(1.0f) - F)) / max(1.0f - specProb, 1e-3f);
-        ray._Origin    = surf._WorldPos + N * 2e-3f;
-        ray._Direction = nextDir;
+        float3 nextDir       = SampleCosineHemisphere(xi, N);
+        throughput          *= (albedo * (1.0f - metallic) * (float3(1.0f) - F)) / max(1.0f - specProb, 1e-3f);
+        prevBounceRoughness  = 1.0f;
+        ray._Origin          = surf._WorldPos + N * 2e-3f;
+        ray._Direction       = nextDir;
       }
       ray._TMin = 1e-4f;
       ray._TMax = 1e30f;

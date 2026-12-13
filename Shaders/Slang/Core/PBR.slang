@@ -6,6 +6,18 @@ import GpuScene;
 
 public static const float kPi = 3.14159265359f;
 
+// IEC 61966-2-1 sRGB -> Linear decode for 8-bit baseColor & emission textures (matches Shaders/Material.glsl)
+public float3 SrgbToLinear( float3 iSrgb )
+{
+  float3 c  = saturate(iSrgb);
+  float3 lo = c / 12.92f;
+  float3 hi = pow((c + 0.055f) / 1.055f, float3(2.4f));
+  return float3(
+    c.x <= 0.04045f ? lo.x : hi.x,
+    c.y <= 0.04045f ? lo.y : hi.y,
+    c.z <= 0.04045f ? lo.z : hi.z);
+}
+
 public float DistributionGGX( float iNdotH, float iRoughness )
 {
   float a  = iRoughness * iRoughness;
