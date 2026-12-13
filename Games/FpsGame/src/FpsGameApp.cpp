@@ -11,6 +11,9 @@
 #include "PathUtils.h"
 #include "SoftwareRasterizer.h"
 
+#include <RTRT/Gpu/Device.h>
+#include <RTRT/Gpu/Swapchain.h>
+
 #include "imgui.h"
 #include "ImGuizmo.h"
 #include "backends/imgui_impl_glfw.h"
@@ -433,19 +436,23 @@ void FpsGameApp::SyncFramebufferResolution( bool iNotifyRenderer )
   _Settings._RenderResolution.x = int(baseRes.x * (_Settings._RenderScale * 0.01f));
   _Settings._RenderResolution.y = int(baseRes.y * (_Settings._RenderScale * 0.01f));
 
-  glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
+  if ( !_UseVulkan )
+    glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
 
   if ( iNotifyRenderer && _Renderer )
     _Renderer -> Notify(DirtyState::RenderSettings);
 
-  if ( _PhotoRenderer )
+  if ( _PhotoRenderer || _VkPhotoRenderer )
   {
     _PhotoRenderSettings._WindowResolution = _Settings._WindowResolution;
     _PhotoRenderSettings._RenderResolution = _Settings._WindowResolution;
     if ( FpsPhotoModeState::Capturing == _PhotoModeState )
     {
       _PhotoCaptureWarmupDone = false;
-      _PhotoRenderer -> Notify(DirtyState::RenderSettings);
+      if ( _PhotoRenderer )
+        _PhotoRenderer -> Notify(DirtyState::RenderSettings);
+      if ( _VkPhotoRenderer )
+        _VkPhotoRenderer -> Notify(DirtyState::RenderSettings);
     }
   }
 }
@@ -455,7 +462,7 @@ void FpsGameApp::SyncFramebufferResolution( bool iNotifyRenderer )
 // ----------------------------------------------------------------------------
 void FpsGameApp::SetMouseCaptured( bool iCaptured )
 {
-  if ( !_MainWindow )
+  if ( !_MainWindow || ( _SmokeFrameLimit > 0u ) )
     return;
 
   _MouseCaptured = iCaptured;
@@ -932,7 +939,9 @@ FpsGameHudContext FpsGameApp::MakeHudContext()
   context._NbRenderedFrames = _NbRenderedFrames;
   context._PhotoModeState = _PhotoModeState;
   context._PhotoSettings = &_PhotoSettings;
-  context._PhotoCurrentPass = _PhotoRenderer ? static_cast<int>(_PhotoRenderer -> GetNbCompleteFrames()) : 0;
+  context._PhotoCurrentPass = _UseVulkan
+    ? ( _VkPhotoRenderer ? static_cast<int>(_VkPhotoRenderer -> GetNbCompleteFrames()) : 0 )
+    : ( _PhotoRenderer   ? static_cast<int>(_PhotoRenderer   -> GetNbCompleteFrames()) : 0 );
   context._PhotoTargetPasses = std::max(1, _PhotoSettings._TargetPasses);
   context._PhotoSavedPath = _LastPhotoOutputPath.string();
   return context;
@@ -1243,6 +1252,7 @@ void FpsGameApp::EnterPhotoMode()
   _GameSettings._ShowViewWeapon = false;
 
   _PhotoRenderer.reset();
+  _VkPhotoRenderer.reset();
   _PhotoModeState = FpsPhotoModeState::Setup;
   SyncPlayerView();
 }
@@ -1256,6 +1266,7 @@ void FpsGameApp::ExitPhotoMode()
     return;
 
   _PhotoRenderer.reset();
+  _VkPhotoRenderer.reset();
   _PhotoModeState = FpsPhotoModeState::Inactive;
 
   _GameWorld.GetPlayer() = _SavedPlayerBeforePhoto;
@@ -1312,11 +1323,23 @@ void FpsGameApp::StartPhotoCapture()
   _PhotoRenderSettings._DenoisingMethod = _PhotoSettings._DenoisingMethod;
   _PhotoRenderSettings._Denoise = false;
 
-  _PhotoRenderer.reset(new PathTracer(*_Scene, _PhotoRenderSettings));
-  if ( !_PhotoRenderer || ( 0 != _PhotoRenderer -> Initialize() ) )
+  if ( _UseVulkan )
   {
-    _PhotoRenderer.reset();
-    return;
+    _VkPhotoRenderer = std::make_unique<Render::VulkanPathTracerRenderer>(*_Scene, _PhotoRenderSettings, _VkBridge);
+    if ( !_VkPhotoRenderer || ( 0 != _VkPhotoRenderer -> Initialize() ) )
+    {
+      _VkPhotoRenderer.reset();
+      return;
+    }
+  }
+  else
+  {
+    _PhotoRenderer.reset(new PathTracer(*_Scene, _PhotoRenderSettings));
+    if ( !_PhotoRenderer || ( 0 != _PhotoRenderer -> Initialize() ) )
+    {
+      _PhotoRenderer.reset();
+      return;
+    }
   }
 
   _PhotoCaptureWarmupDone = false;
@@ -1332,6 +1355,7 @@ void FpsGameApp::CancelPhotoCapture()
     return;
 
   _PhotoRenderer.reset();
+  _VkPhotoRenderer.reset();
   _PhotoModeState = FpsPhotoModeState::Setup;
   SyncPlayerView();
   if ( _Renderer )
@@ -1347,6 +1371,7 @@ void FpsGameApp::ReturnToPhotoSetup()
     return;
 
   _PhotoRenderer.reset();
+  _VkPhotoRenderer.reset();
   _PhotoModeState = FpsPhotoModeState::Setup;
   SyncPlayerView();
   if ( _Renderer )
@@ -1358,10 +1383,66 @@ void FpsGameApp::ReturnToPhotoSetup()
 // ----------------------------------------------------------------------------
 int FpsGameApp::UpdatePhotoCapture()
 {
+  const int targetPasses = std::max(1, _PhotoSettings._TargetPasses);
+
+  if ( _UseVulkan )
+  {
+    if ( !_VkPhotoRenderer )
+      return 1;
+
+    if ( static_cast<int>(_VkPhotoRenderer -> GetNbCompleteFrames()) >= targetPasses )
+    {
+      _PhotoRenderSettings._Denoise = _PhotoSettings._Denoise;
+
+      const auto now = std::chrono::system_clock::now();
+      const std::time_t nowTime = std::chrono::system_clock::to_time_t(now);
+      std::tm localTime = {};
+#if defined(_WIN32)
+      localtime_s(&localTime, &nowTime);
+#else
+      localtime_r(&nowTime, &localTime);
+#endif
+      char timeBuf[32] = {};
+      std::strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", &localTime);
+
+      std::string mapStem = std::filesystem::path(_MapPath).stem().string();
+      if ( mapStem.empty() )
+        mapStem = "arena";
+
+      const std::string filename = "Photo_" + mapStem + "_" + std::string(timeBuf) + ".png";
+      const std::filesystem::path outPath(PathUtils::GetScreenshotPath(filename));
+      std::error_code ec;
+      std::filesystem::create_directories(outPath.parent_path(), ec);
+
+      BeginCpuTiming(CpuRenderToFile);
+      if ( 0 == _VkPhotoRenderer -> RenderToFile(outPath) )
+      {
+        _LastPhotoOutputPath = outPath;
+        std::cout << "Photo saved to: " << _LastPhotoOutputPath.string() << std::endl;
+      }
+      else
+      {
+        _LastPhotoOutputPath.clear();
+        std::cout << "Failed to save photo to: " << outPath.string() << std::endl;
+      }
+      EndCpuTiming(CpuRenderToFile);
+
+      _VkPhotoRenderer -> SetPauseAccumulation(true);
+      _PhotoModeState = FpsPhotoModeState::Preview;
+    }
+    else
+    {
+      BeginCpuTiming(CpuRendererUpdate);
+      _VkPhotoRenderer -> Update();
+      EndCpuTiming(CpuRendererUpdate);
+      SetCpuTimingEnabled(CpuRenderToFile, false);
+      _PhotoCaptureWarmupDone = true;
+    }
+    return 0;
+  }
+
   if ( !_PhotoRenderer )
     return 1;
-
-  const int targetPasses = std::max(1, _PhotoSettings._TargetPasses);
   const int completedBefore = static_cast<int>(_PhotoRenderer -> GetNbCompleteFrames());
   const bool willFinishThisFrame = _PhotoCaptureWarmupDone && ( ( completedBefore + 1 ) >= targetPasses );
   if ( willFinishThisFrame && _PhotoSettings._Denoise )
@@ -1686,10 +1767,35 @@ int FpsGameApp::InitializeRenderer()
   }
 
   Renderer * newRenderer = nullptr;
-  if ( FpsRendererMode::Software == _GameSettings._RendererMode )
-    newRenderer = new SoftwareRasterizer(*_Scene, _Settings);
+  _VkDeferredPtr     = nullptr;
+  _VkSoftwareBlitPtr = nullptr;
+
+  if ( _UseVulkan )
+  {
+    if ( FpsRendererMode::Software == _GameSettings._RendererMode )
+    {
+      auto * sw = new SoftwareRasterizer(*_Scene, _Settings);
+      auto blit = std::make_unique<Render::SoftwareBlitPass>();
+      if ( _VkBridge.GetDevice() )
+        blit->InitializeVulkan(*_VkBridge.GetDevice(), _VkBridge.GetCompiler(), _VkBridge.GetSwapchainFormat());
+      _VkSoftwareBlitPtr = blit.get();
+      sw->SetPresenter(std::move(blit));
+      newRenderer = sw;
+    }
+    else
+    {
+      auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
+      _VkDeferredPtr = vkDef;
+      newRenderer    = vkDef;
+    }
+  }
   else
-    newRenderer = new DeferredRenderer(*_Scene, _Settings);
+  {
+    if ( FpsRendererMode::Software == _GameSettings._RendererMode )
+      newRenderer = new SoftwareRasterizer(*_Scene, _Settings);
+    else
+      newRenderer = new DeferredRenderer(*_Scene, _Settings);
+  }
 
   if ( !newRenderer )
     return 1;
@@ -2257,7 +2363,8 @@ int FpsGameApp::ProcessInput()
   _KeyInput.ClearLastEvents();
   _MouseInput.ClearLastEvents(curMouseX, curMouseY);
 
-  glfwPollEvents();
+  if ( !_UseVulkan )
+    glfwPollEvents();
   return 0;
 }
 
@@ -2276,6 +2383,10 @@ int FpsGameApp::UpdateGame()
     _ReloadScene = false;
     _ReloadBoids = false;
     _Renderer.reset();
+    _VkDeferredPtr     = nullptr;
+    _VkSoftwareBlitPtr = nullptr;
+    if ( _UseVulkan )
+      _VkBridge.ResetScene();
     if ( 0 != InitializeScene() )
     {
       EndCpuTiming(CpuUpdateGame);
@@ -2533,13 +2644,10 @@ int FpsGameApp::DrawHelpUI()
 }
 
 // ----------------------------------------------------------------------------
-// DrawUI
+// DrawUIContent
 // ----------------------------------------------------------------------------
-int FpsGameApp::DrawUI()
+int FpsGameApp::DrawUIContent()
 {
-  ImGui_ImplOpenGL3_NewFrame();
-  ImGui_ImplGlfw_NewFrame();
-  ImGui::NewFrame();
   ImGuizmo::BeginFrame();
 
   if ( _ShowMenuBar )
@@ -2571,12 +2679,24 @@ int FpsGameApp::DrawUI()
   DrawHelpUI();
 
   _MenuInput.Clear();
+  ApplyHudRequests(hudContext);
+  return _ExitToTestSelection ? 1 : 0;
+}
+
+// ----------------------------------------------------------------------------
+// DrawUI
+// ----------------------------------------------------------------------------
+int FpsGameApp::DrawUI()
+{
+  ImGui_ImplOpenGL3_NewFrame();
+  ImGui_ImplGlfw_NewFrame();
+  ImGui::NewFrame();
+
+  const int result = DrawUIContent();
 
   ImGui::Render();
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-  ApplyHudRequests(hudContext);
-  return _ExitToTestSelection ? 1 : 0;
+  return result;
 }
 
 // ----------------------------------------------------------------------------
@@ -3173,6 +3293,207 @@ int FpsGameApp::Run()
   glfwSetDropCallback(_MainWindow.get(), nullptr);
 
   return ret;
+}
+
+// ----------------------------------------------------------------------------
+// Vulkan 1.3 AppHost Lifecycle
+// ----------------------------------------------------------------------------
+int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
+{
+  if ( !_MainWindow || !ioContext._GpuDevice || !ioContext._GpuSwapchain )
+  {
+    std::cerr << "FpsGameApp::OnInitVulkan failed: missing Vulkan context." << std::endl;
+    return 1;
+  }
+
+  _UseVulkan = true;
+
+  std::string err;
+  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
+  {
+    std::cerr << "FpsGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
+    return 1;
+  }
+
+  ImGuiIO & io = ImGui::GetIO();
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  _Hud.Initialize();
+
+  GLFWwindow * win = _MainWindow.get();
+  ImGui_ImplGlfw_RestoreCallbacks(win);
+  glfwSetWindowTitle(win, "RTRT - FPS Game (Vulkan 1.3)");
+  glfwSetWindowUserPointer(win, this);
+  glfwSetFramebufferSizeCallback(win, FpsGameApp::FramebufferSizeCallback);
+  glfwSetMouseButtonCallback(win, FpsGameApp::MouseButtonCallback);
+  glfwSetScrollCallback(win, FpsGameApp::MouseScrollCallback);
+  glfwSetKeyCallback(win, FpsGameApp::KeyCallback);
+  glfwSetDropCallback(win, FpsGameApp::DropCallback);
+  ImGui_ImplGlfw_InstallCallbacks(win);
+
+  glfwSetWindowSize(win, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
+  SyncFramebufferResolution();
+
+  _Preferences.LoadFromFile(UserPreferences::GetDefaultFilePath("fps_preferences.json"));
+  Loc::SetLanguage(_Preferences._Language);
+  _Preferences.ApplyTo(_Settings, &_Audio);
+
+  if ( 0 != InitializeScene() )
+  {
+    std::cerr << "ERROR: FpsGameApp Vulkan scene initialization failed!" << std::endl;
+    return 1;
+  }
+
+  if ( 0 != InitializeRenderer() || !_Renderer )
+  {
+    std::cerr << "ERROR: FpsGameApp Vulkan renderer initialization failed!" << std::endl;
+    return 1;
+  }
+
+  _Audio.Initialize();
+  InitializeSoundBank();
+
+  if ( _StartInGameRequested || _SmokePhotoMode )
+    StartGame();
+
+  if ( _AutomaticBenchmark )
+    StartBenchmark();
+
+  _CPUTime = glfwGetTime();
+  return 0;
+}
+
+void FpsGameApp::OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime )
+{
+  (void)iDeltaTime;
+  UpdateCPUTime();
+  ResetCpuTimings();
+
+  if ( 0 != UpdateGame() )
+  {
+    ioContext._ShouldQuit = true;
+    return;
+  }
+
+  BeginCpuTiming(CpuProcessInput);
+  if ( 0 != ProcessInput() )
+  {
+    EndCpuTiming(CpuProcessInput);
+    ioContext._ShouldQuit = true;
+    return;
+  }
+  EndCpuTiming(CpuProcessInput);
+
+  // Optional automated zero-reload Photo Mode + OIDN 2.5 smoke verification
+  if ( _SmokePhotoMode && ( _NbRenderedFrames == 2u ) && ( FpsPhotoModeState::Inactive == _PhotoModeState ) )
+  {
+    _PhotoSettings._TargetPasses    = 2;
+    _PhotoSettings._SamplesPerPixel = 1;
+    _PhotoSettings._Bounces         = 2;
+    _PhotoSettings._Denoise         = true;
+    EnterPhotoMode();
+    StartPhotoCapture();
+  }
+
+  if ( ( FpsPhotoModeState::Capturing == _PhotoModeState ) && _VkPhotoRenderer )
+  {
+    UpdatePhotoCapture();
+  }
+  else if ( ( FpsPhotoModeState::Preview == _PhotoModeState ) && _VkPhotoRenderer )
+  {
+    SetCpuTimingEnabled(CpuRendererUpdate, false);
+    SetCpuTimingEnabled(CpuRenderToTexture, false);
+    SetCpuTimingEnabled(CpuRenderToFile, false);
+  }
+  else if ( _Renderer )
+  {
+    BeginCpuTiming(CpuRendererUpdate);
+    _Renderer -> Update();
+    EndCpuTiming(CpuRendererUpdate);
+
+    BeginCpuTiming(CpuRenderToTexture);
+    _Renderer -> RenderToTexture();
+    EndCpuTiming(CpuRenderToTexture);
+
+    BeginCpuTiming(CpuRenderToScreen);
+    _Renderer -> RenderToScreen();
+    EndCpuTiming(CpuRenderToScreen);
+
+    if ( _RenderToFile )
+    {
+      BeginCpuTiming(CpuRenderToFile);
+      _Renderer -> RenderToFile(_CaptureOutputPath);
+      EndCpuTiming(CpuRenderToFile);
+      _RenderToFile = false;
+    }
+    else
+    {
+      SetCpuTimingEnabled(CpuRenderToFile, false);
+    }
+
+    _Renderer -> Done();
+  }
+}
+
+void FpsGameApp::OnRenderUIVulkan( Framework::AppContext & ioContext )
+{
+  BeginCpuTiming(CpuDrawUI);
+  if ( 0 != DrawUIContent() )
+    ioContext._ShouldQuit = true;
+  EndCpuTiming(CpuDrawUI);
+}
+
+void FpsGameApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderGraph & ioGraph )
+{
+  const uint32_t w = static_cast<uint32_t>(std::max(1, ioContext._Width));
+  const uint32_t h = static_cast<uint32_t>(std::max(1, ioContext._Height));
+
+  if ( ( ( FpsPhotoModeState::Capturing == _PhotoModeState ) || ( FpsPhotoModeState::Preview == _PhotoModeState ) )
+    && _VkPhotoRenderer )
+  {
+    _VkPhotoRenderer->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
+  }
+  else if ( ( FpsRendererMode::Software == _GameSettings._RendererMode ) && _VkSoftwareBlitPtr )
+  {
+    _VkSoftwareBlitPtr->RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true);
+  }
+  else if ( _VkDeferredPtr )
+  {
+    _VkDeferredPtr->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
+  }
+
+  _DisplayedCpuTimings = _CpuTimings;
+  UpdateBenchmark();
+  if ( _AutomaticBenchmark && _Benchmark.IsCompleted() )
+    ioContext._ShouldQuit = true;
+
+  ++_NbRenderedFrames;
+  if ( ( _SmokeFrameLimit > 0u ) && ( _NbRenderedFrames >= _SmokeFrameLimit ) )
+    ioContext._ShouldQuit = true;
+}
+
+void FpsGameApp::OnShutdownVulkan( Framework::AppContext & ioContext )
+{
+  (void)ioContext;
+  SetMouseCaptured(false);
+
+  if ( _MainWindow )
+  {
+    ImGui_ImplGlfw_RestoreCallbacks(_MainWindow.get());
+    glfwSetFramebufferSizeCallback(_MainWindow.get(), nullptr);
+    glfwSetMouseButtonCallback(_MainWindow.get(), nullptr);
+    glfwSetScrollCallback(_MainWindow.get(), nullptr);
+    glfwSetKeyCallback(_MainWindow.get(), nullptr);
+    glfwSetDropCallback(_MainWindow.get(), nullptr);
+    ImGui_ImplGlfw_InstallCallbacks(_MainWindow.get());
+  }
+
+  _VkPhotoRenderer.reset();
+  _VkDeferredPtr     = nullptr;
+  _VkSoftwareBlitPtr = nullptr;
+  _Renderer.reset();
+  _VkBridge.Shutdown();
 }
 
 }

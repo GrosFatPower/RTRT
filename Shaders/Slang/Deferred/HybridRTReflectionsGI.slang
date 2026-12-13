@@ -34,9 +34,9 @@ struct HybridGiReflParamsGpu
   uint              _SamplerIdx;
   uint              _LightCount;
   uint              _FrameIndex;
-  uint              _Pad0;
-  uint              _Pad1;
-  uint              _Pad2;
+  uint              _EnvMapTexIdx;
+  uint              _EnvMapSamplerIdx;
+  float             _SkyRotationRad;
 
   GpuVertex *       _Vertices;
   uint *            _Indices;
@@ -60,7 +60,15 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
 {
   RayHit hit = iTracer.TraceClosest(iRay, 0xFFu);
   if ( !hit._Hit )
+  {
+    if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
+    {
+      SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
+      float2 eqUv = DirectionToEquirectUv(iRay._Direction, iP._SkyRotationRad);
+      return min(gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, 0.0f).rgb, float3(16.0f));
+    }
     return iP._BackgroundColor;
+  }
 
   HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
   GpuMaterialData mat = iP._Materials[surf._MaterialIndex];
@@ -74,15 +82,24 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   for ( uint li = 0u; li < iP._LightCount; ++li )
   {
     GpuLightData light = iP._Lights[li];
-    float3 toLight = light._Position - surf._WorldPos;
-    float  distSq  = max(dot(toLight, toLight), 1e-4f);
-    float  dist    = sqrt(distSq);
-    float3 L       = toLight / dist;
-    if ( dot(N, L) > 0.0f )
+    float3 L;
+    float3 rad;
+    if ( light._Type == 2u )
     {
-      float3 rad = light._Emission * light._Intensity / distSq;
-      col += EvaluateDirectPBR(mat._Albedo, mat._Metallic, mat._Roughness, N, V, L, rad);
+      float lenSq = dot(light._Position, light._Position);
+      L   = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+      rad = light._Emission * light._Intensity;
     }
+    else
+    {
+      float3 toLight = light._Position - surf._WorldPos;
+      float  distSq  = max(dot(toLight, toLight), 1e-4f);
+      float  dist    = sqrt(distSq);
+      L   = toLight / dist;
+      rad = light._Emission * light._Intensity / distSq;
+    }
+    if ( dot(N, L) > 0.0f )
+      col += EvaluateDirectPBR(mat._Albedo, mat._Metallic, mat._Roughness, N, V, L, rad);
   }
   return col;
 }

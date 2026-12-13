@@ -27,8 +27,8 @@ void PrintUsage( const char * iExeName )
   const char * exeName = ( iExeName && iExeName[0] ) ? iExeName : "RenderLab";
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
-  std::cout << "  --vulkan             Run RenderLab on the Vulkan 1.3 + Slang + Dual-RT backend" << std::endl;
-  std::cout << "  --opengl             Run RenderLab on the legacy OpenGL 4.1 backend (default)" << std::endl;
+  std::cout << "  --vulkan             Run RenderLab on the Vulkan 1.3 + Slang + Dual-RT backend (default)" << std::endl;
+  std::cout << "  --opengl             Run RenderLab on the legacy OpenGL 4.1 backend" << std::endl;
   std::cout << "  --scene <PATH>       Load initial scene/asset file (.scene, .world.json, .gltf, .obj)" << std::endl;
   std::cout << "  --smoke-frames <N>   Exit automatically after presenting N Vulkan frames (headless/CI)" << std::endl;
   std::cout << "  --help, -h           Show this help message" << std::endl;
@@ -43,7 +43,7 @@ int main( int iArgc, char ** iArgv )
 {
   RTRT::PathUtils::Initialize(( iArgc > 0 && iArgv ) ? iArgv[0] : nullptr);
 
-  bool useVulkan          = false;
+  bool useVulkan          = true;
   uint32_t smokeFrames    = 0u;
   std::string initialScene;
 

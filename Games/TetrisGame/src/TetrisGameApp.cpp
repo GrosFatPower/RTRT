@@ -4,6 +4,9 @@
 #include "PathTracer.h"
 #include "SoftwareRasterizer.h"
 
+#include <RTRT/Gpu/Device.h>
+#include <RTRT/Gpu/Swapchain.h>
+
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
 #include "backends/imgui_impl_opengl3.h"
@@ -1035,7 +1038,8 @@ void TetrisGameApp::SyncFramebufferResolution( bool iNotifyRenderer )
   _Settings._RenderResolution.x = static_cast<int>(baseRes.x * ( _Settings._RenderScale * 0.01f ));
   _Settings._RenderResolution.y = static_cast<int>(baseRes.y * ( _Settings._RenderScale * 0.01f ));
 
-  glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
+  if ( !_UseVulkan )
+    glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
 
   if ( iNotifyRenderer && _Renderer )
     _Renderer->Notify(DirtyState::RenderSettings);
@@ -1426,12 +1430,44 @@ int TetrisGameApp::InitializeRenderer()
   ApplyRendererDefaults();
 
   Renderer * newRenderer = nullptr;
-  if ( TetrisRendererMode::PathTracer == _RendererMode )
-    newRenderer = new PathTracer(*_Scene, _Settings);
-  else if ( TetrisRendererMode::Software == _RendererMode )
-    newRenderer = new SoftwareRasterizer(*_Scene, _Settings);
+  _VkDeferredPtr     = nullptr;
+  _VkPathTracerPtr   = nullptr;
+  _VkSoftwareBlitPtr = nullptr;
+
+  if ( _UseVulkan )
+  {
+    if ( TetrisRendererMode::PathTracer == _RendererMode )
+    {
+      auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
+      _VkPathTracerPtr = vkPt;
+      newRenderer      = vkPt;
+    }
+    else if ( TetrisRendererMode::Software == _RendererMode )
+    {
+      auto * sw = new SoftwareRasterizer(*_Scene, _Settings);
+      auto blit = std::make_unique<Render::SoftwareBlitPass>();
+      if ( _VkBridge.GetDevice() )
+        blit->InitializeVulkan(*_VkBridge.GetDevice(), _VkBridge.GetCompiler(), _VkBridge.GetSwapchainFormat());
+      _VkSoftwareBlitPtr = blit.get();
+      sw->SetPresenter(std::move(blit));
+      newRenderer = sw;
+    }
+    else
+    {
+      auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
+      _VkDeferredPtr = vkDef;
+      newRenderer    = vkDef;
+    }
+  }
   else
-    newRenderer = new DeferredRenderer(*_Scene, _Settings);
+  {
+    if ( TetrisRendererMode::PathTracer == _RendererMode )
+      newRenderer = new PathTracer(*_Scene, _Settings);
+    else if ( TetrisRendererMode::Software == _RendererMode )
+      newRenderer = new SoftwareRasterizer(*_Scene, _Settings);
+    else
+      newRenderer = new DeferredRenderer(*_Scene, _Settings);
+  }
 
   if ( !newRenderer )
     return 1;
@@ -2121,6 +2157,20 @@ int TetrisGameApp::UpdateGame( float iDeltaTime )
 }
 
 // ----------------------------------------------------------------------------
+// DrawUIContent
+// ----------------------------------------------------------------------------
+bool TetrisGameApp::DrawUIContent()
+{
+  bool requestExit = false;
+  _Hud.Draw(_AppState, _GameLogic[0], _SceneManager, *_Scene, _Renderer.get(), _Settings, _RendererMode,
+            _HandlingConfig, _MenuInput, _FrameRate, _DeltaTime, _NbRenderedFrames, _ReloadRenderer, requestExit);
+
+  CheckPendingMatchRequests();
+  _MenuInput.Clear();
+  return requestExit;
+}
+
+// ----------------------------------------------------------------------------
 // DrawUI
 // ----------------------------------------------------------------------------
 int TetrisGameApp::DrawUI()
@@ -2129,13 +2179,7 @@ int TetrisGameApp::DrawUI()
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
 
-  bool requestExit = false;
-  _Hud.Draw(_AppState, _GameLogic[0], _SceneManager, *_Scene, _Renderer.get(), _Settings, _RendererMode,
-            _HandlingConfig, _MenuInput, _FrameRate, _DeltaTime, _NbRenderedFrames, _ReloadRenderer, requestExit);
-
-  CheckPendingMatchRequests();
-  _MenuInput.Clear();
-
+  const bool requestExit = DrawUIContent();
   if ( requestExit && _MainWindow )
     glfwSetWindowShouldClose(_MainWindow.get(), GLFW_TRUE);
 
@@ -2251,6 +2295,147 @@ int TetrisGameApp::Run( const std::string & iCapturePath, int iMaxFrames )
   ImGui::DestroyContext();
 
   return 0;
+}
+
+// ----------------------------------------------------------------------------
+// Vulkan 1.3 AppHost Lifecycle
+// ----------------------------------------------------------------------------
+int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
+{
+  if ( !_MainWindow || !ioContext._GpuDevice || !ioContext._GpuSwapchain )
+  {
+    std::cerr << "TetrisGameApp::OnInitVulkan failed: missing Vulkan context." << std::endl;
+    return 1;
+  }
+
+  _UseVulkan = true;
+
+  std::string err;
+  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
+  {
+    std::cerr << "TetrisGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
+    return 1;
+  }
+
+  ImGuiIO & io = ImGui::GetIO();
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  _Hud.Initialize();
+  _Hud.SetGamepadInputs(&_GamepadInputs[0], &_GamepadInputs[1]);
+  _Hud.SetPlayerLogics(_GameLogic);
+  _Hud.SetMultiplayerState(&_MpState);
+  _Hud.SetNetSession(&_NetSession);
+  _Hud.SetAudioEngine(&_Audio);
+
+  GLFWwindow * win = _MainWindow.get();
+  ImGui_ImplGlfw_RestoreCallbacks(win);
+  glfwSetWindowUserPointer(win, this);
+  glfwSetKeyCallback(win, KeyCallback);
+  glfwSetMouseButtonCallback(win, MouseButtonCallback);
+  glfwSetScrollCallback(win, MouseScrollCallback);
+  glfwSetFramebufferSizeCallback(win, FramebufferSizeCallback);
+  ImGui_ImplGlfw_InstallCallbacks(win);
+
+  if ( 0 != InitializeScene() )
+    return 1;
+  if ( 0 != InitializeRenderer() )
+    return 1;
+
+  _Audio.Initialize();
+  InitializeSoundBank();
+
+  if ( _Preferences.LoadFromFile( TetrisPreferences::GetDefaultFilePath() ) )
+  {
+    _Preferences.ApplyTo( _Settings, &_Audio );
+    _Preferences.ApplyToTetris( _SceneManager, *_Scene, _HandlingConfig, _GameLogic[0], _RendererMode );
+    if ( _Preferences._RendererMode != TetrisRendererMode::Deferred )
+      SetRendererMode( _Preferences._RendererMode );
+    if ( _Preferences._FullScreen && _MainWindow && ( _SmokeFrameLimit == 0u ) && _CapturePath.empty() )
+      SetFullscreen( true );
+  }
+
+  SyncFramebufferResolution(true);
+  _LastTime = glfwGetTime();
+  return 0;
+}
+
+void TetrisGameApp::OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime )
+{
+  (void)ioContext;
+  _DeltaTime = std::min(0.1, static_cast<double>(iDeltaTime));
+  _FrameRate = ( _DeltaTime > 0.0001 ) ? ( 1.0 / _DeltaTime ) : 60.0;
+  _FrameTime = _DeltaTime * 1000.0;
+
+  if ( _ReloadRenderer )
+  {
+    InitializeRenderer();
+    _ReloadRenderer = false;
+  }
+
+  ProcessInput();
+  UpdateGame(static_cast<float>(_DeltaTime));
+
+  if ( _Renderer )
+  {
+    _Renderer->Update();
+    _Renderer->RenderToTexture();
+    _Renderer->RenderToScreen();
+    _Renderer->Done();
+  }
+}
+
+void TetrisGameApp::OnRenderUIVulkan( Framework::AppContext & ioContext )
+{
+  if ( DrawUIContent() )
+    ioContext._ShouldQuit = true;
+}
+
+void TetrisGameApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderGraph & ioGraph )
+{
+  const uint32_t w = static_cast<uint32_t>(std::max(1, ioContext._Width));
+  const uint32_t h = static_cast<uint32_t>(std::max(1, ioContext._Height));
+
+  if ( ( TetrisRendererMode::PathTracer == _RendererMode ) && _VkPathTracerPtr )
+  {
+    _VkPathTracerPtr->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
+  }
+  else if ( ( TetrisRendererMode::Software == _RendererMode ) && _VkSoftwareBlitPtr )
+  {
+    _VkSoftwareBlitPtr->RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true);
+  }
+  else if ( _VkDeferredPtr )
+  {
+    _VkDeferredPtr->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
+  }
+
+  if ( !_CapturePath.empty() && ( _NbRenderedFrames >= 10u ) && _Renderer )
+  {
+    _Renderer->RenderToFile(_CapturePath);
+    ioContext._ShouldQuit = true;
+  }
+
+  ++_NbRenderedFrames;
+  if ( ( _SmokeFrameLimit > 0u ) && ( _NbRenderedFrames >= _SmokeFrameLimit ) )
+    ioContext._ShouldQuit = true;
+}
+
+void TetrisGameApp::OnShutdownVulkan( Framework::AppContext & ioContext )
+{
+  (void)ioContext;
+  if ( _MainWindow )
+  {
+    ImGui_ImplGlfw_RestoreCallbacks(_MainWindow.get());
+    glfwSetKeyCallback(_MainWindow.get(), nullptr);
+    glfwSetMouseButtonCallback(_MainWindow.get(), nullptr);
+    glfwSetScrollCallback(_MainWindow.get(), nullptr);
+    glfwSetFramebufferSizeCallback(_MainWindow.get(), nullptr);
+    ImGui_ImplGlfw_InstallCallbacks(_MainWindow.get());
+  }
+
+  _VkDeferredPtr     = nullptr;
+  _VkPathTracerPtr   = nullptr;
+  _VkSoftwareBlitPtr = nullptr;
+  _Renderer.reset();
+  _VkBridge.Shutdown();
 }
 
 }

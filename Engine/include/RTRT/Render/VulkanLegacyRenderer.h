@@ -1,0 +1,186 @@
+#ifndef _RTRT_Render_VulkanLegacyRenderer_
+#define _RTRT_Render_VulkanLegacyRenderer_
+
+#include "RTRT/Gpu/Device.h"
+#include "RTRT/Gpu/GpuTypes.h"
+#include "RTRT/Gpu/RenderGraph.h"
+#include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/DeferredPipeline.h"
+#include "RTRT/Render/GpuAccelStruct.h"
+#include "RTRT/Render/GpuScene.h"
+#include "RTRT/Render/PathTracerPipeline.h"
+
+#include "Renderer.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace RTRT::Render
+{
+
+// ----------------------------------------------------------------------------
+// VulkanSceneBridge
+// Owns the single shared GpuScene + GpuAccelStruct for an application so
+// gameplay (Hybrid RT Deferred) and Photo Mode / PathTracer share GPU geometry,
+// bindless textures, and BLAS/TLAS with zero reload.
+// ----------------------------------------------------------------------------
+
+class VulkanSceneBridge
+{
+public:
+
+  VulkanSceneBridge() = default;
+  ~VulkanSceneBridge();
+
+  VulkanSceneBridge( const VulkanSceneBridge & ) = delete;
+  VulkanSceneBridge & operator=( const VulkanSceneBridge & ) = delete;
+
+  bool Initialize(
+    Gpu::Device &        iDevice,
+    Gpu::SlangCompiler * iCompiler,
+    Gpu::Format          iSwapchainFormat,
+    std::string *        oError = nullptr );
+
+  void ResetScene();
+  void Shutdown();
+
+  bool IsInitialized() const { return _Initialized; }
+
+  bool SyncScene(
+    RTRT::Scene & iScene,
+    unsigned long iDirtyStates,
+    bool          iForceFullAccelForRayTracer = false );
+
+  Gpu::Device *        GetDevice()          const { return _Device; }
+  Gpu::SlangCompiler * GetCompiler()        const { return _Compiler; }
+  Gpu::Format          GetSwapchainFormat() const { return _SwapchainFormat; }
+
+  GpuScene &           GetGpuScene()              { return _GpuScene; }
+  const GpuScene &     GetGpuScene()        const { return _GpuScene; }
+  GpuAccelStruct &     GetAccelStruct()           { return _Accel; }
+  const GpuAccelStruct & GetAccelStruct()   const { return _Accel; }
+
+private:
+
+  Gpu::Device *        _Device          = nullptr;
+  Gpu::SlangCompiler * _Compiler        = nullptr;
+  Gpu::Format          _SwapchainFormat = Gpu::Format::BGRA8Unorm;
+  bool                 _Initialized     = false;
+  bool                 _SceneBoundOnce  = false;
+  bool                 _SkinnedDirtyForRt = false;
+  const RTRT::Scene *  _LastScenePtr    = nullptr;
+
+  GpuScene             _GpuScene;
+  GpuAccelStruct       _Accel;
+};
+
+// ----------------------------------------------------------------------------
+// VulkanDeferredRenderer
+// RTRT::Renderer adapter driving Vulkan 1.3 DeferredPipeline (MRT + Hybrid RT
+// Shadows / GI / Reflections + NrdDenoiser).
+// ----------------------------------------------------------------------------
+
+class VulkanDeferredRenderer final : public RTRT::Renderer
+{
+public:
+
+  VulkanDeferredRenderer(
+    RTRT::Scene &          iScene,
+    RTRT::RenderSettings & iSettings,
+    VulkanSceneBridge &    ioBridge );
+  ~VulkanDeferredRenderer() override;
+
+  int Initialize() override;
+  int Update() override;
+  int Done() override;
+
+  int RenderToTexture() override;
+  int RenderToScreen() override;
+  int RenderToFile( const std::filesystem::path & iFilePath ) override;
+  int ReadbackFinalColor( RenderImage & oImage ) override;
+  int GetRenderPassTimings( std::vector<RenderPassTiming> & oTimings ) const override;
+
+  void RecordVulkanFrame(
+    Gpu::RenderGraph & ioGraph,
+    Gpu::TextureHandle iOutputTarget,
+    uint32_t           iWidth,
+    uint32_t           iHeight );
+
+  void SetRtBackend( RayTraceBackend iBackend ) { _RtBackend = iBackend; }
+  RayTraceBackend GetRtBackend() const { return _RtBackend; }
+
+  DeferredPipeline & GetPipeline() { return _Pipeline; }
+
+private:
+
+  DeferredCameraData BuildCameraData( uint32_t iWidth, uint32_t iHeight );
+
+  VulkanSceneBridge &              _Bridge;
+  DeferredPipeline                 _Pipeline;
+  RayTraceBackend                  _RtBackend      = RayTraceBackend::Auto;
+  Mat4x4                           _PrevViewProj   = Mat4x4(1.0f);
+  bool                             _PrevValid      = false;
+  uint32_t                         _FrameCounter   = 0u;
+  mutable std::vector<std::string> _TimingNames;
+};
+
+// ----------------------------------------------------------------------------
+// VulkanPathTracerRenderer
+// RTRT::Renderer adapter driving Vulkan 1.3 Dual-RT Compute PathTracerPipeline
+// + Intel OIDN 2.5 on the shared VulkanSceneBridge (zero-reload Photo Mode!).
+// ----------------------------------------------------------------------------
+
+class VulkanPathTracerRenderer final : public RTRT::Renderer
+{
+public:
+
+  VulkanPathTracerRenderer(
+    RTRT::Scene &          iScene,
+    RTRT::RenderSettings & iSettings,
+    VulkanSceneBridge &    ioBridge );
+  ~VulkanPathTracerRenderer() override;
+
+  int Initialize() override;
+  int Update() override;
+  int Done() override;
+
+  int RenderToTexture() override;
+  int RenderToScreen() override;
+  int RenderToFile( const std::filesystem::path & iFilePath ) override;
+  int ReadbackFinalColor( RenderImage & oImage ) override;
+
+  void RecordVulkanFrame(
+    Gpu::RenderGraph & ioGraph,
+    Gpu::TextureHandle iOutputTarget,
+    uint32_t           iWidth,
+    uint32_t           iHeight );
+
+  unsigned int GetNbCompleteFrames() const { return _Pipeline.GetAccumulatedFrames(); }
+  bool HasDenoisedFilm() const { return _Pipeline.HasDenoisedFilm(); }
+
+  void SetPauseAccumulation( bool iPause ) { _PauseAccumulation = iPause; }
+  bool IsAccumulationPaused() const { return _PauseAccumulation; }
+
+  void SetRtBackend( RayTraceBackend iBackend );
+  RayTraceBackend GetRtBackend() const { return _RtBackend; }
+
+  PathTracerPipeline & GetPipeline() { return _Pipeline; }
+
+private:
+
+  PathTracerCameraData BuildCameraData( uint32_t iWidth, uint32_t iHeight ) const;
+
+  VulkanSceneBridge & _Bridge;
+  PathTracerPipeline  _Pipeline;
+  RayTraceBackend     _RtBackend          = RayTraceBackend::Auto;
+  bool                _PauseAccumulation  = false;
+  bool                _WantOidnAfterFrame = false;
+  int                 _LastBounces        = -1;
+  int                 _LastSpp            = -1;
+  float               _LastSkyRot         = 0.0f;
+};
+
+} // namespace RTRT::Render
+
+#endif // _RTRT_Render_VulkanLegacyRenderer_

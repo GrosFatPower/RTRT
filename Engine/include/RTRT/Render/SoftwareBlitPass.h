@@ -52,7 +52,8 @@ public:
     Gpu::RenderGraph & ioGraph,
     Gpu::TextureHandle iDstTarget,
     uint32_t           iDstWidth,
-    uint32_t           iDstHeight );
+    uint32_t           iDstHeight,
+    bool               iFlipY = false );
 
   Gpu::TextureHandle GetUploadedTexture() const { return _ColorTexture; }
   bool IsInitialized() const { return _Initialized; }

@@ -25,8 +25,12 @@ struct alignas(16) DeferredCameraGpu
   uint32_t _ToneMapping        = 1u;
   uint32_t _Width              = 0u;
   uint32_t _Height             = 0u;
+  uint32_t _EnvMapTexIdx       = 0xFFFFFFFFu;
+  uint32_t _EnvMapSamplerIdx   = 0u;
+  float    _SkyRotationRad     = 0.0f;
+  uint32_t _Pad0               = 0u;
 };
-static_assert(sizeof(DeferredCameraGpu) == 240u, "DeferredCameraGpu layout check");
+static_assert(sizeof(DeferredCameraGpu) == 256u, "DeferredCameraGpu layout check");
 
 struct GBufferPushParams
 {
@@ -99,9 +103,9 @@ struct alignas(16) HybridGiReflParamsGpu
   uint32_t _SamplerIdx         = 0u;
   uint32_t _LightCount         = 0u;
   uint32_t _FrameIndex         = 0u;
-  uint32_t _Pad0               = 0u;
-  uint32_t _Pad1               = 0u;
-  uint32_t _Pad2               = 0u;
+  uint32_t _EnvMapTexIdx       = 0xFFFFFFFFu;
+  uint32_t _EnvMapSamplerIdx   = 0u;
+  float    _SkyRotationRad     = 0.0f;
 
   uint64_t _VerticesAddr       = 0u;
   uint64_t _IndicesAddr        = 0u;
@@ -436,6 +440,8 @@ void DeferredPipeline::RecordFrame(
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
+  const GpuSceneAddresses & addr = iScene.GetAddresses();
+
   DeferredCameraGpu camGpu;
   camGpu._ViewProj           = iCamera._ViewProj;
   camGpu._InvViewProj        = iCamera._InvViewProj;
@@ -452,6 +458,9 @@ void DeferredPipeline::RecordFrame(
   camGpu._ToneMapping        = iCamera._ToneMapping ? 1u : 0u;
   camGpu._Width              = iWidth;
   camGpu._Height             = iHeight;
+  camGpu._EnvMapTexIdx       = iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu;
+  camGpu._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
+  camGpu._SkyRotationRad     = iCamera._SkyRotationRadians;
   _Device->UploadBuffer(_CameraBuffer, &camGpu, sizeof(camGpu));
 
   iScene.RecordSkinningPasses(ioGraph);
@@ -473,7 +482,6 @@ void DeferredPipeline::RecordFrame(
   const Gpu::TextureHandle rtDepth         = ioGraph.CreateTransientTexture(*_Device, "GBufferDepth",         makeTargetDesc(Gpu::Format::D32Float,    Gpu::TextureUsage::DepthStencilAttachment, "GBufferDepth"));
   const Gpu::TextureHandle rtHdr           = ioGraph.CreateTransientTexture(*_Device, "DeferredHDR",          makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "DeferredHDR"));
 
-  const GpuSceneAddresses & addr = iScene.GetAddresses();
   const uint64_t cameraAddr      = _Device->GetBufferDeviceAddress(_CameraBuffer);
   const uint32_t pointSamplerIdx = _Device->GetBindlessSamplerIndex(_PointSampler);
 
@@ -613,6 +621,9 @@ void DeferredPipeline::RecordFrame(
       gp._SamplerIdx         = pointSamplerIdx;
       gp._LightCount         = addr._LightCount;
       gp._FrameIndex         = iHybrid->_FrameIndex;
+      gp._EnvMapTexIdx       = iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu;
+      gp._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
+      gp._SkyRotationRad     = iCamera._SkyRotationRadians;
       gp._VerticesAddr       = addr._VerticesAddr;
       gp._IndicesAddr        = addr._IndicesAddr;
       gp._InstancesAddr      = addr._InstancesAddr;

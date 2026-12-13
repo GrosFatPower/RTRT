@@ -6,6 +6,7 @@
 #include "SoftwareRasterizer.h"
 
 #include <GL/glew.h>
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <chrono>
 #include <ctime>
@@ -130,6 +131,8 @@ std::string BenchmarkBuildMode()
 
 std::string BenchmarkGLString( GLenum iName )
 {
+  if ( !glfwGetCurrentContext() )
+    return "Vulkan 1.3";
   const GLubyte * value = glGetString(iName);
   return value ? reinterpret_cast<const char *>(value) : "";
 }

@@ -68,3 +68,13 @@ public float3 ReconstructWorldPosFromDepth( float2 iUv, float iDepth, float4x4 i
   float4 world = mul(iInvViewProj, ndc);
   return world.xyz / max(abs(world.w), 1e-6f);
 }
+
+public float2 DirectionToEquirectUv( float3 iDir, float iRotationRad )
+{
+  float3 d    = normalize(iDir);
+  float phi   = atan2(d.z, d.x) + iRotationRad;
+  float theta = acos(clamp(d.y, -1.0f, 1.0f));
+  float u     = frac(phi * (0.5f / kPi) + 0.5f);
+  float v     = saturate(theta / kPi);
+  return float2(u, v);
+}

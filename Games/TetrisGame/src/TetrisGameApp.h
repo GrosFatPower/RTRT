@@ -17,6 +17,11 @@
 #include "TetrisSceneManager.h"
 #include "TetrisTypes.h"
 
+#include <RTRT/Framework/App/AppHost.h>
+#include <RTRT/Render/SoftwareBlitPass.h>
+#include <RTRT/Render/VulkanLegacyRenderer.h>
+
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -65,6 +70,14 @@ public:
   int Run( const std::string & iCapturePath = "", int iMaxFrames = -1 );
 
   void SetStartInGame( bool iStartInGame ) { _AppState = iStartInGame ? TetrisAppState::InGame : TetrisAppState::TitleScreen; }
+  void SetCapturePath( const std::string & iPath ) { _CapturePath = iPath; }
+  void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
+
+  int  OnInitVulkan( Framework::AppContext & ioContext );
+  void OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime );
+  void OnRenderUIVulkan( Framework::AppContext & ioContext );
+  void OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderGraph & ioGraph );
+  void OnShutdownVulkan( Framework::AppContext & ioContext );
 
   void ToggleFullscreen();
   void SetFullscreen( bool iFullscreen );
@@ -105,6 +118,7 @@ protected:
   int ProcessInput();
   int UpdateGame( float iDeltaTime );
   int DrawUI();
+  bool DrawUIContent();
 
   void ResolvePlayerDevices();
   void PollGamepadForPlayer( GamepadInput & ioGamepad, TetrisInputState & ioInput, bool iInActiveGameplay );
@@ -172,6 +186,15 @@ protected:
   bool                        _IsMouseDragging   = false;
   double                      _LastMouseX        = 0.;
   double                      _LastMouseY        = 0.;
+
+  // Vulkan 1.3 backend state
+  bool                                   _UseVulkan         = false;
+  uint32_t                               _SmokeFrameLimit   = 0u;
+  std::string                            _CapturePath;
+  Render::VulkanSceneBridge              _VkBridge;
+  Render::VulkanDeferredRenderer *       _VkDeferredPtr     = nullptr;
+  Render::VulkanPathTracerRenderer *     _VkPathTracerPtr   = nullptr;
+  Render::SoftwareBlitPass *             _VkSoftwareBlitPtr = nullptr;
 };
 
 }

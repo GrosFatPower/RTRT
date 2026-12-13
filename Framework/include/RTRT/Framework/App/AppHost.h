@@ -30,7 +30,7 @@ struct AppHostConfig
   bool        _VSync               = true;
   bool        _Visible             = true;
   bool        _ManageImGuiInVulkan = true;
-  GraphicsApi _GraphicsApi         = GraphicsApi::OpenGL41;
+  GraphicsApi _GraphicsApi         = GraphicsApi::Vulkan13;
 };
 
 // ----------------------------------------------------------------------------

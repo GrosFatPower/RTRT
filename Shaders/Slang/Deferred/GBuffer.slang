@@ -19,8 +19,12 @@ struct DeferredCameraGpu
   float    _Far;
   float    _Exposure;
   uint     _ToneMapping;
+  uint     _Width;
+  uint     _Height;
+  uint     _EnvMapTexIdx;
+  uint     _EnvMapSamplerIdx;
+  float    _SkyRotationRad;
   uint     _Pad0;
-  uint     _Pad1;
 };
 
 struct GBufferPushParams
@@ -89,6 +93,7 @@ GBufferOut FSMain( VSOut iIn )
   GpuMaterialData mat = gPush._Materials[iIn._MaterialIndex];
 
   float3 albedo    = mat._Albedo;
+  float  alpha     = mat._Opacity;
   float  metallic  = mat._Metallic;
   float  roughness = mat._Roughness;
   float3 emission  = mat._Emission;
@@ -98,7 +103,13 @@ GBufferOut FSMain( VSOut iIn )
     float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
       .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
     albedo *= texColor.rgb;
+    alpha  *= texColor.a;
   }
+
+  if ( ( mat._AlphaMode == 2u ) && ( alpha < max(mat._AlphaCutoff, 0.05f) ) )
+    discard;
+  if ( ( mat._AlphaMode == 1u ) && ( mat._BaseColorTexIdx != 0xFFFFFFFFu ) && ( alpha < 0.15f ) )
+    discard;
 
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {

@@ -11,6 +11,8 @@ struct BlitPushParams
 {
   uint _TextureIdx;
   uint _SamplerIdx;
+  uint _FlipY;
+  uint _Pad0;
 };
 
 [[vk::push_constant]]
@@ -35,6 +37,7 @@ FullscreenVertexOutput VSMain( uint iVertexId : SV_VertexID )
 [shader("fragment")]
 float4 FSMain( FullscreenVertexOutput iIn ) : SV_Target0
 {
+  float2 uv = ( gPush._FlipY != 0u ) ? float2(iIn._Uv.x, 1.0f - iIn._Uv.y) : iIn._Uv;
   return gBindlessTextures[NonUniformResourceIndex(gPush._TextureIdx)]
-    .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], iIn._Uv);
+    .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], uv);
 }

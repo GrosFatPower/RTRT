@@ -25,15 +25,17 @@ namespace RTRT::Render
 
 struct DeferredCameraData
 {
-  Mat4x4   _ViewProj        = Mat4x4(1.0f);
-  Mat4x4   _InvViewProj     = Mat4x4(1.0f);
-  Mat4x4   _PrevViewProj    = Mat4x4(1.0f);
-  Vec3     _CameraPos       = Vec3(0.0f, 0.0f, 3.0f);
-  float    _Near            = 0.1f;
-  Vec3     _BackgroundColor = Vec3(0.05f, 0.08f, 0.14f);
-  float    _Far             = 200.0f;
-  float    _Exposure        = 1.0f;
-  bool     _ToneMapping     = true;
+  Mat4x4   _ViewProj           = Mat4x4(1.0f);
+  Mat4x4   _InvViewProj        = Mat4x4(1.0f);
+  Mat4x4   _PrevViewProj       = Mat4x4(1.0f);
+  Vec3     _CameraPos          = Vec3(0.0f, 0.0f, 3.0f);
+  float    _Near               = 0.1f;
+  Vec3     _BackgroundColor    = Vec3(0.05f, 0.08f, 0.14f);
+  float    _Far                = 200.0f;
+  float    _Exposure           = 1.0f;
+  bool     _ToneMapping        = true;
+  bool     _EnableSkybox       = true;
+  float    _SkyRotationRadians = 0.0f;
 };
 
 struct DeferredHybridSettings

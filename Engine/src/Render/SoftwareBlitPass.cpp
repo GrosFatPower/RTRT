@@ -13,8 +13,10 @@ struct BlitPushParams
 {
   uint32_t _TextureIdx = 0u;
   uint32_t _SamplerIdx = 0u;
+  uint32_t _FlipY      = 0u;
+  uint32_t _Pad0       = 0u;
 };
-static_assert(sizeof(BlitPushParams) == 8u, "BlitPushParams layout check");
+static_assert(sizeof(BlitPushParams) == 16u, "BlitPushParams layout check");
 
 } // namespace
 
@@ -270,7 +272,8 @@ void SoftwareBlitPass::RecordBlit(
   Gpu::RenderGraph & ioGraph,
   Gpu::TextureHandle iDstTarget,
   uint32_t           iDstWidth,
-  uint32_t           iDstHeight )
+  uint32_t           iDstHeight,
+  bool               iFlipY )
 {
   if ( !_Initialized || !_Device || !_ColorTexture.IsValid() || !iDstTarget.IsValid() )
     return;
@@ -279,6 +282,7 @@ void SoftwareBlitPass::RecordBlit(
   BlitPushParams push;
   push._TextureIdx = _Device->GetBindlessTextureIndex(_ColorTexture);
   push._SamplerIdx = _Device->GetBindlessSamplerIndex(_LinearSampler);
+  push._FlipY      = iFlipY ? 1u : 0u;
 
   ioGraph.AddGraphicsPass(
     "SoftwareBlit",

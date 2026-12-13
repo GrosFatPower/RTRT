@@ -15,6 +15,11 @@
 #include <unordered_map>
 #include <vector>
 
+namespace RTRT
+{
+class Scene;
+}
+
 namespace RTRT::Render
 {
 
@@ -44,6 +49,14 @@ public:
     const FramePacket &        iPacket,
     const Assets::Registry &   iRegistry,
     const World::EntityWorld * iWorld = nullptr );
+
+  // Direct incremental upload from legacy RTRT::Scene + DirtyState bitmask
+  // (used by FpsGame, TetrisGame, and RenderRegression during Phase 4 -> 5 transition)
+  bool SyncFromLegacyScene(
+    RTRT::Scene & iScene,
+    unsigned long iDirtyStates,
+    bool &        oOutNeedFullAccelBuild,
+    bool &        oOutNeedTlasUpdate );
 
   // Enqueues GPU compute skinning for active skinned instances this frame
   void RecordSkinningPasses( Gpu::RenderGraph & ioGraph );
@@ -149,6 +162,13 @@ private:
   std::unordered_map<uint64_t, uint32_t> _MaterialToIndex;
   std::unordered_map<uint64_t, uint32_t> _EntityToInstanceSlot;
   std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexOffset;
+
+  // Legacy Scene incremental sync state
+  std::vector<uint8_t>  _LegacyMeshSingleIndexed;
+  std::vector<uint32_t> _LegacyMeshIndexCounts;
+  std::vector<uint32_t> _LegacyMeshVertexCounts;
+  size_t                _LegacyTextureCount = 0u;
+  bool                  _LegacyEnvSynced    = false;
 
   bool _VerticesDirty   = false;
   bool _IndicesDirty    = false;

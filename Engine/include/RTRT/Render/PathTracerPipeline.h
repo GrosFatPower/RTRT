@@ -31,14 +31,16 @@ enum class RayTraceBackend : uint8_t
 
 struct PathTracerCameraData
 {
-  Vec3  _CameraPos       = Vec3(0.0f, 0.0f, 3.0f);
-  Vec3  _CameraForward   = Vec3(0.0f, 0.0f, -1.0f);
-  Vec3  _CameraRight     = Vec3(1.0f, 0.0f, 0.0f);
-  Vec3  _CameraUp        = Vec3(0.0f, 1.0f, 0.0f);
-  float _FovYDegrees     = 60.0f;
-  Vec3  _BackgroundColor = Vec3(0.05f, 0.08f, 0.14f);
-  float _Exposure        = 1.0f;
-  bool  _ToneMapping     = true;
+  Vec3  _CameraPos          = Vec3(0.0f, 0.0f, 3.0f);
+  Vec3  _CameraForward      = Vec3(0.0f, 0.0f, -1.0f);
+  Vec3  _CameraRight        = Vec3(1.0f, 0.0f, 0.0f);
+  Vec3  _CameraUp           = Vec3(0.0f, 1.0f, 0.0f);
+  float _FovYDegrees        = 60.0f;
+  Vec3  _BackgroundColor    = Vec3(0.05f, 0.08f, 0.14f);
+  float _Exposure           = 1.0f;
+  bool  _ToneMapping        = true;
+  bool  _EnableSkybox       = true;
+  float _SkyRotationRadians = 0.0f;
 };
 
 struct PathTracerSettings
@@ -100,6 +102,14 @@ public:
 
   // Runs OIDN 2.5 on the current GPU film + AOVs and uploads the denoised result for RecordPresent
   bool RunOidnDenoiseOnGpuFilm( std::string * oError = nullptr );
+
+  // Reads back the currently accumulated (or OIDN-denoised) GPU film and tone-maps to sRGB RGBA8
+  bool ReadbackPresentedRgba8(
+    float                  iExposure,
+    bool                   iToneMapping,
+    uint32_t &             oWidth,
+    uint32_t &             oHeight,
+    std::vector<uint8_t> & oSrgbRgba8 ) const;
 
   // Headless multi-frame render + optional OIDN 2.5 denoising
   bool RenderToCpuImage(

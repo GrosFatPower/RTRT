@@ -66,15 +66,27 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
   float3 worldPos = ReconstructWorldPosFromDepth(uv, depth, iP._InvViewProj);
 
   GpuLightData light = iP._Lights[0];
-  float3 toLight = light._Position - worldPos;
-  float  dist    = length(toLight);
-  if ( dist < 1e-4f )
+  float3 L;
+  float  maxT;
+  if ( light._Type == 2u ) // DistantLight
   {
-    iP._ShadowOut[pixelIdx] = 1.0f;
-    return;
+    float lenSq = dot(light._Position, light._Position);
+    L    = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+    maxT = 1e20f;
+  }
+  else
+  {
+    float3 toLight = light._Position - worldPos;
+    float  dist    = length(toLight);
+    if ( dist < 1e-4f )
+    {
+      iP._ShadowOut[pixelIdx] = 1.0f;
+      return;
+    }
+    L    = toLight / dist;
+    maxT = max(dist - 3e-3f, 1e-4f);
   }
 
-  float3 L = toLight / dist;
   if ( dot(N, L) <= 0.0f )
   {
     iP._ShadowOut[pixelIdx] = 0.0f;
@@ -85,7 +97,7 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
   shadowRay._Origin    = worldPos + N * 2e-3f;
   shadowRay._TMin      = 1e-4f;
   shadowRay._Direction = L;
-  shadowRay._TMax      = max(dist - 3e-3f, 1e-4f);
+  shadowRay._TMax      = maxT;
 
   bool occluded = iTracer.TraceAnyHit(shadowRay, 0xFFu);
   iP._ShadowOut[pixelIdx] = occluded ? 0.0f : 1.0f;

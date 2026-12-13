@@ -22,6 +22,10 @@ struct DeferredCameraGpu
   uint     _ToneMapping;
   uint     _Width;
   uint     _Height;
+  uint     _EnvMapTexIdx;
+  uint     _EnvMapSamplerIdx;
+  float    _SkyRotationRad;
+  uint     _Pad0;
 };
 
 struct LightingPushParams
@@ -68,7 +72,18 @@ float4 FSMain( VSOut iIn ) : SV_Target0
 
   float depth = gBindlessTextures[NonUniformResourceIndex(gPush._DepthTexIdx)].Sample(samp, iIn._Uv).r;
   if ( depth >= 0.99999f )
+  {
+    if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
+    {
+      SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(cam._EnvMapSamplerIdx)];
+      float3 farPos = ReconstructWorldPosFromDepth(iIn._Uv, 1.0f, cam._InvViewProj);
+      float3 skyDir = normalize(farPos - cam._CameraPos);
+      float2 eqUv   = DirectionToEquirectUv(skyDir, cam._SkyRotationRad);
+      float3 skyRad = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, 0.0f).rgb;
+      return float4(skyRad, 1.0f);
+    }
     return float4(cam._BackgroundColor, 1.0f);
+  }
 
   float4 albedoMetal   = gBindlessTextures[NonUniformResourceIndex(gPush._AlbedoMetalTexIdx)].Sample(samp, iIn._Uv);
   float4 normalRough   = gBindlessTextures[NonUniformResourceIndex(gPush._NormalRoughTexIdx)].Sample(samp, iIn._Uv);
@@ -91,16 +106,34 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( ( gPush._HybridFlags & 1u ) != 0u )
     shadowFactor = saturate(gPush._ShadowMask[pixelIdx]);
 
-  float3 color = emission + albedo * 0.02f;
+  float3 ambient = albedo * 0.03f;
+  if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
+  {
+    SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(cam._EnvMapSamplerIdx)];
+    float2 ambUv = DirectionToEquirectUv(N, cam._SkyRotationRad);
+    float3 envIrr = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)].SampleLevel(envSamp, ambUv, 0.0f).rgb;
+    ambient = albedo * (1.0f - metallic) * min(envIrr, float3(4.0f)) * 0.10f;
+  }
+  float3 color = emission + ambient;
 
   for ( uint i = 0u; i < gPush._LightCount; ++i )
   {
     GpuLightData light = gPush._Lights[i];
-    float3 toLight = light._Position - worldPos;
-    float  distSq  = max(dot(toLight, toLight), 1e-4f);
-    float3 L       = toLight * rsqrt(distSq);
-
-    float3 radiance = light._Emission * light._Intensity / distSq;
+    float3 L;
+    float3 radiance;
+    if ( light._Type == 2u ) // DistantLight
+    {
+      float lenSq = dot(light._Position, light._Position);
+      L = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+      radiance = light._Emission * light._Intensity;
+    }
+    else
+    {
+      float3 toLight = light._Position - worldPos;
+      float  distSq  = max(dot(toLight, toLight), 1e-4f);
+      L        = toLight * rsqrt(distSq);
+      radiance = light._Emission * light._Intensity / distSq;
+    }
     float vis = ( i == 0u ) ? shadowFactor : 1.0f;
     color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance) * vis;
   }

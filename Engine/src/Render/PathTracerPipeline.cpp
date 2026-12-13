@@ -45,7 +45,8 @@ struct alignas(16) PathTracerParamsGpu
   uint64_t _AccumRadianceAddr  = 0u;
   uint64_t _AlbedoAovAddr      = 0u;
   uint64_t _NormalAovAddr      = 0u;
-  uint64_t _Pad0               = 0u;
+  uint32_t _EnvMapTexIdx       = 0xFFFFFFFFu;
+  float    _SkyRotationRad     = 0.0f;
 };
 static_assert(sizeof(PathTracerParamsGpu) == 176u, "PathTracerParamsGpu layout check");
 
@@ -372,6 +373,8 @@ bool PathTracerPipeline::RecordFrame(
   params._AccumRadianceAddr  = _Device->GetBufferDeviceAddress(_AccumRadianceBuf);
   params._AlbedoAovAddr      = _Device->GetBufferDeviceAddress(_AlbedoAovBuf);
   params._NormalAovAddr      = _Device->GetBufferDeviceAddress(_NormalAovBuf);
+  params._EnvMapTexIdx       = iCamera._EnableSkybox ? sceneAddr._EnvMapTexIdx : 0xFFFFFFFFu;
+  params._SkyRotationRad     = iCamera._SkyRotationRadians;
 
   _Device->UploadBuffer(_ParamsBuffer, &params, sizeof(params));
 
@@ -478,6 +481,52 @@ bool PathTracerPipeline::RunOidnDenoiseOnGpuFilm( std::string * oError )
     return false;
 
   _HasDenoisedFilm = true;
+  return true;
+}
+
+bool PathTracerPipeline::ReadbackPresentedRgba8(
+  float                  iExposure,
+  bool                   iToneMapping,
+  uint32_t &             oWidth,
+  uint32_t &             oHeight,
+  std::vector<uint8_t> & oSrgbRgba8 ) const
+{
+  if ( !_Initialized || !_Device || ( _FilmWidth == 0u ) || ( _FilmHeight == 0u ) )
+    return false;
+
+  const Gpu::BufferHandle srcBuf = _HasDenoisedFilm ? _DenoisedRadianceBuf : _AccumRadianceBuf;
+  if ( !srcBuf.IsValid() )
+    return false;
+
+  _Device->WaitIdle();
+
+  const size_t pixelCount = static_cast<size_t>(_FilmWidth) * static_cast<size_t>(_FilmHeight);
+  const size_t byteSize   = pixelCount * sizeof(float) * 4u;
+  std::vector<float> linearRgba(pixelCount * 4u);
+  if ( !_Device->ReadbackBuffer(srcBuf, linearRgba.data(), byteSize) )
+    return false;
+
+  oWidth  = _FilmWidth;
+  oHeight = _FilmHeight;
+  oSrgbRgba8.resize(pixelCount * 4u);
+
+  for ( size_t i = 0u; i < pixelCount; ++i )
+  {
+    float r = linearRgba[i * 4u + 0u] * iExposure;
+    float g = linearRgba[i * 4u + 1u] * iExposure;
+    float b = linearRgba[i * 4u + 2u] * iExposure;
+    if ( iToneMapping )
+    {
+      r = ToneMapAcesChannel(r);
+      g = ToneMapAcesChannel(g);
+      b = ToneMapAcesChannel(b);
+    }
+    oSrgbRgba8[i * 4u + 0u] = LinearToSrgbU8(r);
+    oSrgbRgba8[i * 4u + 1u] = LinearToSrgbU8(g);
+    oSrgbRgba8[i * 4u + 2u] = LinearToSrgbU8(b);
+    oSrgbRgba8[i * 4u + 3u] = 255u;
+  }
+
   return true;
 }
 

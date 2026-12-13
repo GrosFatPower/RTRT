@@ -1168,7 +1168,8 @@ void DrawSharedRendererSettings( Scene & ioScene,
   ImGui::SameLine();
   if ( ImGui::Checkbox(Loc::Tr(LocId::Option_VSync), &ioSettings._VSync) )
   {
-    glfwSwapInterval(ioSettings._VSync ? 1 : 0);
+    if ( glfwGetCurrentContext() != nullptr )
+      glfwSwapInterval(ioSettings._VSync ? 1 : 0);
   }
   ImGui::SameLine();
   settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_ToneMapping), &ioSettings._ToneMapping);
@@ -1336,7 +1337,8 @@ void SetWindowFullscreen( GLFWwindow * iWindow, bool iFullscreen, RenderSettings
     ioSettings._FullScreen = false;
   }
 
-  glfwSwapInterval(ioSettings._VSync ? 1 : 0);
+  if ( glfwGetCurrentContext() != nullptr )
+    glfwSwapInterval(ioSettings._VSync ? 1 : 0);
 }
 
 // ----------------------------------------------------------------------------

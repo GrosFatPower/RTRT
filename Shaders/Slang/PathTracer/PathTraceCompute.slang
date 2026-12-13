@@ -49,6 +49,8 @@ struct PathTracerParamsGpu
   float4 *          _AccumRadiance;
   float4 *          _AlbedoAov;
   float4 *          _NormalAov;
+  uint              _EnvMapTexIdx;
+  float             _SkyRotationRad;
 };
 
 struct PathTracerPush
@@ -91,10 +93,17 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       RayHit hit = iTracer.TraceClosest(ray, 0xFFu);
       if ( !hit._Hit )
       {
-        radiance += throughput * iP._BackgroundColor;
+        float3 envRad = iP._BackgroundColor;
+        if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
+        {
+          SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+          float2 eqUv = DirectionToEquirectUv(ray._Direction, iP._SkyRotationRad);
+          envRad = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, 0.0f).rgb;
+        }
+        radiance += throughput * envRad;
         if ( ( bounce == 0u ) && ( s == 0u ) )
         {
-          primaryAlbedo = iP._BackgroundColor;
+          primaryAlbedo = clamp(envRad, float3(0.0f), float3(1.0f));
           primaryNormal = -ray._Direction;
         }
         break;
@@ -131,10 +140,25 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       for ( uint li = 0u; li < iP._LightCount; ++li )
       {
         GpuLightData light = iP._Lights[li];
-        float3 toLight = light._Position - surf._WorldPos;
-        float  distSq  = max(dot(toLight, toLight), 1e-4f);
-        float  dist    = sqrt(distSq);
-        float3 L       = toLight / dist;
+        float3 L;
+        float3 lightRad;
+        float  maxShadowT;
+        if ( light._Type == 2u ) // DistantLight
+        {
+          float lenSq = dot(light._Position, light._Position);
+          L          = ( lenSq > 1e-8f ) ? ( light._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+          lightRad   = light._Emission * light._Intensity;
+          maxShadowT = 1e20f;
+        }
+        else
+        {
+          float3 toLight = light._Position - surf._WorldPos;
+          float  distSq  = max(dot(toLight, toLight), 1e-4f);
+          float  dist    = sqrt(distSq);
+          L          = toLight / dist;
+          lightRad   = light._Emission * light._Intensity / distSq;
+          maxShadowT = max(dist - 2e-3f, 1e-4f);
+        }
 
         float NdotL = dot(N, L);
         if ( NdotL > 0.0f )
@@ -143,11 +167,10 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           shadowRay._Origin    = surf._WorldPos + N * 1e-3f;
           shadowRay._TMin      = 1e-4f;
           shadowRay._Direction = L;
-          shadowRay._TMax      = max(dist - 2e-3f, 1e-4f);
+          shadowRay._TMax      = maxShadowT;
 
           if ( !iTracer.TraceAnyHit(shadowRay, 0xFFu) )
           {
-            float3 lightRad = light._Emission * light._Intensity / distSq;
             radiance += throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad);
           }
         }

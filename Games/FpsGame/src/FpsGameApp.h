@@ -4,8 +4,11 @@
 #include "AudioEngine.h"
 #include "Boids.h"
 #include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/App/AppHost.h>
 #include <RTRT/Framework/Simulation/BoidWorldBinding.h>
 #include <RTRT/Render/Extractor.h>
+#include <RTRT/Render/SoftwareBlitPass.h>
+#include <RTRT/Render/VulkanLegacyRenderer.h>
 #include <RTRT/World/EntityWorld.h>
 #include "FpsGame.h"
 #include "FpsGameBenchmark.h"
@@ -44,6 +47,16 @@ public:
   virtual ~FpsGameApp();
 
   int Run();
+  void SetStartInGame( bool iStartInGame ) { _StartInGameRequested = iStartInGame; }
+  void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
+  void SetSmokePhotoMode( bool iEnable ) { _SmokePhotoMode = iEnable; }
+
+  int  OnInitVulkan( Framework::AppContext & ioContext );
+  void OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime );
+  void OnRenderUIVulkan( Framework::AppContext & ioContext );
+  void OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderGraph & ioGraph );
+  void OnShutdownVulkan( Framework::AppContext & ioContext );
+
   void EnableAutomaticSoftwareBenchmark( const std::string & iLabel,
                                          bool iSIMD,
                                          unsigned int iTileSize,
@@ -76,6 +89,7 @@ protected:
   int UpdateCPUTime();
 
   int DrawUI();
+  int DrawUIContent();
   int DrawMainMenuBar();
   int DrawHelpUI();
   void DrawDebugPanel();
@@ -229,6 +243,15 @@ protected:
   bool             _AutomaticBenchmarkSIMD = false;
   unsigned int     _AutomaticBenchmarkTileSize = 64;
   std::string      _AutomaticBenchmarkOptimization = "none";
+
+  bool                                              _UseVulkan            = false;
+  bool                                              _StartInGameRequested = false;
+  bool                                              _SmokePhotoMode       = false;
+  uint32_t                                          _SmokeFrameLimit      = 0u;
+  Render::VulkanSceneBridge                         _VkBridge;
+  Render::VulkanDeferredRenderer *                  _VkDeferredPtr        = nullptr;
+  Render::SoftwareBlitPass *                        _VkSoftwareBlitPtr    = nullptr;
+  std::unique_ptr<Render::VulkanPathTracerRenderer> _VkPhotoRenderer;
 };
 
 using Test6 = FpsGameApp;

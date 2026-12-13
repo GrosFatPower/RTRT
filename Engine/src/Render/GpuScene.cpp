@@ -1,5 +1,10 @@
 #include "RTRT/Render/GpuScene.h"
 
+#include "Mesh.h"
+#include "Renderer.h"
+#include "Scene.h"
+#include "Texture.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -176,6 +181,12 @@ void GpuScene::ClearScene()
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
 
+  _LegacyMeshSingleIndexed.clear();
+  _LegacyMeshIndexCounts.clear();
+  _LegacyMeshVertexCounts.clear();
+  _LegacyTextureCount = 0u;
+  _LegacyEnvSynced    = false;
+
   _VerticesDirty    = false;
   _IndicesDirty     = false;
   _SkinVertsDirty   = false;
@@ -245,6 +256,12 @@ void GpuScene::Shutdown()
   _MaterialToIndex.clear();
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
+
+  _LegacyMeshSingleIndexed.clear();
+  _LegacyMeshIndexCounts.clear();
+  _LegacyMeshVertexCounts.clear();
+  _LegacyTextureCount = 0u;
+  _LegacyEnvSynced    = false;
 
   _Addresses = GpuSceneAddresses{};
   _Device = nullptr;
@@ -430,6 +447,442 @@ bool GpuScene::SyncFromFramePacket(
       gl._DirV[2]     = l._DirV.z;
       gl._Area        = l._Area;
 
+      _CpuLights.push_back(gl);
+    }
+    _LightsDirty = true;
+  }
+
+  FlushGpuBuffers();
+  RefreshAddresses();
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// Incremental Synchronization from Legacy RTRT::Scene + DirtyState
+// ----------------------------------------------------------------------------
+
+bool GpuScene::SyncFromLegacyScene(
+  RTRT::Scene & iScene,
+  unsigned long iDirtyStates,
+  bool &        oOutNeedFullAccelBuild,
+  bool &        oOutNeedTlasUpdate )
+{
+  oOutNeedFullAccelBuild = false;
+  oOutNeedTlasUpdate     = false;
+
+  if ( !_Initialized || !_Device )
+    return false;
+
+  const auto & srcTextures  = iScene.GetTextures();
+  const auto & srcMeshes    = iScene.GetMeshes();
+  const auto & srcMaterials = iScene.GetMaterials();
+  const auto & srcInstances = iScene.GetMeshInstances();
+  const int    srcLightCnt  = iScene.GetNbLights();
+
+  const bool dirtyTextures  = ( iDirtyStates & static_cast<unsigned long>(DirtyState::Textures) ) != 0ul;
+  const bool dirtyEnvMap    = ( iDirtyStates & static_cast<unsigned long>(DirtyState::SceneEnvMap) ) != 0ul;
+  const bool dirtyMeshData  = ( iDirtyStates & static_cast<unsigned long>(DirtyState::SceneMeshData) ) != 0ul;
+  const bool dirtyMaterials = ( iDirtyStates & static_cast<unsigned long>(DirtyState::SceneMaterials) ) != 0ul;
+  const bool dirtyInstances = ( iDirtyStates & static_cast<unsigned long>(DirtyState::SceneInstances) ) != 0ul;
+  const bool dirtyLights    = ( iDirtyStates & static_cast<unsigned long>(DirtyState::SceneLights) ) != 0ul;
+
+  // 1. Textures (native resolution bindless upload)
+  if ( dirtyTextures || ( _LegacyTextureCount != srcTextures.size() ) )
+  {
+    const size_t startIdx = dirtyTextures ? 0u : _LegacyTextureCount;
+    for ( size_t t = startIdx; t < srcTextures.size(); ++t )
+    {
+      const RTRT::Texture * srcTex = srcTextures[t];
+      if ( !srcTex || ( srcTex->GetWidth() <= 0 ) || ( srcTex->GetHeight() <= 0 ) )
+        continue;
+
+      Assets::Texture tex;
+      tex._Name     = !srcTex->Filename().empty() ? srcTex->Filename() : ( "LegacyTex_" + std::to_string(t) );
+      tex._Width    = srcTex->GetWidth();
+      tex._Height   = srcTex->GetHeight();
+      tex._Channels = std::max(1, srcTex->GetNbComponents());
+
+      const size_t elemCount = static_cast<size_t>(tex._Width)
+        * static_cast<size_t>(tex._Height)
+        * static_cast<size_t>(tex._Channels);
+      if ( const unsigned char * uc = srcTex->GetUCData() )
+      {
+        tex._IsFloat = false;
+        tex._PixelsU8.assign(uc, uc + elemCount);
+      }
+      else if ( const float * fp = srcTex->GetFData() )
+      {
+        tex._IsFloat = true;
+        tex._PixelsF32.assign(fp, fp + elemCount);
+      }
+      else
+      {
+        continue;
+      }
+
+      const Core::TextureHandle handle(static_cast<uint32_t>(t + 1u), 1u);
+      UploadTextureAsset(handle, tex);
+    }
+    _LegacyTextureCount = srcTextures.size();
+  }
+
+  // 2. HDR Environment Map
+  if ( dirtyEnvMap || !_LegacyEnvSynced )
+  {
+    const RTRT::EnvMap & srcEnv = iScene.GetEnvMap();
+    if ( srcEnv.IsInitialized() && ( srcEnv.GetWidth() > 0 ) && ( srcEnv.GetHeight() > 0 ) && srcEnv.GetRawData() )
+    {
+      Assets::EnvMap env;
+      env._Name        = !srcEnv.Filename().empty() ? srcEnv.Filename() : "LegacyEnvMap";
+      env._Width       = srcEnv.GetWidth();
+      env._Height      = srcEnv.GetHeight();
+      env._TotalWeight = srcEnv.GetTotalWeight();
+      const size_t pxCount = static_cast<size_t>(env._Width) * static_cast<size_t>(env._Height);
+      env._RawRGB.assign(srcEnv.GetRawData(), srcEnv.GetRawData() + pxCount * 3u);
+      if ( srcEnv.GetCDF() )
+        env._CDF.assign(srcEnv.GetCDF(), srcEnv.GetCDF() + pxCount);
+
+      UploadEnvMapAsset(Core::EnvMapHandle(1u, 1u), env);
+    }
+    else
+    {
+      if ( _EnvMapTexture.IsValid() )    _Device->DestroyTexture(_EnvMapTexture);
+      if ( _EnvMapCdfTexture.IsValid() ) _Device->DestroyTexture(_EnvMapCdfTexture);
+      _EnvMapTexture    = Gpu::TextureHandle::Invalid();
+      _EnvMapCdfTexture = Gpu::TextureHandle::Invalid();
+    }
+    _LegacyEnvSynced = true;
+  }
+
+  // 3. Meshes (full pack on topology change; fast in-place vertex slice update on deformation/animation)
+  bool needFullMeshPack = ( _CpuMeshHeaders.size() != srcMeshes.size() )
+    || ( _LegacyMeshIndexCounts.size() != srcMeshes.size() )
+    || ( _LegacyMeshVertexCounts.size() != srcMeshes.size() );
+
+  if ( !needFullMeshPack && dirtyMeshData )
+  {
+    for ( size_t m = 0u; m < srcMeshes.size(); ++m )
+    {
+      const RTRT::Mesh * sm = srcMeshes[m];
+      const uint32_t idxCnt = sm ? static_cast<uint32_t>(sm->GetIndices().size()) : 0u;
+      const uint32_t vtxCnt = sm ? static_cast<uint32_t>(sm->GetVertices().size()) : 0u;
+      if ( ( idxCnt != _LegacyMeshIndexCounts[m] ) || ( vtxCnt != _LegacyMeshVertexCounts[m] ) )
+      {
+        needFullMeshPack = true;
+        break;
+      }
+    }
+  }
+
+  bool meshSlicesRebuilt = false;
+  if ( needFullMeshPack )
+  {
+    _CpuVertices.clear();
+    _CpuIndices.clear();
+    _CpuSkinVertices.clear();
+    _CpuMeshHeaders.clear();
+    _MeshToIndex.clear();
+    _LegacyMeshSingleIndexed.assign(srcMeshes.size(), 0u);
+    _LegacyMeshIndexCounts.assign(srcMeshes.size(), 0u);
+    _LegacyMeshVertexCounts.assign(srcMeshes.size(), 0u);
+
+    for ( size_t m = 0u; m < srcMeshes.size(); ++m )
+    {
+      RTRT::Mesh * sm = srcMeshes[m];
+      if ( !sm || sm->GetVertices().empty() || sm->GetIndices().empty() )
+      {
+        GpuMeshHeader emptyHdr = {};
+        _CpuMeshHeaders.push_back(emptyHdr);
+        continue;
+      }
+
+      const auto & verts   = sm->GetVertices();
+      const auto & norms   = sm->GetNormals();
+      const auto & uvs     = sm->GetUVs();
+      const auto & indices = sm->GetIndices();
+
+      _LegacyMeshIndexCounts[m]  = static_cast<uint32_t>(indices.size());
+      _LegacyMeshVertexCounts[m] = static_cast<uint32_t>(verts.size());
+
+      bool singleIndexed = ( norms.empty() || ( norms.size() == verts.size() ) )
+        && ( uvs.empty() || ( uvs.size() == verts.size() ) );
+      if ( singleIndexed )
+      {
+        for ( const Vec3i & idx : indices )
+        {
+          if ( ( idx.y >= 0 && idx.y != idx.x ) || ( idx.z >= 0 && idx.z != idx.x ) )
+          {
+            singleIndexed = false;
+            break;
+          }
+        }
+      }
+      _LegacyMeshSingleIndexed[m] = singleIndexed ? 1u : 0u;
+
+      const uint32_t vertexOffset = static_cast<uint32_t>(_CpuVertices.size());
+      const uint32_t indexOffset  = static_cast<uint32_t>(_CpuIndices.size());
+      uint32_t vertexCount = 0u;
+
+      if ( singleIndexed )
+      {
+        vertexCount = static_cast<uint32_t>(verts.size());
+        _CpuVertices.reserve(_CpuVertices.size() + vertexCount);
+        for ( uint32_t i = 0u; i < vertexCount; ++i )
+        {
+          GpuVertex v;
+          v._PosX = verts[i].x; v._PosY = verts[i].y; v._PosZ = verts[i].z;
+          if ( i < norms.size() ) { v._NormX = norms[i].x; v._NormY = norms[i].y; v._NormZ = norms[i].z; }
+          if ( i < uvs.size() )   { v._U = uvs[i].x;       v._V = uvs[i].y; }
+          _CpuVertices.push_back(v);
+        }
+        _CpuIndices.reserve(_CpuIndices.size() + indices.size());
+        for ( const Vec3i & idx : indices )
+          _CpuIndices.push_back(static_cast<uint32_t>(std::max(0, idx.x)));
+      }
+      else
+      {
+        vertexCount = static_cast<uint32_t>(indices.size());
+        _CpuVertices.reserve(_CpuVertices.size() + vertexCount);
+        _CpuIndices.reserve(_CpuIndices.size() + vertexCount);
+        for ( uint32_t i = 0u; i < vertexCount; ++i )
+        {
+          const Vec3i & idx = indices[i];
+          GpuVertex v;
+          if ( ( idx.x >= 0 ) && ( static_cast<size_t>(idx.x) < verts.size() ) )
+          {
+            const Vec3 & p = verts[static_cast<size_t>(idx.x)];
+            v._PosX = p.x; v._PosY = p.y; v._PosZ = p.z;
+          }
+          if ( ( idx.y >= 0 ) && ( static_cast<size_t>(idx.y) < norms.size() ) )
+          {
+            const Vec3 & n = norms[static_cast<size_t>(idx.y)];
+            v._NormX = n.x; v._NormY = n.y; v._NormZ = n.z;
+          }
+          if ( ( idx.z >= 0 ) && ( static_cast<size_t>(idx.z) < uvs.size() ) )
+          {
+            const Vec2 & uv = uvs[static_cast<size_t>(idx.z)];
+            v._U = uv.x; v._V = uv.y;
+          }
+          _CpuVertices.push_back(v);
+          _CpuIndices.push_back(i);
+        }
+      }
+
+      const AABB<Vec3> & bb = sm->GetBoundingBox();
+      GpuMeshHeader hdr;
+      hdr._VertexOffset = vertexOffset;
+      hdr._VertexCount  = vertexCount;
+      hdr._IndexOffset  = indexOffset;
+      hdr._IndexCount   = static_cast<uint32_t>(indices.size());
+      hdr._BoundsMin[0] = bb._Low.x;  hdr._BoundsMin[1] = bb._Low.y;  hdr._BoundsMin[2] = bb._Low.z;
+      hdr._BoundsMax[0] = bb._High.x; hdr._BoundsMax[1] = bb._High.y; hdr._BoundsMax[2] = bb._High.z;
+      _CpuMeshHeaders.push_back(hdr);
+    }
+
+    _VerticesDirty         = true;
+    _IndicesDirty          = true;
+    _MeshHeadersDirty      = true;
+    meshSlicesRebuilt      = true;
+    oOutNeedFullAccelBuild = true;
+  }
+  else if ( dirtyMeshData )
+  {
+    bool anyNonSkinnedUpdated = false;
+    bool hasAnyDynamicFlag    = false;
+    for ( const RTRT::Mesh * sm : srcMeshes )
+    {
+      if ( sm && sm->IsDynamic() )
+      {
+        hasAnyDynamicFlag = true;
+        break;
+      }
+    }
+
+    for ( size_t m = 0u; m < srcMeshes.size(); ++m )
+    {
+      const RTRT::Mesh * sm = srcMeshes[m];
+      if ( !sm || sm->GetVertices().empty() || sm->GetIndices().empty() )
+        continue;
+      if ( hasAnyDynamicFlag && !sm->IsDynamic() )
+        continue;
+
+      GpuMeshHeader & hdr  = _CpuMeshHeaders[m];
+      const auto & verts   = sm->GetVertices();
+      const auto & norms   = sm->GetNormals();
+      const auto & uvs     = sm->GetUVs();
+      const auto & indices = sm->GetIndices();
+
+      if ( _LegacyMeshSingleIndexed[m] != 0u )
+      {
+        for ( uint32_t i = 0u; i < hdr._VertexCount; ++i )
+        {
+          GpuVertex & dst = _CpuVertices[hdr._VertexOffset + i];
+          dst._PosX = verts[i].x; dst._PosY = verts[i].y; dst._PosZ = verts[i].z;
+          if ( i < norms.size() ) { dst._NormX = norms[i].x; dst._NormY = norms[i].y; dst._NormZ = norms[i].z; }
+          if ( i < uvs.size() )   { dst._U = uvs[i].x;       dst._V = uvs[i].y; }
+        }
+      }
+      else
+      {
+        for ( uint32_t i = 0u; i < hdr._VertexCount; ++i )
+        {
+          const Vec3i & idx = indices[i];
+          GpuVertex & dst = _CpuVertices[hdr._VertexOffset + i];
+          if ( ( idx.x >= 0 ) && ( static_cast<size_t>(idx.x) < verts.size() ) )
+          {
+            const Vec3 & p = verts[static_cast<size_t>(idx.x)];
+            dst._PosX = p.x; dst._PosY = p.y; dst._PosZ = p.z;
+          }
+          if ( ( idx.y >= 0 ) && ( static_cast<size_t>(idx.y) < norms.size() ) )
+          {
+            const Vec3 & n = norms[static_cast<size_t>(idx.y)];
+            dst._NormX = n.x; dst._NormY = n.y; dst._NormZ = n.z;
+          }
+        }
+      }
+
+      const AABB<Vec3> & bb = sm->GetBoundingBox();
+      hdr._BoundsMin[0] = bb._Low.x;  hdr._BoundsMin[1] = bb._Low.y;  hdr._BoundsMin[2] = bb._Low.z;
+      hdr._BoundsMax[0] = bb._High.x; hdr._BoundsMax[1] = bb._High.y; hdr._BoundsMax[2] = bb._High.z;
+
+      _VerticesDirty    = true;
+      _MeshHeadersDirty = true;
+      if ( !sm->IsSkinned() )
+        anyNonSkinnedUpdated = true;
+    }
+
+    if ( anyNonSkinnedUpdated )
+      oOutNeedFullAccelBuild = true;
+  }
+
+  // 4. Materials
+  if ( dirtyMaterials || dirtyTextures || ( _CpuMaterials.size() != srcMaterials.size() ) )
+  {
+    auto resolveLegacyTex = [&]( float iTexId ) -> uint32_t
+    {
+      const int idx = static_cast<int>(iTexId);
+      if ( ( idx < 0 ) || ( static_cast<size_t>(idx) >= srcTextures.size() ) )
+        return Gpu::Device::kInvalidBindlessIndex;
+      return GetBindlessTextureIndex(Core::TextureHandle(static_cast<uint32_t>(idx + 1), 1u));
+    };
+
+    _CpuMaterials.resize(srcMaterials.size());
+    for ( size_t i = 0u; i < srcMaterials.size(); ++i )
+    {
+      const RTRT::Material & sm = srcMaterials[i];
+      GpuMaterialData gm;
+      gm._Albedo[0]        = sm._Albedo.x;
+      gm._Albedo[1]        = sm._Albedo.y;
+      gm._Albedo[2]        = sm._Albedo.z;
+      gm._Metallic         = sm._Metallic;
+      gm._Emission[0]      = sm._Emission.x;
+      gm._Emission[1]      = sm._Emission.y;
+      gm._Emission[2]      = sm._Emission.z;
+      gm._Roughness        = sm._Roughness;
+      gm._MediumColor[0]   = sm._MediumColor.x;
+      gm._MediumColor[1]   = sm._MediumColor.y;
+      gm._MediumColor[2]   = sm._MediumColor.z;
+      gm._MediumDensity    = sm._MediumDensity;
+      gm._Anisotropic      = sm._Anisotropic;
+      gm._Subsurface       = sm._Subsurface;
+      gm._SpecTint         = sm._SpecTint;
+      gm._Sheen            = sm._Sheen;
+      gm._SheenTint        = sm._SheenTint;
+      gm._Clearcoat        = sm._Clearcoat;
+      gm._ClearcoatGloss   = sm._ClearcoatGloss;
+      gm._SpecTrans        = sm._SpecTrans;
+      gm._IOR              = sm._IOR;
+      gm._Opacity          = sm._Opacity;
+      gm._AlphaCutoff      = sm._AlphaCutoff;
+      gm._Reflectance      = sm._Reflectance;
+      gm._BaseColorTexIdx  = resolveLegacyTex(sm._BaseColorTexId);
+      gm._MetalRoughTexIdx = resolveLegacyTex(sm._MetallicRoughnessTexID);
+      gm._NormalTexIdx     = resolveLegacyTex(sm._NormalMapTexID);
+      gm._EmissionTexIdx   = resolveLegacyTex(sm._EmissionMapTexID);
+      gm._AlphaMode        = static_cast<uint32_t>(MaterialAlphaMode(sm));
+      gm._MediumType       = static_cast<uint32_t>(std::max(0, static_cast<int>(sm._MediumType + 0.5f)));
+      gm._MediumAnisotropy = sm._MediumAnisotropy;
+      gm._Flags            = 0u;
+      _CpuMaterials[i]     = gm;
+    }
+    _MaterialsDirty = true;
+  }
+
+  // 5. MeshInstances
+  if ( dirtyInstances || meshSlicesRebuilt || ( _CpuInstances.size() != srcInstances.size() ) )
+  {
+    const size_t prevCount = _CpuInstances.size();
+    std::vector<Mat4x4> prevMatrices(srcInstances.size(), Mat4x4(1.0f));
+    for ( size_t i = 0u; i < srcInstances.size(); ++i )
+      prevMatrices[i] = ( i < prevCount ) ? _CpuInstances[i]._WorldMatrix : srcInstances[i]._Transform;
+
+    _CpuInstances.resize(srcInstances.size());
+    for ( size_t i = 0u; i < srcInstances.size(); ++i )
+    {
+      const RTRT::MeshInstance & si = srcInstances[i];
+      const uint32_t meshIdx = ( si._MeshID >= 0 && static_cast<size_t>(si._MeshID) < _CpuMeshHeaders.size() )
+        ? static_cast<uint32_t>(si._MeshID)
+        : 0xFFFFFFFFu;
+      const uint32_t matIdx = ( si._MaterialID >= 0 && static_cast<size_t>(si._MaterialID) < _CpuMaterials.size() )
+        ? static_cast<uint32_t>(si._MaterialID)
+        : 0u;
+
+      GpuInstanceData gi;
+      gi._WorldMatrix     = si._Transform;
+      gi._PrevWorldMatrix = prevMatrices[i];
+      gi._MaterialIndex   = matIdx;
+      gi._RayTraceMask    = 0xFFu;
+      gi._Flags           = 1u;
+
+      if ( meshIdx != 0xFFFFFFFFu )
+      {
+        const GpuMeshHeader & hdr = _CpuMeshHeaders[meshIdx];
+        gi._MeshIndex    = meshIdx;
+        gi._VertexOffset = hdr._VertexOffset;
+        gi._IndexOffset  = hdr._IndexOffset;
+        gi._IndexCount   = hdr._IndexCount;
+        gi._Visible      = ( si._Visible && ( hdr._IndexCount > 0u ) ) ? 1u : 0u;
+      }
+      else
+      {
+        gi._Visible = 0u;
+      }
+
+      _CpuInstances[i] = gi;
+    }
+
+    _InstancesDirty    = true;
+    oOutNeedTlasUpdate = !oOutNeedFullAccelBuild;
+  }
+
+  // 6. Lights
+  if ( dirtyLights || ( _CpuLights.size() != static_cast<size_t>(std::max(0, srcLightCnt)) ) )
+  {
+    _CpuLights.clear();
+    _CpuLights.reserve(static_cast<size_t>(std::max(0, srcLightCnt)));
+    for ( int i = 0; i < srcLightCnt; ++i )
+    {
+      const RTRT::Light * sl = iScene.GetLight(static_cast<unsigned int>(i));
+      if ( !sl )
+        continue;
+
+      GpuLightData gl;
+      gl._Position[0] = sl->_Pos.x;
+      gl._Position[1] = sl->_Pos.y;
+      gl._Position[2] = sl->_Pos.z;
+      gl._Type        = static_cast<uint32_t>(std::max(0, static_cast<int>(sl->_Type + 0.5f)));
+      gl._Emission[0] = sl->_Emission.x;
+      gl._Emission[1] = sl->_Emission.y;
+      gl._Emission[2] = sl->_Emission.z;
+      gl._Intensity   = sl->_Intensity;
+      gl._DirU[0]     = sl->_DirU.x;
+      gl._DirU[1]     = sl->_DirU.y;
+      gl._DirU[2]     = sl->_DirU.z;
+      gl._Radius      = sl->_Radius;
+      gl._DirV[0]     = sl->_DirV.x;
+      gl._DirV[1]     = sl->_DirV.y;
+      gl._DirV[2]     = sl->_DirV.z;
+      gl._Area        = sl->_Area;
       _CpuLights.push_back(gl);
     }
     _LightsDirty = true;
