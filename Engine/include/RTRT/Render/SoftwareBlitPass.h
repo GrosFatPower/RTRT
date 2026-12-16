@@ -53,7 +53,10 @@ public:
     Gpu::TextureHandle iDstTarget,
     uint32_t           iDstWidth,
     uint32_t           iDstHeight,
-    bool               iFlipY = false );
+    bool               iFlipY            = false,
+    float              iExposure         = 1.0f,
+    bool               iApplyPostProcess = false,
+    bool               iToneMapping      = false );
 
   Gpu::TextureHandle GetUploadedTexture() const { return _ColorTexture; }
   bool IsInitialized() const { return _Initialized; }

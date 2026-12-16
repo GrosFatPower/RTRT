@@ -28,6 +28,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <thread>
 
 namespace RTRT
 {
@@ -105,6 +106,8 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   _PtSettings._Backend         = Render::RayTraceBackend::Auto;
   _PtSettings._MaxBounces      = 4u;
   _PtSettings._SamplesPerFrame = 1u;
+
+  _SoftNbThreads = std::max(1u, std::thread::hardware_concurrency());
 
   if ( ioContext._Window )
   {
@@ -440,6 +443,7 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
     _SoftSettings._FXAA             = false;
     _SoftSettings._TiledRendering   = true;
     _SoftSettings._TileResolution   = Vec2i(64, 64);
+    _SoftSettings._NbThreads        = _SoftNbThreads;
 
     if ( !_CurrentScenePath.empty() )
     {
@@ -457,6 +461,7 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
       _SoftSettings._FXAA             = false;
       _SoftSettings._TiledRendering   = true;
       _SoftSettings._TileResolution   = Vec2i(64, 64);
+      _SoftSettings._NbThreads        = _SoftNbThreads;
     }
 
     _SoftRasterizer = std::make_unique<SoftwareRasterizer>(*_SoftScene, _SoftSettings);
@@ -748,6 +753,43 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
 {
   _LastDeltaTime = std::max(iDeltaTime, 1e-5f);
 
+  // Accumulate frame & GPU pass timings and refresh displayed values at ~4 Hz (every 0.25s)
+  _StatsAccumTime += _LastDeltaTime;
+  ++_StatsAccumFrames;
+  if ( _ActivePipeline == ActivePipeline::HybridDeferred )
+  {
+    const auto & curTimings = _Deferred.GetLastPassTimings();
+    if ( _StatsPassAccum.size() != curTimings.size() )
+    {
+      _StatsPassAccum = curTimings;
+    }
+    else
+    {
+      for ( size_t i = 0u; i < curTimings.size(); ++i )
+        _StatsPassAccum[i]._GpuMilliseconds += curTimings[i]._GpuMilliseconds;
+    }
+  }
+  else
+  {
+    _StatsPassAccum.clear();
+  }
+
+  constexpr float kStatsRefreshIntervalSec = 0.25f;
+  if ( ( _StatsAccumTime >= kStatsRefreshIntervalSec ) || ( _DisplayFps <= 0.0f ) )
+  {
+    const float invFrames = 1.0f / static_cast<float>(std::max(1u, _StatsAccumFrames));
+    _DisplayFps     = static_cast<float>(_StatsAccumFrames) / std::max(_StatsAccumTime, 1e-5f);
+    _DisplayFrameMs = ( _StatsAccumTime * invFrames ) * 1000.0f;
+
+    _DisplayPassTimings = _StatsPassAccum;
+    for ( Gpu::PassTiming & pt : _DisplayPassTimings )
+      pt._GpuMilliseconds *= static_cast<double>(invFrames);
+
+    _StatsAccumTime   = 0.0f;
+    _StatsAccumFrames = 0u;
+    _StatsPassAccum.clear();
+  }
+
   FinalizePendingScreenshot(ioContext);
 
   if ( !_PendingDroppedFiles.empty() )
@@ -816,8 +858,7 @@ void VulkanRenderLabApp::DrawRenderStatsPanel( const Framework::AppContext & iCo
     return;
   }
 
-  const double fps = static_cast<double>(ImGui::GetIO().Framerate);
-  RenderStatsUI::DrawFrameRateGraph(_StatsUiState, fps, static_cast<double>(_LastDeltaTime), _PresentedFrames);
+  RenderStatsUI::DrawFrameRateGraph(_StatsUiState, static_cast<double>(_DisplayFps), static_cast<double>(_LastDeltaTime), _PresentedFrames);
 
   ImGui::Separator();
   const char * modeLabel = "Hybrid RT Deferred";
@@ -829,7 +870,7 @@ void VulkanRenderLabApp::DrawRenderStatsPanel( const Framework::AppContext & iCo
   ImGui::Text("Renderer: %s", modeLabel);
   ImGui::Text("Window: %d x %d | Internal: %u x %u (%.2fx)",
     iContext._Width, iContext._Height, _LastRenderWidth, _LastRenderHeight, _RenderScale);
-  ImGui::Text("Frame Time: %.2f ms | Frames: %u", _LastDeltaTime * 1000.0f, _PresentedFrames);
+  ImGui::Text("FPS: %.1f | Frame Time: %.2f ms | Frames: %u", _DisplayFps, _DisplayFrameMs, _PresentedFrames);
 
   ImGui::Separator();
   ImGui::Text("Scene: %u entities | %u meshes | %u inst | %u mats | %u lights",
@@ -841,12 +882,11 @@ void VulkanRenderLabApp::DrawRenderStatsPanel( const Framework::AppContext & iCo
 
   if ( _ActivePipeline == ActivePipeline::HybridDeferred )
   {
-    const auto & timings = _Deferred.GetLastPassTimings();
-    if ( !timings.empty() )
+    if ( !_DisplayPassTimings.empty() )
     {
       ImGui::Separator();
-      ImGui::Text("GPU Pass Timings:");
-      for ( const Gpu::PassTiming & pt : timings )
+      ImGui::Text("GPU Pass Timings (avg):");
+      for ( const Gpu::PassTiming & pt : _DisplayPassTimings )
         ImGui::BulletText("%s: %.3f ms", pt._Name.c_str(), pt._GpuMilliseconds);
     }
   }
@@ -924,14 +964,18 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
 
     ImGui::Separator();
     const Gpu::DeviceFeatures & feat = ioContext._GpuDevice->GetFeatures();
-    ImGui::TextDisabled("Vulkan %u.%u | %s | %.1f FPS",
+    ImGui::TextDisabled("Vulkan %u.%u | %s | %.1f FPS (%.2f ms)",
       feat._ApiVersionMajor,
       feat._ApiVersionMinor,
       feat._DeviceName.c_str(),
-      ImGui::GetIO().Framerate);
+      _DisplayFps,
+      _DisplayFrameMs);
 
     ImGui::EndMainMenuBar();
   }
+
+  // Transparent central dockspace below the main menu bar so all panels can be docked to edges or tabbed together
+  ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
 
   if ( _ShowWorkbenchPanel )
   {
@@ -1080,6 +1124,16 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       else if ( _ActivePipeline == ActivePipeline::SoftwareRasterizer )
       {
         ImGui::Text("CPU SoftwareRasterizer Settings");
+        const int maxThreads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+        int threads = static_cast<int>(std::clamp(_SoftNbThreads, 1u, static_cast<uint32_t>(maxThreads)));
+        if ( ImGui::SliderInt("Worker Threads", &threads, 1, maxThreads) )
+        {
+          _SoftNbThreads = static_cast<uint32_t>(threads);
+          _SoftSettings._NbThreads = _SoftNbThreads;
+          if ( _SoftRasterizer )
+            _SoftRasterizer->Notify(DirtyState::RenderSettings);
+        }
+
         if ( _SoftRasterizer )
         {
           bool simd = _SoftRasterizer->GetEnableSIMD();
@@ -1351,7 +1405,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       if ( colorBuf.size() == static_cast<size_t>(rw) * static_cast<size_t>(rh) )
       {
         _SoftBlit.UploadColorBuffer(colorBuf.data(), static_cast<int>(rw), static_cast<int>(rh), true);
-        _SoftBlit.RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true);
+        _SoftBlit.RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true, _Exposure, true, _ToneMapping);
 
         if ( _ScreenshotRequested )
         {

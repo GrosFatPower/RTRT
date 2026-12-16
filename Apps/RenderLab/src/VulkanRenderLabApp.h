@@ -80,6 +80,14 @@ private:
   uint32_t                      _PresentedFrames = 0u;
   float                         _LastDeltaTime   = 0.016f;
 
+  // Smoothed / throttled stats display (~4 Hz) so numbers stay readable
+  float                         _StatsAccumTime   = 0.0f;
+  uint32_t                      _StatsAccumFrames = 0u;
+  float                         _DisplayFps       = 0.0f;
+  float                         _DisplayFrameMs   = 0.0f;
+  std::vector<Gpu::PassTiming>  _StatsPassAccum;
+  std::vector<Gpu::PassTiming>  _DisplayPassTimings;
+
   std::vector<std::string>      _SceneFiles;
   std::vector<std::string>      _SceneNames;
   int                           _CurrentSceneIdx = -1;
@@ -105,6 +113,7 @@ private:
   Render::Extractor                   _SoftExtractor;
   Render::SoftwareBlitPass            _SoftBlit;
   RenderSettings                      _SoftSettings;
+  uint32_t                            _SoftNbThreads  = 1u;
   bool                                _SoftSceneDirty = true;
 
   // Active camera & pipeline settings

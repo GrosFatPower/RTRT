@@ -11,12 +11,16 @@ namespace
 
 struct BlitPushParams
 {
-  uint32_t _TextureIdx = 0u;
-  uint32_t _SamplerIdx = 0u;
-  uint32_t _FlipY      = 0u;
-  uint32_t _Pad0       = 0u;
+  uint32_t _TextureIdx  = 0u;
+  uint32_t _SamplerIdx  = 0u;
+  uint32_t _FlipY       = 0u;
+  uint32_t _PostProcess = 0u;
+  float    _Exposure    = 1.0f;
+  uint32_t _Pad0        = 0u;
+  uint32_t _Pad1        = 0u;
+  uint32_t _Pad2        = 0u;
 };
-static_assert(sizeof(BlitPushParams) == 16u, "BlitPushParams layout check");
+static_assert(sizeof(BlitPushParams) == 32u, "BlitPushParams layout check");
 
 } // namespace
 
@@ -62,8 +66,9 @@ bool SoftwareBlitPass::InitializeVulkan(
     compiler = &localCompiler;
   }
 
-  const auto vs = compiler->CompileFile("Shaders/Slang/PostProcess/FullscreenBlit.slang", "VSMain", Gpu::ShaderStage::Vertex);
-  const auto fs = compiler->CompileFile("Shaders/Slang/PostProcess/FullscreenBlit.slang", "FSMain", Gpu::ShaderStage::Fragment);
+  const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/PostProcess" };
+  const auto vs = compiler->CompileFile("Shaders/Slang/PostProcess/FullscreenBlit.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
+  const auto fs = compiler->CompileFile("Shaders/Slang/PostProcess/FullscreenBlit.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
   if ( !vs._Success || !fs._Success )
   {
     if ( oError )
@@ -273,16 +278,21 @@ void SoftwareBlitPass::RecordBlit(
   Gpu::TextureHandle iDstTarget,
   uint32_t           iDstWidth,
   uint32_t           iDstHeight,
-  bool               iFlipY )
+  bool               iFlipY,
+  float              iExposure,
+  bool               iApplyPostProcess,
+  bool               iToneMapping )
 {
   if ( !_Initialized || !_Device || !_ColorTexture.IsValid() || !iDstTarget.IsValid() )
     return;
 
   const Gpu::PipelineHandle pipe = _BlitPipeline;
   BlitPushParams push;
-  push._TextureIdx = _Device->GetBindlessTextureIndex(_ColorTexture);
-  push._SamplerIdx = _Device->GetBindlessSamplerIndex(_LinearSampler);
-  push._FlipY      = iFlipY ? 1u : 0u;
+  push._TextureIdx  = _Device->GetBindlessTextureIndex(_ColorTexture);
+  push._SamplerIdx  = _Device->GetBindlessSamplerIndex(_LinearSampler);
+  push._FlipY       = iFlipY ? 1u : 0u;
+  push._PostProcess = iApplyPostProcess ? ( iToneMapping ? 2u : 1u ) : 0u;
+  push._Exposure    = iExposure;
 
   ioGraph.AddGraphicsPass(
     "SoftwareBlit",
