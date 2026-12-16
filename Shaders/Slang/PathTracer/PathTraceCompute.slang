@@ -51,6 +51,10 @@ struct PathTracerParamsGpu
   float4 *          _NormalAov;
   uint              _EnvMapTexIdx;
   float             _SkyRotationRad;
+  uint              _Orthographic;
+  float             _OrthoHeight;
+  uint              _Pad0;
+  uint              _Pad1;
 };
 
 struct PathTracerPush
@@ -78,12 +82,22 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
 
     Ray ray;
-    ray._Origin    = iP._CameraPos;
-    ray._TMin      = 1e-4f;
-    ray._Direction = normalize(iP._CameraForward
-      + iP._CameraRight * (ndc.x * iP._Aspect * iP._TanHalfFovY)
-      + iP._CameraUp    * (ndc.y * iP._TanHalfFovY));
-    ray._TMax      = 1e30f;
+    ray._TMin = 1e-4f;
+    ray._TMax = 1e30f;
+    if ( iP._Orthographic != 0u )
+    {
+      float halfH = iP._OrthoHeight * 0.5f;
+      float halfW = halfH * iP._Aspect;
+      ray._Origin    = iP._CameraPos + iP._CameraRight * (ndc.x * halfW) + iP._CameraUp * (ndc.y * halfH);
+      ray._Direction = normalize(iP._CameraForward);
+    }
+    else
+    {
+      ray._Origin    = iP._CameraPos;
+      ray._Direction = normalize(iP._CameraForward
+        + iP._CameraRight * (ndc.x * iP._Aspect * iP._TanHalfFovY)
+        + iP._CameraUp    * (ndc.y * iP._TanHalfFovY));
+    }
 
     float3 throughput          = float3(1.0f);
     float3 radiance            = float3(0.0f);
@@ -304,12 +318,20 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       }
 
       // 2. Opaque / Translucent Conductor + Dielectric Glossy Specular vs. Cosine Diffuse BSDF
-      float3 F0       = lerp(float3(0.04f), albedo, metallic);
-      float3 F        = FresnelSchlick(max(dot(N, V), 0.0f), F0);
-      float  fMax     = max(F.x, max(F.y, F.z));
-      float  specProb = clamp(lerp(fMax, 1.0f, metallic) * (1.0f - roughness * 0.65f), 0.05f, 0.96f);
-      if ( ( metallic > 0.95f ) && ( roughness < 0.25f ) )
-        specProb = 1.0f;
+      float  ior    = max(mat._IOR, 1.0f);
+      float  dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+      float3 F0     = lerp(float3(dielF0), albedo, metallic);
+      float3 F90    = saturate(50.0f * F0);
+      float3 F      = F0 + (F90 - F0) * pow(saturate(1.0f - max(dot(N, V), 0.0f)), 5.0f);
+
+      float3 diffAlbedo = albedo * (1.0f - metallic) * (float3(1.0f) - F);
+      float  specW      = max(F.x, max(F.y, F.z));
+      float  diffW      = max(diffAlbedo.x, max(diffAlbedo.y, diffAlbedo.z));
+      float  totalW     = specW + diffW;
+      if ( totalW <= 1e-6f )
+        break;
+
+      float specProb = specW / totalW;
 
       if ( RngNextFloat(rng) < specProb )
       {
@@ -318,7 +340,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         if ( dot(nextDir, N) <= 1e-4f )
           nextDir = reflDir;
 
-        throughput          *= F / max(specProb, 1e-3f);
+        throughput          *= F / max(specProb, 1e-6f);
         prevBounceRoughness  = roughness;
         ray._Origin          = surf._WorldPos + N * 2e-3f;
         ray._Direction       = nextDir;
@@ -326,7 +348,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       else
       {
         float3 nextDir       = SampleCosineHemisphere(xi, N);
-        throughput          *= (albedo * (1.0f - metallic) * (float3(1.0f) - F)) / max(1.0f - specProb, 1e-3f);
+        throughput          *= diffAlbedo / max(1.0f - specProb, 1e-6f);
         prevBounceRoughness  = 1.0f;
         ray._Origin          = surf._WorldPos + N * 2e-3f;
         ray._Direction       = nextDir;

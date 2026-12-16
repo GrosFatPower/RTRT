@@ -1,25 +1,39 @@
 #include "VulkanRenderLabApp.h"
 
 #include <RTRT/Assets/Loader.h>
+#include <RTRT/Gpu/CommandList.h>
 #include <RTRT/Gpu/Device.h>
 #include <RTRT/Gpu/Swapchain.h>
+#include <RTRT/Render/ISoftwarePresenter.h>
 
+#include "EnvMap.h"
+#include "Loader.h"
 #include "NativeFileDialog.h"
 #include "PathUtils.h"
+#include "Scene.h"
+#include "SoftwareRasterizer.h"
 #include "Util.h"
+#include "stb_image_write.h"
 
 #include "imgui.h"
 #include "ImGuizmo.h"
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
 
 namespace RTRT
 {
+
+VulkanRenderLabApp::VulkanRenderLabApp() = default;
+VulkanRenderLabApp::~VulkanRenderLabApp() = default;
 
 // ----------------------------------------------------------------------------
 // GLFW Drag-and-Drop Callback
@@ -77,6 +91,12 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     return 1;
   }
 
+  if ( !_SoftBlit.InitializeVulkan(*ioContext._GpuDevice, ioContext._SlangCompiler, swapchainFmt, &err) )
+  {
+    std::cerr << "VulkanRenderLabApp: SoftwareBlitPass::InitializeVulkan failed: " << err << std::endl;
+    return 1;
+  }
+
   _HybridSettings._EnableRtShadows       = true;
   _HybridSettings._EnableRtGiReflections = true;
   _HybridSettings._EnableDenoiser        = true;
@@ -93,6 +113,7 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   }
 
   DiscoverScenes();
+  Framework::EditorPanels::DiscoverEnvMaps(_BgState);
 
   std::string startupScene = _InitialScenePath;
   if ( startupScene.empty() && ( _CurrentSceneIdx >= 0 ) && ( _CurrentSceneIdx < static_cast<int>(_SceneFiles.size()) ) )
@@ -109,6 +130,29 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
   if ( ioContext._Window )
     glfwSetDropCallback(ioContext._Window.get(), nullptr);
 
+  if ( ioContext._GpuDevice && ioContext._GpuDevice->IsInitialized() )
+  {
+    ioContext._GpuDevice->WaitIdle();
+    if ( _PendingShotBuf.IsValid() )
+    {
+      ioContext._GpuDevice->DestroyBuffer(_PendingShotBuf);
+      _PendingShotBuf = Gpu::BufferHandle::Invalid();
+    }
+    if ( _PendingShotTex.IsValid() )
+    {
+      ioContext._GpuDevice->DestroyTexture(_PendingShotTex);
+      _PendingShotTex = Gpu::TextureHandle::Invalid();
+    }
+  }
+
+  if ( _SoftRasterizer )
+  {
+    _SoftRasterizer->Done();
+    _SoftRasterizer.reset();
+  }
+  _SoftScene.reset();
+  _SoftBlit.Shutdown();
+
   _PathTracer.Shutdown();
   _Deferred.Shutdown();
   _Accel.Shutdown();
@@ -118,7 +162,7 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
 }
 
 // ----------------------------------------------------------------------------
-// Scene Discovery & Loading
+// Scene & Environment Map Loading
 // ----------------------------------------------------------------------------
 
 void VulkanRenderLabApp::DiscoverScenes()
@@ -176,6 +220,15 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _Assets.Clear();
   _Extractor.ResetLegacyMapping();
 
+  if ( _SoftRasterizer )
+  {
+    _SoftRasterizer->Done();
+    _SoftRasterizer.reset();
+  }
+  _SoftScene.reset();
+  _SoftExtractor.ResetLegacyMapping();
+  _SoftSceneDirty = true;
+
   RenderSettings loadedSettings;
   if ( !Assets::Loader::LoadScene(resolvedPath, _World, _Assets, loadedSettings) )
   {
@@ -184,11 +237,31 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
     return false;
   }
 
-  _LegacyLoadSettings = loadedSettings;
-  _Exposure           = ( loadedSettings._Exposure > 0.0f ) ? loadedSettings._Exposure : 1.0f;
-  _ToneMapping        = loadedSettings._ToneMapping;
-  _BackgroundColor    = loadedSettings._BackgroundColor;
-  _CurrentScenePath   = resolvedPath;
+  _LegacyLoadSettings        = loadedSettings;
+  _Exposure                  = ( loadedSettings._Exposure > 0.0f ) ? loadedSettings._Exposure : 1.0f;
+  _ToneMapping               = loadedSettings._ToneMapping;
+  _BgState._BackgroundColor  = loadedSettings._BackgroundColor;
+  _BgState._EnableSkybox     = loadedSettings._EnableSkybox && loadedSettings._EnableBackGround;
+  _BgState._SkyRotationDeg   = loadedSettings._SkyBoxRotation;
+  _BgState._CurrentEnvMapIdx = -1;
+  _BgState._CurrentEnvMapPath.clear();
+  if ( !_Assets.EnvMapHandles().empty() )
+  {
+    if ( const Assets::EnvMap * env = _Assets.GetEnvMap(_Assets.EnvMapHandles().back()) )
+    {
+      _BgState._CurrentEnvMapPath = env->_Name;
+      for ( int i = 0; i < static_cast<int>(_BgState._EnvMapNames.size()); ++i )
+      {
+        if ( _BgState._EnvMapNames[static_cast<size_t>(i)] == std::filesystem::path(env->_Name).filename().string() )
+        {
+          _BgState._CurrentEnvMapIdx = i;
+          break;
+        }
+      }
+    }
+  }
+
+  _CurrentScenePath = resolvedPath;
 
   SyncLoadedCameraAndLights();
 
@@ -205,6 +278,47 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _NeedFullAccelBuild = false;
   _NeedTlasUpdate     = false;
   _StatusMessage      = "Loaded: " + std::filesystem::path(resolvedPath).filename().string();
+  return true;
+}
+
+bool VulkanRenderLabApp::LoadEnvMapByPath( const std::string & iPath )
+{
+  if ( iPath.empty() )
+    return false;
+
+  RTRT::EnvMap loader;
+  if ( !loader.Load(iPath) || !loader.IsInitialized() || !loader.GetRawData() )
+  {
+    _StatusMessage = "Failed to load HDR envmap: " + iPath;
+    return false;
+  }
+
+  Assets::EnvMap env;
+  env._Name        = std::filesystem::path(iPath).filename().string();
+  env._Width       = loader.GetWidth();
+  env._Height      = loader.GetHeight();
+  env._TotalWeight = loader.GetTotalWeight();
+  const size_t pxCount = static_cast<size_t>(env._Width) * static_cast<size_t>(env._Height);
+  env._RawRGB.assign(loader.GetRawData(), loader.GetRawData() + pxCount * 3u);
+  if ( loader.GetCDF() )
+    env._CDF.assign(loader.GetCDF(), loader.GetCDF() + pxCount);
+
+  const Core::EnvMapHandle h = _Assets.AddEnvMap(std::move(env), iPath);
+  _Assets.MarkEnvMapDirty(h);
+
+  _BgState._CurrentEnvMapPath = std::filesystem::path(iPath).filename().string();
+  _BgState._EnableSkybox      = true;
+
+  if ( _SoftScene )
+  {
+    _SoftScene->LoadEnvMap(iPath);
+    if ( _SoftRasterizer )
+      _SoftRasterizer->Notify(DirtyState::SceneEnvMap);
+  }
+
+  _PathTracer.ResetAccumulation();
+  _OidnTriggeredAtCap = false;
+  _StatusMessage      = "Loaded HDR: " + _BgState._CurrentEnvMapPath;
   return true;
 }
 
@@ -240,10 +354,8 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
 
   const Vec3 sceneCenter = hasBounds ? (0.5f * (bMin + bMax)) : Vec3(0.0f);
   const float sceneRadius = hasBounds ? std::max(0.5f, glm::length(bMax - bMin) * 0.5f) : 3.0f;
-  _MoveSpeed = std::max(0.5f, sceneRadius * 0.75f);
+  _CamState._MoveSpeed = std::max(0.5f, sceneRadius * 0.75f);
 
-  // Use imported active camera if present, else auto-frame scene bounds.
-  // Note: RTRT::Camera::Initialize takes horizontal FOV in DEGREES (not radians).
   const Core::EntityHandle camEnt = _World.GetActiveCameraEntity();
   if ( camEnt.IsValid() )
   {
@@ -264,6 +376,10 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
       _Camera.SetProjection(camComp->_Orthographic ? CameraProjection::Orthographic : CameraProjection::Perspective);
       _Camera.SetOrthographicHeight(camComp->_OrthoHeight);
       _Camera.SetZNearFar(std::max(0.01f, camComp->_Near), std::max(10.0f, camComp->_Far));
+
+      _CamState._DefaultPos    = pos;
+      _CamState._DefaultTarget = pos + forward * dist;
+      _CamState._DefaultFovDeg = fovDeg;
     }
   }
   else
@@ -273,6 +389,10 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
     _Camera.Initialize(eye, sceneCenter, 60.0f);
     _Camera.SetProjection(CameraProjection::Perspective);
     _Camera.SetZNearFar(std::max(0.01f, sceneRadius * 0.01f), std::max(100.0f, sceneRadius * 20.0f));
+
+    _CamState._DefaultPos    = eye;
+    _CamState._DefaultTarget = sceneCenter;
+    _CamState._DefaultFovDeg = 60.0f;
   }
 
   // Seed a default key light if an unlit .obj / .gltf was opened directly
@@ -305,6 +425,176 @@ void VulkanRenderLabApp::OpenSceneDialog()
 }
 
 // ----------------------------------------------------------------------------
+// SoftwareRasterizer Bridge (CPU + Vulkan SoftwareBlitPass)
+// ----------------------------------------------------------------------------
+
+void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint32_t iRenderH )
+{
+  if ( !_SoftScene )
+  {
+    _SoftScene = std::make_unique<Scene>();
+    _SoftSettings = _LegacyLoadSettings;
+    _SoftSettings._WindowResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+    _SoftSettings._RenderResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+    _SoftSettings._RenderScale      = 100;
+    _SoftSettings._FXAA             = false;
+    _SoftSettings._TiledRendering   = true;
+    _SoftSettings._TileResolution   = Vec2i(64, 64);
+
+    if ( !_CurrentScenePath.empty() )
+    {
+      // Load into legacy scene directly when possible, or fall back to Extractor sync
+      if ( !Loader::LoadScene(_CurrentScenePath, *_SoftScene, _SoftSettings) )
+      {
+        Render::FramePacket fullPkt;
+        _SoftExtractor.ResetLegacyMapping();
+        _SoftExtractor.Extract(_World, _Assets, fullPkt);
+        _SoftExtractor.SyncToLegacyScene(fullPkt, _World, _Assets, *_SoftScene, nullptr);
+      }
+      _SoftSettings._WindowResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+      _SoftSettings._RenderResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+      _SoftSettings._RenderScale      = 100;
+      _SoftSettings._FXAA             = false;
+      _SoftSettings._TiledRendering   = true;
+      _SoftSettings._TileResolution   = Vec2i(64, 64);
+    }
+
+    _SoftRasterizer = std::make_unique<SoftwareRasterizer>(*_SoftScene, _SoftSettings);
+    _SoftRasterizer->SetPresenter(std::make_unique<Render::NullSoftwarePresenter>());
+    _SoftRasterizer->Initialize();
+    _SoftSceneDirty = false;
+  }
+
+  if ( !_SoftScene || !_SoftRasterizer )
+    return;
+
+  if ( ( _SoftSettings._RenderResolution.x != static_cast<int>(iRenderW) ) ||
+       ( _SoftSettings._RenderResolution.y != static_cast<int>(iRenderH) ) )
+  {
+    _SoftSettings._WindowResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+    _SoftSettings._RenderResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
+    _SoftRasterizer->Notify(DirtyState::RenderSettings);
+  }
+
+  _SoftSettings._Exposure         = _Exposure;
+  _SoftSettings._ToneMapping      = _ToneMapping;
+  _SoftSettings._BackgroundColor  = _BgState._BackgroundColor;
+  _SoftSettings._EnableSkybox     = _BgState._EnableSkybox;
+  _SoftSettings._EnableBackGround = true;
+  _SoftSettings._SkyBoxRotation   = _BgState._SkyRotationDeg;
+
+  _SoftScene->GetCamera() = _Camera;
+  _SoftRasterizer->Notify(DirtyState::SceneCamera);
+
+  if ( _SoftSceneDirty )
+  {
+    Render::FramePacket deltaPkt;
+    _SoftExtractor.Extract(_World, _Assets, deltaPkt);
+    _SoftExtractor.SyncToLegacyScene(deltaPkt, _World, _Assets, *_SoftScene, _SoftRasterizer.get());
+    _SoftSceneDirty = false;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Screenshot Readback & PNG Export
+// ----------------------------------------------------------------------------
+
+bool VulkanRenderLabApp::SaveRgba8Screenshot(
+  const uint8_t * iPixels,
+  uint32_t        iWidth,
+  uint32_t        iHeight,
+  bool            iSwapRB,
+  bool            iFlipY )
+{
+  if ( !iPixels || ( iWidth == 0u ) || ( iHeight == 0u ) )
+    return false;
+
+  const std::filesystem::path outDir = PathUtils::GetScreenshotPath("");
+  std::error_code ec;
+  std::filesystem::create_directories(outDir, ec);
+
+  const auto now = std::chrono::system_clock::now();
+  const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+  std::tm tmBuf = {};
+#if defined(_WIN32)
+  localtime_s(&tmBuf, &tt);
+#else
+  localtime_r(&tt, &tmBuf);
+#endif
+
+  std::ostringstream oss;
+  oss << "RenderLab_" << std::put_time(&tmBuf, "%Y%m%d_%H%M%S") << "_" << _PresentedFrames << ".png";
+  const std::filesystem::path outPath = outDir / oss.str();
+
+  std::vector<uint8_t> rgba(static_cast<size_t>(iWidth) * static_cast<size_t>(iHeight) * 4u);
+  const size_t rowBytes = static_cast<size_t>(iWidth) * 4u;
+  for ( uint32_t y = 0u; y < iHeight; ++y )
+  {
+    const uint32_t srcY = iFlipY ? ( iHeight - 1u - y ) : y;
+    const uint8_t * srcRow = iPixels + static_cast<size_t>(srcY) * rowBytes;
+    uint8_t * dstRow       = rgba.data() + static_cast<size_t>(y) * rowBytes;
+    for ( uint32_t x = 0u; x < iWidth; ++x )
+    {
+      const size_t o = static_cast<size_t>(x) * 4u;
+      if ( iSwapRB )
+      {
+        dstRow[o + 0u] = srcRow[o + 2u];
+        dstRow[o + 1u] = srcRow[o + 1u];
+        dstRow[o + 2u] = srcRow[o + 0u];
+        dstRow[o + 3u] = 255u;
+      }
+      else
+      {
+        dstRow[o + 0u] = srcRow[o + 0u];
+        dstRow[o + 1u] = srcRow[o + 1u];
+        dstRow[o + 2u] = srcRow[o + 2u];
+        dstRow[o + 3u] = 255u;
+      }
+    }
+  }
+
+  const int ok = stbi_write_png(
+    outPath.string().c_str(),
+    static_cast<int>(iWidth),
+    static_cast<int>(iHeight),
+    4,
+    rgba.data(),
+    static_cast<int>(rowBytes));
+
+  if ( ok != 0 )
+  {
+    _StatusMessage = "Saved screenshot: " + outPath.filename().string();
+    return true;
+  }
+  _StatusMessage = "Failed to save screenshot: " + outPath.string();
+  return false;
+}
+
+void VulkanRenderLabApp::FinalizePendingScreenshot( Framework::AppContext & ioContext )
+{
+  if ( !_PendingShotBuf.IsValid() || !ioContext._GpuDevice )
+    return;
+
+  ioContext._GpuDevice->WaitIdle();
+
+  const size_t bytes = static_cast<size_t>(_PendingShotWidth) * static_cast<size_t>(_PendingShotHeight) * 4u;
+  std::vector<uint8_t> raw(bytes);
+  if ( ioContext._GpuDevice->ReadbackBuffer(_PendingShotBuf, raw.data(), bytes) )
+  {
+    const bool swapRB = ( _PendingShotFormat == Gpu::Format::BGRA8Unorm ) || ( _PendingShotFormat == Gpu::Format::BGRA8Srgb );
+    SaveRgba8Screenshot(raw.data(), _PendingShotWidth, _PendingShotHeight, swapRB, false);
+  }
+
+  ioContext._GpuDevice->DestroyBuffer(_PendingShotBuf);
+  _PendingShotBuf = Gpu::BufferHandle::Invalid();
+  if ( _PendingShotTex.IsValid() )
+  {
+    ioContext._GpuDevice->DestroyTexture(_PendingShotTex);
+    _PendingShotTex = Gpu::TextureHandle::Invalid();
+  }
+}
+
+// ----------------------------------------------------------------------------
 // Per-Frame Update & Input
 // ----------------------------------------------------------------------------
 
@@ -329,9 +619,6 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
     _MiddleZoomLatch   = false;
   }
 
-  // Match RenderLab (Test5) camera modes:
-  // - Right mouse held: FreeLook in-place look + WASD/EQ fly
-  // - Otherwise: Orbit around pivot
   _Camera.SetCameraMode(rmbDown ? CameraMode::FreeLook : CameraMode::Orbit);
 
   if ( !io.WantCaptureMouse && !ImGuizmo::IsUsing() )
@@ -375,7 +662,6 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
       }
       else if ( hasDelta )
       {
-        // Note: Camera::Strafe internally computes (_Right * -iDx + _Up * iDy)
         const float panScale = 0.01f * std::max(0.2f, _Camera.GetRadius() * 0.2f);
         _Camera.Strafe(panScale * dx, panScale * dy);
         camMoved = true;
@@ -389,7 +675,7 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
 
     if ( std::abs(io.MouseWheel) > 1e-4f )
     {
-      const float wheel = _InvertScrollZoom ? -io.MouseWheel : io.MouseWheel;
+      const float wheel = _CamState._InvertScrollZoom ? -io.MouseWheel : io.MouseWheel;
       if ( _Camera.IsOrthographic() )
       {
         _Camera.SetOrthographicHeight(std::max(0.05f, _Camera.GetOrthographicHeight() * (1.0f - wheel * 0.12f)));
@@ -409,11 +695,10 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
       ioContext._ShouldQuit = true;
 
     const float boost = ( glfwGetKey(win, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ) ? 3.0f : 1.0f;
-    const float step  = _MoveSpeed * boost * iDeltaTime;
+    const float step  = _CamState._MoveSpeed * boost * iDeltaTime;
 
     if ( rmbDown )
     {
-      // FreeLook fly movement while Right Mouse Button is held
       if ( glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS ) { _Camera.Walk( step);       camMoved = true; }
       if ( glfwGetKey(win, GLFW_KEY_S) == GLFW_PRESS ) { _Camera.Walk(-step);       camMoved = true; }
       if ( glfwGetKey(win, GLFW_KEY_A) == GLFW_PRESS ) { _Camera.Strafe( step, 0);  camMoved = true; }
@@ -423,7 +708,6 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
     }
     else
     {
-      // Orbit mode keyboard controls (matching Test5)
       if ( glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS )
       {
         if ( _Camera.IsOrthographic() )
@@ -462,11 +746,21 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
 
 void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDeltaTime )
 {
+  _LastDeltaTime = std::max(iDeltaTime, 1e-5f);
+
+  FinalizePendingScreenshot(ioContext);
+
   if ( !_PendingDroppedFiles.empty() )
   {
     const std::string path = _PendingDroppedFiles.back();
     _PendingDroppedFiles.clear();
     LoadSceneByPath(path);
+  }
+
+  if ( _BgState._LoadEnvMapRequested )
+  {
+    _BgState._LoadEnvMapRequested = false;
+    LoadEnvMapByPath(_BgState._RequestedEnvMapPath);
   }
 
   ProcessCameraInput(ioContext, iDeltaTime);
@@ -481,8 +775,9 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
 
   const bool geomChanged = pkt.HasGeometryOrInstanceChanges();
   const bool matChanged  = pkt.HasMaterialOrTextureChanges();
+  const bool envChanged  = !pkt._DirtyEnvMaps.empty();
 
-  if ( geomChanged || matChanged || pkt._LightsDirty )
+  if ( geomChanged || matChanged || envChanged || pkt._LightsDirty )
   {
     _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
     if ( !pkt._DirtyMeshes.empty() || _NeedFullAccelBuild )
@@ -497,9 +792,84 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
       _NeedTlasUpdate = false;
     }
 
+    _SoftSceneDirty = true;
     _PathTracer.ResetAccumulation();
     _OidnTriggeredAtCap = false;
   }
+}
+
+// ----------------------------------------------------------------------------
+// Rendering Stats Panel
+// ----------------------------------------------------------------------------
+
+void VulkanRenderLabApp::DrawRenderStatsPanel( const Framework::AppContext & iContext )
+{
+  if ( !_ShowStatsPanel )
+    return;
+
+  ImGui::SetNextWindowPos(ImVec2(12.0f, 564.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(370.0f, 320.0f), ImGuiCond_FirstUseEver);
+
+  if ( !ImGui::Begin("Rendering Stats", &_ShowStatsPanel) )
+  {
+    ImGui::End();
+    return;
+  }
+
+  const double fps = static_cast<double>(ImGui::GetIO().Framerate);
+  RenderStatsUI::DrawFrameRateGraph(_StatsUiState, fps, static_cast<double>(_LastDeltaTime), _PresentedFrames);
+
+  ImGui::Separator();
+  const char * modeLabel = "Hybrid RT Deferred";
+  if ( _ActivePipeline == ActivePipeline::PathTracer )
+    modeLabel = "Compute PathTracer";
+  else if ( _ActivePipeline == ActivePipeline::SoftwareRasterizer )
+    modeLabel = "CPU SoftwareRasterizer";
+
+  ImGui::Text("Renderer: %s", modeLabel);
+  ImGui::Text("Window: %d x %d | Internal: %u x %u (%.2fx)",
+    iContext._Width, iContext._Height, _LastRenderWidth, _LastRenderHeight, _RenderScale);
+  ImGui::Text("Frame Time: %.2f ms | Frames: %u", _LastDeltaTime * 1000.0f, _PresentedFrames);
+
+  ImGui::Separator();
+  ImGui::Text("Scene: %u entities | %u meshes | %u inst | %u mats | %u lights",
+    _World.EntityCount(),
+    _GpuScene.GetMeshCount(),
+    _GpuScene.GetInstanceCount(),
+    _Assets.MaterialCount(),
+    _GpuScene.GetLightCount());
+
+  if ( _ActivePipeline == ActivePipeline::HybridDeferred )
+  {
+    const auto & timings = _Deferred.GetLastPassTimings();
+    if ( !timings.empty() )
+    {
+      ImGui::Separator();
+      ImGui::Text("GPU Pass Timings:");
+      for ( const Gpu::PassTiming & pt : timings )
+        ImGui::BulletText("%s: %.3f ms", pt._Name.c_str(), pt._GpuMilliseconds);
+    }
+  }
+  else if ( _ActivePipeline == ActivePipeline::PathTracer )
+  {
+    ImGui::Separator();
+    ImGui::Text("Accumulated Frames: %u / %u %s",
+      _PathTracer.GetAccumulatedFrames(),
+      _PtMaxSamples,
+      _PathTracer.HasDenoisedFilm() ? "[OIDN Denoised]" : "");
+  }
+  else if ( ( _ActivePipeline == ActivePipeline::SoftwareRasterizer ) && _SoftRasterizer )
+  {
+    const SoftwareRasterizerStats & st = _SoftRasterizer->GetStats();
+    ImGui::Separator();
+    ImGui::Text("SIMD: %s | Tile: %u", _SoftRasterizer->GetSIMDMode(), _SoftRasterizer->GetTileSize());
+    ImGui::Text("Triangles: %llu in / %llu binned",
+      static_cast<unsigned long long>(st._InputTriangles),
+      static_cast<unsigned long long>(st._BinnedTriangles));
+    ImGui::Text("Shaded Pixels: %llu", static_cast<unsigned long long>(st._ShadedPixels));
+  }
+
+  ImGui::End();
 }
 
 // ----------------------------------------------------------------------------
@@ -516,6 +886,8 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     {
       if ( ImGui::MenuItem("Open Scene / Asset...") )
         OpenSceneDialog();
+      if ( ImGui::MenuItem("Save Screenshot (PNG)") )
+        _ScreenshotRequested = true;
       ImGui::Separator();
       if ( ImGui::MenuItem("Exit", "Esc") )
         ioContext._ShouldQuit = true;
@@ -531,11 +903,21 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         _PathTracer.ResetAccumulation();
         _OidnTriggeredAtCap = false;
       }
+      if ( ImGui::MenuItem("CPU SoftwareRasterizer", nullptr, _ActivePipeline == ActivePipeline::SoftwareRasterizer) )
+        _ActivePipeline = ActivePipeline::SoftwareRasterizer;
       ImGui::EndMenu();
     }
     if ( ImGui::BeginMenu("Panels") )
     {
       ImGui::MenuItem("Vulkan Workbench", nullptr, &_ShowWorkbenchPanel);
+      ImGui::MenuItem("Rendering Stats", nullptr, &_ShowStatsPanel);
+      ImGui::Separator();
+      ImGui::MenuItem("Materials", nullptr, &_ShowMaterialsPanel);
+      ImGui::MenuItem("Background", nullptr, &_ShowBackgroundPanel);
+      ImGui::MenuItem("Lights", nullptr, &_ShowLightsPanel);
+      ImGui::MenuItem("Camera", nullptr, &_ShowCameraPanel);
+      ImGui::MenuItem("Animation", nullptr, &_ShowAnimationPanel);
+      ImGui::Separator();
       ImGui::MenuItem("Scene Hierarchy & Inspector", nullptr, &_ShowEditorPanels);
       ImGui::EndMenu();
     }
@@ -583,19 +965,17 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       if ( ImGui::Button("Open File...") )
         OpenSceneDialog();
       ImGui::SameLine();
-      ImGui::TextDisabled("%u meshes | %u inst | %u lights",
-        _GpuScene.GetMeshCount(),
-        _GpuScene.GetInstanceCount(),
-        _GpuScene.GetLightCount());
+      if ( ImGui::Button("Screenshot") )
+        _ScreenshotRequested = true;
 
       if ( !_StatusMessage.empty() )
         ImGui::TextWrapped("%s", _StatusMessage.c_str());
 
       ImGui::Separator();
 
-      // Pipeline selector (zero scene reload!)
+      // 3-Renderer selector (zero scene reload for Vulkan pipelines!)
       int mode = static_cast<int>(_ActivePipeline);
-      if ( ImGui::RadioButton("Hybrid RT Deferred", mode == 0) )
+      if ( ImGui::RadioButton("Hybrid Deferred", mode == 0) )
         _ActivePipeline = ActivePipeline::HybridDeferred;
       ImGui::SameLine();
       if ( ImGui::RadioButton("PathTracer", mode == 1) )
@@ -607,34 +987,19 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
           _OidnTriggeredAtCap = false;
         }
       }
+      ImGui::SameLine();
+      if ( ImGui::RadioButton("Software", mode == 2) )
+        _ActivePipeline = ActivePipeline::SoftwareRasterizer;
 
       ImGui::Separator();
 
-      // Shared Display & Camera settings
-      if ( ImGui::SliderFloat("Exposure", &_Exposure, 0.05f, 8.0f, "%.2f") )
-      {
-      }
+      // Shared Display & Resolution Scaling settings
+      ImGui::SliderFloat("Exposure", &_Exposure, 0.05f, 8.0f, "%.2f");
       ImGui::Checkbox("ACES Tone Mapping", &_ToneMapping);
-      if ( ImGui::ColorEdit3("Sky / Background", &_BackgroundColor.x) )
+      if ( ImGui::SliderFloat("Render Scale", &_RenderScale, 0.25f, 2.0f, "%.2fx") )
       {
         _PathTracer.ResetAccumulation();
         _OidnTriggeredAtCap = false;
-      }
-      ImGui::SliderFloat("Camera Speed", &_MoveSpeed, 0.2f, 50.0f, "%.1f");
-      float fovDeg = _Camera.GetFOVInDegrees();
-      if ( ImGui::SliderFloat("Horizontal FOV", &fovDeg, 15.0f, 120.0f, "%.1f deg") )
-      {
-        _Camera.SetFOVInDegrees(fovDeg);
-        _PathTracer.ResetAccumulation();
-        _OidnTriggeredAtCap = false;
-      }
-      ImGui::Checkbox("Invert Scroll Zoom", &_InvertScrollZoom);
-      if ( ImGui::TreeNode("Camera Controls") )
-      {
-        ImGui::BulletText("Right mouse: free-look rotation (+ W/A/S/D/E/Q fly)");
-        ImGui::BulletText("Middle mouse: pan | Middle+Left or Alt+Left: orbit");
-        ImGui::BulletText("Mouse wheel or W/S: zoom | A/D: orbit yaw");
-        ImGui::TreePop();
       }
 
       ImGui::Separator();
@@ -651,13 +1016,8 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         int rtBackend = static_cast<int>(_HybridSettings._RtBackend);
         if ( ImGui::Combo("RT Backend", &rtBackend, backendItems, 3) )
           _HybridSettings._RtBackend = static_cast<Render::RayTraceBackend>(rtBackend);
-
-        ImGui::Separator();
-        ImGui::Text("GPU Pass Timings:");
-        for ( const Gpu::PassTiming & pt : _Deferred.GetLastPassTimings() )
-          ImGui::BulletText("%s: %.3f ms", pt._Name.c_str(), pt._GpuMilliseconds);
       }
-      else
+      else if ( _ActivePipeline == ActivePipeline::PathTracer )
       {
         ImGui::Text("Unified Compute PathTracer");
 
@@ -717,8 +1077,59 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
           ImGui::Checkbox("Auto-Denoise with OIDN at Target", &_PtAutoOidn);
         }
       }
+      else if ( _ActivePipeline == ActivePipeline::SoftwareRasterizer )
+      {
+        ImGui::Text("CPU SoftwareRasterizer Settings");
+        if ( _SoftRasterizer )
+        {
+          bool simd = _SoftRasterizer->GetEnableSIMD();
+          if ( ImGui::Checkbox("Enable SIMD", &simd) )
+            _SoftRasterizer->SetEnableSIMD(simd);
+
+          bool culling = _SoftRasterizer->GetEnableFrustumCulling();
+          if ( ImGui::Checkbox("Frustum Culling", &culling) )
+            _SoftRasterizer->SetEnableFrustumCulling(culling);
+
+          bool incr = _SoftRasterizer->GetEnableIncrementalRefresh();
+          if ( ImGui::Checkbox("Incremental Refresh", &incr) )
+            _SoftRasterizer->SetEnableIncrementalRefresh(incr);
+
+          int tile = static_cast<int>(_SoftRasterizer->GetTileSize());
+          if ( ImGui::SliderInt("Tile Size", &tile, 16, 128) )
+            _SoftRasterizer->SetTileSize(static_cast<unsigned int>(tile));
+        }
+        else
+        {
+          ImGui::TextDisabled("Initializing CPU rasterizer on next frame...");
+        }
+      }
     }
     ImGui::End();
+  }
+
+  // Rendering Stats panel
+  DrawRenderStatsPanel(ioContext);
+
+  // Reusable Framework Editor Panels (Materials, Background, Lights, Camera, Animation)
+  Framework::EditorPanelFlags panelFlags;
+  Core::EntityHandle selectedEntity = _SceneEditor.GetSelectedEntity();
+
+  panelFlags.Merge(_EditorPanels.DrawMaterialsPanel(_ShowMaterialsPanel, _World, _Assets, selectedEntity));
+  panelFlags.Merge(_EditorPanels.DrawBackgroundPanel(_ShowBackgroundPanel, _BgState));
+  panelFlags.Merge(_EditorPanels.DrawLightsPanel(_ShowLightsPanel, _World, selectedEntity));
+  panelFlags.Merge(_EditorPanels.DrawCameraPanel(_ShowCameraPanel, _Camera, _CamState));
+  panelFlags.Merge(_EditorPanels.DrawAnimationPanel(_ShowAnimationPanel, _World, _Assets, _AnimState));
+
+  if ( selectedEntity != _SceneEditor.GetSelectedEntity() )
+    _SceneEditor.SetSelectedEntity(selectedEntity);
+
+  if ( panelFlags._TransparencyChanged )
+    _NeedTlasUpdate = true;
+  if ( panelFlags._WorldModified || panelFlags._AssetsModified || panelFlags._CameraModified || panelFlags._BackgroundModified )
+  {
+    _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
+    _SoftSceneDirty = true;
   }
 
   // Reusable SceneEditor panels + 3D viewport ImGuizmo
@@ -729,12 +1140,16 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     {
       SyncLoadedCameraAndLights();
       _NeedFullAccelBuild = true;
+      _SoftSceneDirty     = true;
       _PathTracer.ResetAccumulation();
+      _OidnTriggeredAtCap = false;
     }
     else if ( edRes._WorldModified || edRes._AssetsModified )
     {
       _NeedTlasUpdate = true;
+      _SoftSceneDirty = true;
       _PathTracer.ResetAccumulation();
+      _OidnTriggeredAtCap = false;
     }
 
     const float aspect = ( ioContext._Height > 0 )
@@ -753,6 +1168,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       Vec2(static_cast<float>(ioContext._Width), static_cast<float>(ioContext._Height))) )
     {
       _NeedTlasUpdate = true;
+      _SoftSceneDirty = true;
       _PathTracer.ResetAccumulation();
       _OidnTriggeredAtCap = false;
     }
@@ -767,6 +1183,11 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
 {
   const uint32_t w = static_cast<uint32_t>(std::max(1, ioContext._Width));
   const uint32_t h = static_cast<uint32_t>(std::max(1, ioContext._Height));
+  const uint32_t rw = std::max(64u, static_cast<uint32_t>(std::lround(static_cast<float>(w) * _RenderScale)));
+  const uint32_t rh = std::max(64u, static_cast<uint32_t>(std::lround(static_cast<float>(h) * _RenderScale)));
+  _LastRenderWidth  = rw;
+  _LastRenderHeight = rh;
+
   const float aspect = static_cast<float>(w) / static_cast<float>(h);
 
   // RTRT::Camera::_FOV is horizontal FOV in radians; convert to vertical FOV for projection & raygen
@@ -774,6 +1195,34 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
   const float vFovRad = ( aspect > 1.0f )
     ? ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) / aspect) )
     : ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) * aspect) );
+
+  auto scheduleGpuScreenshot = [&]( Gpu::TextureHandle iShotTex, Gpu::Format iFmt ) {
+    Gpu::BufferDesc bd;
+    bd._Size        = static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+    bd._Usage       = Gpu::BufferUsage::TransferDst;
+    bd._MemoryUsage = Gpu::MemoryUsage::GpuToCpu;
+    bd._DebugName   = "ScreenshotReadback";
+    _PendingShotTex    = iShotTex;
+    _PendingShotBuf    = ioContext._GpuDevice->CreateBuffer(bd);
+    _PendingShotWidth  = w;
+    _PendingShotHeight = h;
+    _PendingShotFormat = iFmt;
+
+    if ( _PendingShotBuf.IsValid() )
+    {
+      Gpu::TextureHandle srcTex = _PendingShotTex;
+      Gpu::BufferHandle  dstBuf = _PendingShotBuf;
+      ioGraph.AddTransferPass(
+        "Screenshot_Readback",
+        {
+          Gpu::PassResourceAccess::ReadTexture(srcTex, Gpu::ResourceState::TransferSrc),
+          Gpu::PassResourceAccess::WriteBuffer(dstBuf, Gpu::ResourceState::TransferDst)
+        },
+        [srcTex, dstBuf]( Gpu::CommandList & ioCmd ) {
+          ioCmd.CopyTextureToBuffer(srcTex, dstBuf, 0u);
+        });
+    }
+  };
 
   if ( _ActivePipeline == ActivePipeline::HybridDeferred )
   {
@@ -805,11 +1254,11 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     cam._CameraPos          = _Camera.GetPos();
     cam._Near               = zNear;
     cam._Far                = zFar;
-    cam._BackgroundColor    = _BackgroundColor;
+    cam._BackgroundColor    = _BgState._BackgroundColor;
     cam._Exposure           = _Exposure;
     cam._ToneMapping        = _ToneMapping;
-    cam._EnableSkybox       = _LegacyLoadSettings._EnableSkybox && _LegacyLoadSettings._EnableBackGround;
-    cam._SkyRotationRadians = MathUtil::ToRadians(_LegacyLoadSettings._SkyBoxRotation);
+    cam._EnableSkybox       = _BgState._EnableSkybox;
+    cam._SkyRotationRadians = MathUtil::ToRadians(_BgState._SkyRotationDeg);
 
     _PrevViewProj      = viewProj;
     _PrevViewProjValid = true;
@@ -819,13 +1268,33 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       ioGraph,
       _GpuScene,
       cam,
-      w,
-      h,
+      rw,
+      rh,
       ioContext._SwapchainImage,
       &_Accel,
-      &_HybridSettings);
+      &_HybridSettings,
+      w,
+      h);
+
+    if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
+    {
+      _ScreenshotRequested = false;
+      const Gpu::Format scFmt = ioContext._GpuSwapchain->GetFormat();
+      Gpu::TextureDesc td;
+      td._Width     = w;
+      td._Height    = h;
+      td._Format    = scFmt;
+      td._Usage     = Gpu::TextureUsage::ColorAttachment | Gpu::TextureUsage::TransferSrc;
+      td._DebugName = "ScreenshotTarget";
+      Gpu::TextureHandle shotTex = ioContext._GpuDevice->CreateTexture(td);
+      if ( shotTex.IsValid() )
+      {
+        _Deferred.RecordFrame(ioGraph, _GpuScene, cam, rw, rh, shotTex, &_Accel, &_HybridSettings, w, h);
+        scheduleGpuScreenshot(shotTex, scFmt);
+      }
+    }
   }
-  else
+  else if ( _ActivePipeline == ActivePipeline::PathTracer )
   {
     Render::PathTracerCameraData ptCam;
     ptCam._CameraPos          = _Camera.GetPos();
@@ -833,15 +1302,17 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     ptCam._CameraRight        = glm::normalize(_Camera.GetRight());
     ptCam._CameraUp           = glm::normalize(_Camera.GetUp());
     ptCam._FovYDegrees        = glm::degrees(vFovRad);
-    ptCam._BackgroundColor    = _BackgroundColor;
+    ptCam._BackgroundColor    = _BgState._BackgroundColor;
     ptCam._Exposure           = _Exposure;
     ptCam._ToneMapping        = _ToneMapping;
-    ptCam._EnableSkybox       = _LegacyLoadSettings._EnableSkybox && _LegacyLoadSettings._EnableBackGround;
-    ptCam._SkyRotationRadians = MathUtil::ToRadians(_LegacyLoadSettings._SkyBoxRotation);
+    ptCam._EnableSkybox       = _BgState._EnableSkybox;
+    ptCam._SkyRotationRadians = MathUtil::ToRadians(_BgState._SkyRotationDeg);
+    ptCam._Orthographic       = _Camera.IsOrthographic();
+    ptCam._OrthoHeight        = _Camera.GetOrthographicHeight();
 
     if ( !_PathTracer.HasDenoisedFilm() && ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples ) )
     {
-      _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, w, h);
+      _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, rw, rh);
     }
     else if ( _PtAutoOidn && !_OidnTriggeredAtCap && !_PathTracer.HasDenoisedFilm() )
     {
@@ -850,6 +1321,45 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     }
 
     _PathTracer.RecordPresent(ioGraph, ioContext._SwapchainImage, w, h, _Exposure, _ToneMapping);
+
+    if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
+    {
+      _ScreenshotRequested = false;
+      const Gpu::Format scFmt = ioContext._GpuSwapchain->GetFormat();
+      Gpu::TextureDesc td;
+      td._Width     = w;
+      td._Height    = h;
+      td._Format    = scFmt;
+      td._Usage     = Gpu::TextureUsage::ColorAttachment | Gpu::TextureUsage::TransferSrc;
+      td._DebugName = "ScreenshotTarget";
+      Gpu::TextureHandle shotTex = ioContext._GpuDevice->CreateTexture(td);
+      if ( shotTex.IsValid() )
+      {
+        _PathTracer.RecordPresent(ioGraph, shotTex, w, h, _Exposure, _ToneMapping);
+        scheduleGpuScreenshot(shotTex, scFmt);
+      }
+    }
+  }
+  else // ActivePipeline::SoftwareRasterizer
+  {
+    EnsureSoftwareRasterizerSynced(rw, rh);
+    if ( _SoftRasterizer )
+    {
+      _SoftRasterizer->Update();
+      _SoftRasterizer->RenderToTexture();
+      const auto & colorBuf = _SoftRasterizer->GetColorBuffer();
+      if ( colorBuf.size() == static_cast<size_t>(rw) * static_cast<size_t>(rh) )
+      {
+        _SoftBlit.UploadColorBuffer(colorBuf.data(), static_cast<int>(rw), static_cast<int>(rh), true);
+        _SoftBlit.RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true);
+
+        if ( _ScreenshotRequested )
+        {
+          _ScreenshotRequested = false;
+          SaveRgba8Screenshot(reinterpret_cast<const uint8_t *>(colorBuf.data()), rw, rh, false, true);
+        }
+      }
+    }
   }
 
   ++_PresentedFrames;

@@ -41,6 +41,9 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 hdr = gBindlessTextures[NonUniformResourceIndex(gPush._HdrTexIdx)]
     .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], iIn._Uv).rgb;
 
+  if ( gPush._ToneMapping == 2u )
+    return float4(hdr, 1.0f);
+
   float3 exposed = hdr * gPush._Exposure;
   float3 mapped  = ( gPush._ToneMapping != 0u ) ? ToneMapACES(exposed) : saturate(exposed);
   float3 srgb    = LinearToSrgb(mapped);

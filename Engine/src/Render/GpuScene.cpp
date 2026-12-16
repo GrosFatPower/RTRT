@@ -6,6 +6,7 @@
 #include "Texture.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace RTRT::Render
@@ -103,6 +104,32 @@ uint64_t HashMeshPositions( const std::vector<Vec3> & iVertices )
     }
   }
   return h;
+}
+
+uint16_t FloatToHalfNonNegative( float iVal )
+{
+  if ( !std::isfinite(iVal) || ( iVal <= 0.0f ) )
+    return 0u;
+  if ( iVal >= 65504.0f )
+    return 0x7BFFu;
+
+  uint32_t bits = 0u;
+  std::memcpy(&bits, &iVal, sizeof(bits));
+  const int32_t exp  = static_cast<int32_t>((bits >> 23u) & 0xFFu) - 127;
+  const uint32_t man = bits & 0x007FFFFFu;
+
+  if ( exp < -14 )
+  {
+    const int32_t shift = -14 - exp;
+    if ( shift > 10 )
+      return 0u;
+    const uint32_t sub = (0x00800000u | man) >> static_cast<uint32_t>(13 + shift);
+    return static_cast<uint16_t>(sub);
+  }
+
+  const uint32_t hExp = static_cast<uint32_t>(exp + 15) << 10u;
+  const uint32_t hMan = (man + 0x00001000u) >> 13u; // round-to-nearest
+  return static_cast<uint16_t>(hExp + hMan);
 }
 
 bool IsTransparentOrTransmissive( const GpuMaterialData & iMat )
@@ -1098,22 +1125,23 @@ void GpuScene::UploadEnvMapAsset( Core::EnvMapHandle iHandle, const Assets::EnvM
     _Device->DestroyTexture(_EnvMapCdfTexture);
 
   const size_t pixelCount = static_cast<size_t>(iEnvMap._Width) * static_cast<size_t>(iEnvMap._Height);
-  std::vector<float> rgba(pixelCount * 4u, 1.0f);
+  // Upload HDR envmap as RGBA16Float so hardware linear-blit mipmap generation is guaranteed on all Vulkan GPUs
+  std::vector<uint16_t> rgba16(pixelCount * 4u, 0x3C00u); // 1.0 in FP16
   for ( size_t i = 0; i < pixelCount; ++i )
   {
-    rgba[i * 4u + 0u] = iEnvMap._RawRGB[i * 3u + 0u];
-    rgba[i * 4u + 1u] = iEnvMap._RawRGB[i * 3u + 1u];
-    rgba[i * 4u + 2u] = iEnvMap._RawRGB[i * 3u + 2u];
-    rgba[i * 4u + 3u] = 1.0f;
+    rgba16[i * 4u + 0u] = FloatToHalfNonNegative(iEnvMap._RawRGB[i * 3u + 0u]);
+    rgba16[i * 4u + 1u] = FloatToHalfNonNegative(iEnvMap._RawRGB[i * 3u + 1u]);
+    rgba16[i * 4u + 2u] = FloatToHalfNonNegative(iEnvMap._RawRGB[i * 3u + 2u]);
+    rgba16[i * 4u + 3u] = 0x3C00u;
   }
 
   Gpu::TextureDesc envDesc;
   envDesc._Width  = static_cast<uint32_t>(iEnvMap._Width);
   envDesc._Height = static_cast<uint32_t>(iEnvMap._Height);
-  envDesc._Format = Gpu::Format::RGBA32Float;
+  envDesc._Format = Gpu::Format::RGBA16Float;
   envDesc._Usage  = Gpu::TextureUsage::Sampled | Gpu::TextureUsage::TransferDst;
   envDesc._DebugName = iEnvMap._Name;
-  _EnvMapTexture = _Device->CreateTexture(envDesc, rgba.data(), rgba.size() * sizeof(float));
+  _EnvMapTexture = _Device->CreateTexture(envDesc, rgba16.data(), rgba16.size() * sizeof(uint16_t));
 
   if ( iEnvMap._CDF.size() == pixelCount )
   {

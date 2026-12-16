@@ -80,6 +80,24 @@ public float3 FresnelSchlickRoughness( float iCosTheta, float3 iF0, float iRough
   return iF0 + (max(float3(1.0f - iRoughness), iF0) - iF0) * pow(saturate(1.0f - iCosTheta), 5.0f);
 }
 
+// Analytical split-sum environment BRDF approximation (Lazarov 2013 / UE4)
+// Returns (scale, bias) so caller can compute both single-scattering and Kulla-Conty multi-scattering.
+public float2 EnvBRDFApproxAB( float iRoughness, float iNdotV )
+{
+  const float4 c0 = float4(-1.0f, -0.0275f, -0.572f,  0.022f);
+  const float4 c1 = float4( 1.0f,  0.0425f,  1.04f,  -0.04f);
+  float4 r    = iRoughness * c0 + c1;
+  float  a004 = min(r.x * r.x, exp2(-9.28f * iNdotV)) * r.x + r.y;
+  return saturate(float2(-1.04f, 1.04f) * a004 + r.zw);
+}
+
+public float3 EnvBRDFApprox( float3 iF0, float iRoughness, float iNdotV )
+{
+  float2 ab  = EnvBRDFApproxAB(iRoughness, iNdotV);
+  float3 F90 = saturate(50.0f * iF0);
+  return saturate(iF0 * ab.x + F90 * ab.y);
+}
+
 public float3 EvaluateDirectPBR(
   float3 iAlbedo,
   float  iMetallic,

@@ -84,14 +84,14 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
 
 struct GBufferOut
 {
-  float4 _AlbedoMetal   : SV_Target0; // RGBA8Unorm
+  float4 _AlbedoMetal   : SV_Target0; // RGBA16Float
   float4 _NormalRough   : SV_Target1; // RGBA16Float
   float4 _EmissionViewZ : SV_Target2; // RGBA16Float
-  float2 _MotionVectors : SV_Target3; // RG16Float
+  float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: reserved)
 };
 
 [shader("fragment")]
-GBufferOut FSMain( VSOut iIn )
+GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
 {
   GpuMaterialData mat = gPush._Materials[iIn._MaterialIndex];
 
@@ -130,6 +130,8 @@ GBufferOut FSMain( VSOut iIn )
   }
 
   float3 N = normalize(iIn._WorldNormal);
+  if ( !iFrontFace )
+    N = -N;
   if ( mat._NormalTexIdx != 0xFFFFFFFFu )
   {
     float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)]
@@ -141,10 +143,13 @@ GBufferOut FSMain( VSOut iIn )
   float2 prevNdc = iIn._PrevClip.xy / max(abs(iIn._PrevClip.w), 1e-6f);
   float2 motion  = (curNdc - prevNdc) * 0.5f;
 
+  float ior    = max(mat._IOR, 1.0f);
+  float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+
   GBufferOut o;
   o._AlbedoMetal   = float4(saturate(albedo), saturate(metallic));
   o._NormalRough   = float4(N, clamp(roughness, 0.045f, 1.0f));
   o._EmissionViewZ = float4(emission, iIn._LinearViewZ);
-  o._MotionVectors = motion;
+  o._MotionDielF0  = float4(motion, dielF0, 1.0f);
   return o;
 }

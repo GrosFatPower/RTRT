@@ -101,9 +101,13 @@ float3 SampleSkyEnvironment( DeferredCameraGpu iCam, float3 iDir, float iRoughne
   if ( iCam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iCam._EnvMapSamplerIdx)];
-    float2 eqUv = DirectionToEquirectUv(iDir, iCam._SkyRotationRad);
-    float  lod  = clamp(iRoughness * 5.0f, 0.0f, 6.0f);
-    return min(gBindlessTextures[NonUniformResourceIndex(iCam._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, lod).rgb, float3(20.0f));
+    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iCam._EnvMapTexIdx)];
+    uint envW, envH, envMips;
+    envTex.GetDimensions(0, envW, envH, envMips);
+    float maxMip = max(float(envMips) - 1.0f, 0.0f);
+    float2 eqUv  = DirectionToEquirectUv(iDir, iCam._SkyRotationRad);
+    float  lod   = clamp(iRoughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
+    return min(envTex.SampleLevel(envSamp, eqUv, lod).rgb, float3(20.0f));
   }
   return iCam._BackgroundColor;
 }

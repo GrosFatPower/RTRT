@@ -477,6 +477,8 @@ PathTracerCameraData VulkanPathTracerRenderer::BuildCameraData( uint32_t iWidth,
   ptCam._ToneMapping        = _Settings._ToneMapping;
   ptCam._EnableSkybox       = _Settings._EnableSkybox && _Settings._EnableBackGround;
   ptCam._SkyRotationRadians = MathUtil::ToRadians(_Settings._SkyBoxRotation);
+  ptCam._Orthographic       = cam.IsOrthographic();
+  ptCam._OrthoHeight        = cam.GetOrthographicHeight();
   return ptCam;
 }
 

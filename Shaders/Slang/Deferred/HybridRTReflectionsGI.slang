@@ -56,7 +56,7 @@ struct HybridGiReflPush
 [[vk::push_constant]]
 HybridGiReflPush gPush;
 
-float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, Ray iRay )
+float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, Ray iRay, float iPrimaryRoughness )
 {
   // Trace opaque geometry (0x01u) so reflections see through glass windows out to the skybox
   RayHit hit = iTracer.TraceClosest(iRay, 0x01u);
@@ -65,8 +65,13 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
     if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
     {
       SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-      float2 eqUv = DirectionToEquirectUv(iRay._Direction, iP._SkyRotationRad);
-      return min(gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, 0.0f).rgb, float3(16.0f));
+      Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+      uint envW, envH, envMips;
+      envTex.GetDimensions(0, envW, envH, envMips);
+      float maxMip = max(float(envMips) - 1.0f, 0.0f);
+      float envLod = clamp(iPrimaryRoughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
+      float2 eqUv  = DirectionToEquirectUv(iRay._Direction, iP._SkyRotationRad);
+      return min(envTex.SampleLevel(envSamp, eqUv, envLod).rgb, float3(16.0f));
     }
     return iP._BackgroundColor;
   }
@@ -94,8 +99,12 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-    float2 ambUv = DirectionToEquirectUv(N, iP._SkyRotationRad);
-    float3 envIrr = min(gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, ambUv, 6.5f).rgb, float3(4.0f));
+    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+    uint envW, envH, envMips;
+    envTex.GetDimensions(0, envW, envH, envMips);
+    float diffLod = max(float(envMips) - 3.5f, 0.0f);
+    float2 ambUv  = DirectionToEquirectUv(N, iP._SkyRotationRad);
+    float3 envIrr = min(envTex.SampleLevel(envSamp, ambUv, diffLod).rgb, float3(4.0f));
     ambient = albedo * (1.0f - mat._Metallic) * envIrr * 0.55f;
   }
 
@@ -137,10 +146,10 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
   float  viewDist = length(toCam);
   float3 V        = ( viewDist > 1e-5f ) ? ( toCam / viewDist ) : float3(0.0f, 0.0f, 1.0f);
 
-  // Real-time Hybrid Deferred traces crisp RT specular reflections for glossy/mirror surfaces (rough < 0.42)
-  // and crossfades smoothly into pre-filtered rough IBL for matte/semi-rough materials (default roughness = 0.50).
+  // Real-time Hybrid Deferred traces crisp RT specular reflections for glossy/mirror surfaces (rough < 0.35)
+  // and crossfades smoothly into pre-filtered rough IBL for matte/semi-rough materials.
   float3 reflRad = float3(0.0f);
-  if ( rough < 0.42f )
+  if ( rough < 0.35f )
   {
     float normalBias = max(3e-3f, viewDist * 2.5e-3f);
     Ray reflRay;
@@ -149,8 +158,8 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
     reflRay._Direction = normalize(reflect(-V, N));
     reflRay._TMax      = 500.0f;
 
-    float roughWeight = 1.0f - smoothstep(0.15f, 0.42f, rough);
-    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay) * roughWeight;
+    float roughWeight = 1.0f - smoothstep(0.08f, 0.35f, rough);
+    reflRad = ShadeSecondaryHit(iTracer, iP, reflRay, rough) * roughWeight;
   }
 
   iP._DiffuseGiOut[pixelIdx]    = float4(0.0f, 0.0f, 0.0f, 1.0f);

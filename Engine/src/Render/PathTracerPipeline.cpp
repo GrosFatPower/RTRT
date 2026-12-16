@@ -47,8 +47,12 @@ struct alignas(16) PathTracerParamsGpu
   uint64_t _NormalAovAddr      = 0u;
   uint32_t _EnvMapTexIdx       = 0xFFFFFFFFu;
   float    _SkyRotationRad     = 0.0f;
+  uint32_t _Orthographic       = 0u;
+  float    _OrthoHeight        = 10.0f;
+  uint32_t _Pad0               = 0u;
+  uint32_t _Pad1               = 0u;
 };
-static_assert(sizeof(PathTracerParamsGpu) == 176u, "PathTracerParamsGpu layout check");
+static_assert(sizeof(PathTracerParamsGpu) == 192u, "PathTracerParamsGpu layout check");
 
 struct PathTracerPush
 {
@@ -216,19 +220,23 @@ bool PathTracerPipeline::Initialize(
   paramsDesc._Size        = sizeof(PathTracerParamsGpu);
   paramsDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
   paramsDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
-  _ParamsBuffer = _Device->CreateBuffer(paramsDesc);
 
   Gpu::BufferDesc bvhDesc;
   bvhDesc._Size        = sizeof(GpuComputeBvhAddresses);
   bvhDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
   bvhDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
-  _BvhAddrBuffer = _Device->CreateBuffer(bvhDesc);
 
-  if ( !_ParamsBuffer.IsValid() || !_BvhAddrBuffer.IsValid() )
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
   {
-    Shutdown();
-    return false;
+    _ParamsBuffers[i]  = _Device->CreateBuffer(paramsDesc);
+    _BvhAddrBuffers[i] = _Device->CreateBuffer(bvhDesc);
+    if ( !_ParamsBuffers[i].IsValid() || !_BvhAddrBuffers[i].IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
   }
+  _ParamRingIndex = 0u;
 
   _Initialized = true;
   return true;
@@ -244,8 +252,11 @@ void PathTracerPipeline::Shutdown()
     if ( _ComputePipeline.IsValid() )     _Device->DestroyPipeline(_ComputePipeline);
     if ( _HwPipeline.IsValid() )          _Device->DestroyPipeline(_HwPipeline);
     if ( _PresentPipeline.IsValid() )     _Device->DestroyPipeline(_PresentPipeline);
-    if ( _ParamsBuffer.IsValid() )        _Device->DestroyBuffer(_ParamsBuffer);
-    if ( _BvhAddrBuffer.IsValid() )       _Device->DestroyBuffer(_BvhAddrBuffer);
+    for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+    {
+      if ( _ParamsBuffers[i].IsValid() )  _Device->DestroyBuffer(_ParamsBuffers[i]);
+      if ( _BvhAddrBuffers[i].IsValid() ) _Device->DestroyBuffer(_BvhAddrBuffers[i]);
+    }
     if ( _AccumRadianceBuf.IsValid() )    _Device->DestroyBuffer(_AccumRadianceBuf);
     if ( _DenoisedRadianceBuf.IsValid() ) _Device->DestroyBuffer(_DenoisedRadianceBuf);
     if ( _AlbedoAovBuf.IsValid() )        _Device->DestroyBuffer(_AlbedoAovBuf);
@@ -255,8 +266,12 @@ void PathTracerPipeline::Shutdown()
   _ComputePipeline     = Gpu::PipelineHandle::Invalid();
   _HwPipeline          = Gpu::PipelineHandle::Invalid();
   _PresentPipeline     = Gpu::PipelineHandle::Invalid();
-  _ParamsBuffer        = Gpu::BufferHandle::Invalid();
-  _BvhAddrBuffer       = Gpu::BufferHandle::Invalid();
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+  {
+    _ParamsBuffers[i]  = Gpu::BufferHandle::Invalid();
+    _BvhAddrBuffers[i] = Gpu::BufferHandle::Invalid();
+  }
+  _ParamRingIndex      = 0u;
   _AccumRadianceBuf    = Gpu::BufferHandle::Invalid();
   _DenoisedRadianceBuf = Gpu::BufferHandle::Invalid();
   _AlbedoAovBuf        = Gpu::BufferHandle::Invalid();
@@ -284,6 +299,9 @@ bool PathTracerPipeline::EnsureFilmBuffers( uint32_t iWidth, uint32_t iHeight )
 {
   if ( ( _FilmWidth == iWidth ) && ( _FilmHeight == iHeight ) && _AccumRadianceBuf.IsValid() )
     return true;
+
+  if ( _AccumRadianceBuf.IsValid() || _DenoisedRadianceBuf.IsValid() || _AlbedoAovBuf.IsValid() || _NormalAovBuf.IsValid() )
+    _Device->WaitIdle();
 
   if ( _AccumRadianceBuf.IsValid() )    _Device->DestroyBuffer(_AccumRadianceBuf);
   if ( _DenoisedRadianceBuf.IsValid() ) _Device->DestroyBuffer(_DenoisedRadianceBuf);
@@ -338,8 +356,13 @@ bool PathTracerPipeline::RecordFrame(
   if ( backend == RayTraceBackend::ComputeBvh )
     iAccel.EnsureComputeBvh(iScene);
 
+  const uint32_t ringSlot = _ParamRingIndex;
+  _ParamRingIndex = ( _ParamRingIndex + 1u ) % kParamRingSize;
+  const Gpu::BufferHandle paramsBuf  = _ParamsBuffers[ringSlot];
+  const Gpu::BufferHandle bvhAddrBuf = _BvhAddrBuffers[ringSlot];
+
   const GpuComputeBvhAddresses bvhAddr = iAccel.GetComputeBvhAddresses();
-  _Device->UploadBuffer(_BvhAddrBuffer, &bvhAddr, sizeof(bvhAddr));
+  _Device->UploadBuffer(bvhAddrBuf, &bvhAddr, sizeof(bvhAddr));
 
   const GpuSceneAddresses & sceneAddr = iScene.GetAddresses();
   PathTracerParamsGpu params;
@@ -372,17 +395,19 @@ bool PathTracerPipeline::RecordFrame(
   params._InstancesAddr      = sceneAddr._InstancesAddr;
   params._MaterialsAddr      = sceneAddr._MaterialsAddr;
   params._LightsAddr         = sceneAddr._LightsAddr;
-  params._BvhAddr            = _Device->GetBufferDeviceAddress(_BvhAddrBuffer);
+  params._BvhAddr            = _Device->GetBufferDeviceAddress(bvhAddrBuf);
   params._AccumRadianceAddr  = _Device->GetBufferDeviceAddress(_AccumRadianceBuf);
   params._AlbedoAovAddr      = _Device->GetBufferDeviceAddress(_AlbedoAovBuf);
   params._NormalAovAddr      = _Device->GetBufferDeviceAddress(_NormalAovBuf);
   params._EnvMapTexIdx       = iCamera._EnableSkybox ? sceneAddr._EnvMapTexIdx : 0xFFFFFFFFu;
   params._SkyRotationRad     = iCamera._SkyRotationRadians;
+  params._Orthographic       = iCamera._Orthographic ? 1u : 0u;
+  params._OrthoHeight        = iCamera._OrthoHeight;
 
-  _Device->UploadBuffer(_ParamsBuffer, &params, sizeof(params));
+  _Device->UploadBuffer(paramsBuf, &params, sizeof(params));
 
   PathTracerPush push;
-  push._ParamsAddr = _Device->GetBufferDeviceAddress(_ParamsBuffer);
+  push._ParamsAddr = _Device->GetBufferDeviceAddress(paramsBuf);
 
   const uint32_t gx = ( iWidth  + 7u ) / 8u;
   const uint32_t gy = ( iHeight + 7u ) / 8u;

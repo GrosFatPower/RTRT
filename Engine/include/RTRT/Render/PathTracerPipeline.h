@@ -41,6 +41,8 @@ struct PathTracerCameraData
   bool  _ToneMapping        = true;
   bool  _EnableSkybox       = true;
   float _SkyRotationRadians = 0.0f;
+  bool  _Orthographic       = false;
+  float _OrthoHeight        = 10.0f;
 };
 
 struct PathTracerSettings
@@ -134,12 +136,15 @@ private:
   Gpu::Device *       _Device          = nullptr;
   bool                _Initialized     = false;
 
+  static constexpr uint32_t kParamRingSize = 3u;
+
   Gpu::PipelineHandle _ComputePipeline;
   Gpu::PipelineHandle _HwPipeline;
   Gpu::PipelineHandle _PresentPipeline;
 
-  Gpu::BufferHandle   _ParamsBuffer;
-  Gpu::BufferHandle   _BvhAddrBuffer;
+  Gpu::BufferHandle   _ParamsBuffers[kParamRingSize];
+  Gpu::BufferHandle   _BvhAddrBuffers[kParamRingSize];
+  uint32_t            _ParamRingIndex  = 0u;
   Gpu::BufferHandle   _AccumRadianceBuf;
   Gpu::BufferHandle   _DenoisedRadianceBuf;
   Gpu::BufferHandle   _AlbedoAovBuf;

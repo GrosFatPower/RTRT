@@ -76,10 +76,12 @@ public:
     uint32_t                       iWidth,
     uint32_t                       iHeight,
     Gpu::TextureHandle             iFinalOutput,
-    const GpuAccelStruct *         iAccel  = nullptr,
-    const DeferredHybridSettings * iHybrid = nullptr );
+    const GpuAccelStruct *         iAccel        = nullptr,
+    const DeferredHybridSettings * iHybrid       = nullptr,
+    uint32_t                       iOutputWidth  = 0u,
+    uint32_t                       iOutputHeight = 0u );
 
-  // Headless convenience path for RenderRegression and unit tests
+  // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(
     GpuScene &                     iScene,
     const DeferredCameraData &     iCamera,
@@ -89,14 +91,25 @@ public:
     const GpuAccelStruct *         iAccel  = nullptr,
     const DeferredHybridSettings * iHybrid = nullptr );
 
+  // Headless linear HDR float32 readback (requires pipeline initialized with Format::RGBA32Float)
+  bool RenderToLinearCpuImage(
+    GpuScene &                     iScene,
+    const DeferredCameraData &     iCamera,
+    uint32_t                       iWidth,
+    uint32_t                       iHeight,
+    std::vector<float> &           oLinearRgba32f,
+    const GpuAccelStruct *         iAccel  = nullptr,
+    const DeferredHybridSettings * iHybrid = nullptr );
+
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
 
 private:
 
   bool EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight );
 
-  Gpu::Device *                _Device      = nullptr;
-  bool                         _Initialized = false;
+  Gpu::Device *                _Device       = nullptr;
+  bool                         _Initialized  = false;
+  Gpu::Format                  _OutputFormat = Gpu::Format::RGBA8Unorm;
 
   Gpu::PipelineHandle          _GBufferPipeline;
   Gpu::PipelineHandle          _LightingPipeline;

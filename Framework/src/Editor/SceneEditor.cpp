@@ -158,6 +158,7 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
       if ( changed )
       {
         ioWorld.MarkTransformDirty(_SelectedEntity);
+        ioWorld.MarkLightsDirty();
         ioResult._WorldModified = true;
       }
     }
@@ -220,6 +221,7 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
       if ( changed )
       {
         ioWorld.MarkTransformDirty(_SelectedEntity);
+        ioWorld.MarkLightsDirty();
         ioResult._WorldModified = true;
       }
     }

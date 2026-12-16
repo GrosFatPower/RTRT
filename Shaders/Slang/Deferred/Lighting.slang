@@ -42,7 +42,7 @@ struct LightingPushParams
   uint                _DepthTexIdx;
   uint                _SamplerIdx;
   uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections
-  uint                _Pad0;
+  uint                _MotionDielF0TexIdx;
 };
 
 [[vk::push_constant]]
@@ -88,12 +88,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float4 albedoMetal   = gBindlessTextures[NonUniformResourceIndex(gPush._AlbedoMetalTexIdx)].Sample(samp, iIn._Uv);
   float4 normalRough   = gBindlessTextures[NonUniformResourceIndex(gPush._NormalRoughTexIdx)].Sample(samp, iIn._Uv);
   float4 emissionViewZ = gBindlessTextures[NonUniformResourceIndex(gPush._EmissionViewZTexIdx)].Sample(samp, iIn._Uv);
+  float4 motionDielF0  = gBindlessTextures[NonUniformResourceIndex(gPush._MotionDielF0TexIdx)].Sample(samp, iIn._Uv);
 
   float3 albedo    = albedoMetal.rgb;
   float  metallic  = albedoMetal.a;
   float3 N         = normalize(normalRough.xyz);
   float  roughness = normalRough.a;
   float3 emission  = emissionViewZ.rgb;
+  float  dielF0    = saturate(motionDielF0.z);
 
   float3 worldPos = ReconstructWorldPosFromDepth(iIn._Uv, depth, cam._InvViewProj);
   float3 V        = normalize(cam._CameraPos - worldPos);
@@ -106,36 +108,46 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( ( gPush._HybridFlags & 1u ) != 0u )
     shadowFactor = saturate(gPush._ShadowMask[pixelIdx]);
 
-  float3 F0        = lerp(float3(0.04f), albedo, metallic);
+  float3 F0        = lerp(float3(dielF0), albedo, metallic);
   float  NdotV     = max(dot(N, V), 1e-4f);
-  float3 roughF    = FresnelSchlickRoughness(NdotV, F0, roughness);
-  float3 kD        = (float3(1.0f) - roughF) * (1.0f - metallic);
+  float2 brdfAB    = EnvBRDFApproxAB(roughness, NdotV);
+  float3 F90       = saturate(50.0f * F0);
+  float3 specSingle = saturate(F0 * brdfAB.x + F90 * brdfAB.y);
+  float  E_ss      = saturate(brdfAB.x + brdfAB.y);
+  float3 specMulti = F0 * saturate(1.0f - E_ss);
+  float3 kS        = saturate(specSingle + specMulti);
+  float3 kD        = (float3(1.0f) - kS) * (1.0f - metallic);
 
   float3 ambient = albedo * kD * 0.03f;
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(cam._EnvMapSamplerIdx)];
-    // Multi-tap coarse-mip diffuse sky irradiance (matches PathTracer hemispherical sky integral)
-    float3 d0 = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)]
-      .SampleLevel(envSamp, DirectionToEquirectUv(N, cam._SkyRotationRad), 6.5f).rgb;
-    float3 d1 = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)]
-      .SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(0.45f, 0.55f, 0.2f)), cam._SkyRotationRad), 7.0f).rgb;
-    float3 d2 = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)]
-      .SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(-0.45f, 0.55f, -0.2f)), cam._SkyRotationRad), 7.0f).rgb;
-    float3 envDiffuse = min(d0 * 0.5f + (d1 + d2) * 0.25f, float3(4.0f));
-    ambient = albedo * kD * envDiffuse * 0.65f;
+    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)];
+    uint envW, envH, envMips;
+    envTex.GetDimensions(0, envW, envH, envMips);
+    float maxMip   = max(float(envMips) - 1.0f, 0.0f);
+    float diffLod0 = max(maxMip - 3.0f, 0.0f);
+    float diffLod1 = max(maxMip - 2.0f, 0.0f);
 
-    // Crossfade pre-filtered rough specular IBL with sharp RT reflections in [0.15, 0.42]
-    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.15f, 0.42f, roughness) : 1.0f;
+    // Multi-tap coarse-mip diffuse sky irradiance (resolution-independent, smooth hemisphere average)
+    float3 d0 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(N, cam._SkyRotationRad), diffLod0).rgb;
+    float3 d1 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(0.45f, 0.55f, 0.2f)), cam._SkyRotationRad), diffLod1).rgb;
+    float3 d2 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(-0.45f, 0.55f, -0.2f)), cam._SkyRotationRad), diffLod1).rgb;
+    float3 envDiffuse = min(d0 * 0.5f + (d1 + d2) * 0.25f, float3(4.0f));
+
+    // Energy-conserving diffuse IBL + multi-scattering hemispherical specular compensation
+    ambient = albedo * kD * envDiffuse + specMulti * envDiffuse;
+
+    // Crossfade pre-filtered rough specular IBL with crisp RT reflections in [0.08, 0.35]
+    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.08f, 0.35f, roughness) : 1.0f;
     if ( iblSpecWeight > 1e-3f )
     {
-      float3 R       = reflect(-V, N);
-      float2 reflUv  = DirectionToEquirectUv(R, cam._SkyRotationRad);
-      float  envLod  = clamp(roughness * 6.5f, 0.0f, 6.5f);
-      float3 envSpec = min(gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)]
-        .SampleLevel(envSamp, reflUv, envLod).rgb, float3(8.0f));
-      float  specAtten = (1.0f - roughness) * (1.0f - roughness);
-      ambient += envSpec * roughF * specAtten * 0.45f * iblSpecWeight;
+      float3 R         = reflect(-V, N);
+      float3 dominantR = normalize(lerp(R, N, roughness * roughness));
+      float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
+      float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
+      float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(8.0f));
+      ambient += envSpec * specSingle * iblSpecWeight;
     }
   }
   float3 color = emission + ambient;
@@ -155,7 +167,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   {
     float3 gi   = gPush._DiffuseGi[pixelIdx].rgb;
     float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
-    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * roughF;
+    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * specSingle;
   }
 
   return float4(color, 1.0f);

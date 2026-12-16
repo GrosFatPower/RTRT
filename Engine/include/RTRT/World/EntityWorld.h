@@ -107,6 +107,7 @@ public:
   std::vector<Core::EntityHandle> ConsumeDirtyRenderables();
   std::vector<Core::EntityHandle> ConsumeRemovedRenderables();
   bool                            ConsumeLightsDirty();
+  void                            MarkLightsDirty() noexcept { _LightsDirty = true; }
 
 private:
   void UnlinkFromParent( Core::EntityHandle iChild );

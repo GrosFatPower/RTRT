@@ -59,7 +59,7 @@ struct LightingPushParams
   uint32_t _DepthTexIdx         = 0u;
   uint32_t _SamplerIdx          = 0u;
   uint32_t _HybridFlags         = 0u;
-  uint32_t _Pad0                = 0u;
+  uint32_t _MotionDielF0TexIdx  = 0u;
 };
 static_assert(sizeof(LightingPushParams) == 72u, "LightingPushParams layout check");
 
@@ -175,7 +175,8 @@ bool DeferredPipeline::Initialize(
   }
 
   Shutdown();
-  _Device = &iDevice;
+  _Device       = &iDevice;
+  _OutputFormat = iOutputFormat;
 
   Gpu::SlangCompiler localCompiler;
   Gpu::SlangCompiler * compiler = iCompiler;
@@ -207,7 +208,7 @@ bool DeferredPipeline::Initialize(
       Gpu::Format::RGBA16Float,
       Gpu::Format::RGBA16Float,
       Gpu::Format::RGBA16Float,
-      Gpu::Format::RG16Float
+      Gpu::Format::RGBA16Float
     };
     desc._DepthFormat      = Gpu::Format::D32Float;
     desc._CullMode         = Gpu::CullMode::None;
@@ -516,7 +517,9 @@ void DeferredPipeline::RecordFrame(
   uint32_t                       iHeight,
   Gpu::TextureHandle             iFinalOutput,
   const GpuAccelStruct *         iAccel,
-  const DeferredHybridSettings * iHybrid )
+  const DeferredHybridSettings * iHybrid,
+  uint32_t                       iOutputWidth,
+  uint32_t                       iOutputHeight )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
@@ -559,7 +562,7 @@ void DeferredPipeline::RecordFrame(
   const Gpu::TextureHandle rtAlbedoMetal   = ioGraph.CreateTransientTexture(*_Device, "GBufferAlbedoMetal",   makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferAlbedoMetal"));
   const Gpu::TextureHandle rtNormalRough   = ioGraph.CreateTransientTexture(*_Device, "GBufferNormalRough",   makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferNormalRough"));
   const Gpu::TextureHandle rtEmissionViewZ = ioGraph.CreateTransientTexture(*_Device, "GBufferEmissionViewZ", makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferEmissionViewZ"));
-  const Gpu::TextureHandle rtMotion        = ioGraph.CreateTransientTexture(*_Device, "GBufferMotion",        makeTargetDesc(Gpu::Format::RG16Float,   Gpu::TextureUsage::ColorAttachment,        "GBufferMotion"));
+  const Gpu::TextureHandle rtMotion        = ioGraph.CreateTransientTexture(*_Device, "GBufferMotion",        makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "GBufferMotion"));
   const Gpu::TextureHandle rtDepth         = ioGraph.CreateTransientTexture(*_Device, "GBufferDepth",         makeTargetDesc(Gpu::Format::D32Float,    Gpu::TextureUsage::DepthStencilAttachment, "GBufferDepth"));
   const Gpu::TextureHandle rtHdr           = ioGraph.CreateTransientTexture(*_Device, "DeferredHDR",          makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "DeferredHDR"));
 
@@ -834,11 +837,13 @@ void DeferredPipeline::RecordFrame(
     push._DepthTexIdx         = _Device->GetBindlessTextureIndex(rtDepth);
     push._SamplerIdx          = pointSamplerIdx;
     push._HybridFlags         = hybridFlags;
+    push._MotionDielF0TexIdx  = _Device->GetBindlessTextureIndex(rtMotion);
 
     std::vector<Gpu::PassResourceAccess> accesses = {
       Gpu::PassResourceAccess::ReadTexture(rtAlbedoMetal,   Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::ReadTexture(rtNormalRough,   Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::ReadTexture(rtEmissionViewZ, Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::ReadTexture(rtMotion,        Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::ReadTexture(rtDepth,         Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::WriteTexture(rtHdr,          Gpu::ResourceState::ColorAttachment)
     };
@@ -936,14 +941,18 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
-  // Pass 3: Post-Process (Exposure + ACES ToneMapping + Linear->sRGB)
+  // Pass 3: Post-Process (Exposure + ACES ToneMapping + Linear->sRGB + Optional Resolution Scaling)
   {
+    const uint32_t outW = ( iOutputWidth  > 0u ) ? iOutputWidth  : iWidth;
+    const uint32_t outH = ( iOutputHeight > 0u ) ? iOutputHeight : iHeight;
+    const bool isScaled = ( outW != iWidth ) || ( outH != iHeight );
+
     const Gpu::PipelineHandle pipe = _PostProcessPipeline;
     PostProcessPushParams push;
     push._HdrTexIdx   = _Device->GetBindlessTextureIndex(rtHdr);
-    push._SamplerIdx  = pointSamplerIdx;
+    push._SamplerIdx  = isScaled ? addr._DefaultSamplerIdx : pointSamplerIdx;
     push._Exposure    = iCamera._Exposure;
-    push._ToneMapping = iCamera._ToneMapping ? 1u : 0u;
+    push._ToneMapping = ( _OutputFormat == Gpu::Format::RGBA32Float ) ? 2u : ( iCamera._ToneMapping ? 1u : 0u );
 
     ioGraph.AddGraphicsPass(
       "Deferred_PostProcess",
@@ -951,14 +960,14 @@ void DeferredPipeline::RecordFrame(
         Gpu::PassResourceAccess::ReadTexture(rtHdr,         Gpu::ResourceState::ShaderRead),
         Gpu::PassResourceAccess::WriteTexture(iFinalOutput, Gpu::ResourceState::ColorAttachment)
       },
-      [pipe, push, iWidth, iHeight, iFinalOutput]( Gpu::CommandList & ioCmd ) {
+      [pipe, push, outW, outH, iFinalOutput]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0;
         c0._Texture = iFinalOutput;
         c0._LoadOp  = Gpu::LoadOp::DontCare;
 
-        ioCmd.BeginRendering(iWidth, iHeight, { c0 });
-        ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
-        ioCmd.SetScissor(0, 0, iWidth, iHeight);
+        ioCmd.BeginRendering(outW, outH, { c0 });
+        ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(outW), static_cast<float>(outH));
+        ioCmd.SetScissor(0, 0, outW, outH);
         ioCmd.BindPipeline(pipe);
         ioCmd.BindBindlessSet(pipe, 0u);
         ioCmd.PushConstants(pipe, &push, sizeof(push));
@@ -1028,6 +1037,71 @@ bool DeferredPipeline::RenderToCpuImage(
 
     oRgba8.resize(byteSize);
     _Device->ReadbackBuffer(readbackBuf, oRgba8.data(), byteSize);
+  }
+
+  graph.DestroyTransientResources(*_Device);
+  _Device->DestroyBuffer(readbackBuf);
+  _Device->DestroyTexture(outTex);
+  return execOk;
+}
+
+bool DeferredPipeline::RenderToLinearCpuImage(
+  GpuScene &                     iScene,
+  const DeferredCameraData &     iCamera,
+  uint32_t                       iWidth,
+  uint32_t                       iHeight,
+  std::vector<float> &           oLinearRgba32f,
+  const GpuAccelStruct *         iAccel,
+  const DeferredHybridSettings * iHybrid )
+{
+  if ( !_Initialized || !_Device || ( _OutputFormat != Gpu::Format::RGBA32Float ) || ( iWidth == 0u ) || ( iHeight == 0u ) )
+    return false;
+
+  Gpu::TextureDesc outDesc;
+  outDesc._Width     = iWidth;
+  outDesc._Height    = iHeight;
+  outDesc._Format    = Gpu::Format::RGBA32Float;
+  outDesc._Usage     = Gpu::TextureUsage::ColorAttachment | Gpu::TextureUsage::TransferSrc;
+  outDesc._DebugName = "DeferredHeadlessLinearOut";
+  Gpu::TextureHandle outTex = _Device->CreateTexture(outDesc);
+  if ( !outTex.IsValid() )
+    return false;
+
+  const size_t floatCount = static_cast<size_t>(iWidth) * static_cast<size_t>(iHeight) * 4u;
+  const size_t byteSize   = floatCount * sizeof(float);
+  Gpu::BufferDesc readbackDesc;
+  readbackDesc._Size        = byteSize;
+  readbackDesc._Usage       = Gpu::BufferUsage::TransferDst;
+  readbackDesc._MemoryUsage = Gpu::MemoryUsage::GpuToCpu;
+  Gpu::BufferHandle readbackBuf = _Device->CreateBuffer(readbackDesc);
+  if ( !readbackBuf.IsValid() )
+  {
+    _Device->DestroyTexture(outTex);
+    return false;
+  }
+
+  Gpu::RenderGraph graph;
+  graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid);
+  graph.AddTransferPass(
+    "ReadbackCopyLinear",
+    { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },
+    [outTex, readbackBuf]( Gpu::CommandList & ioCmd ) {
+      ioCmd.CopyTextureToBuffer(outTex, readbackBuf, 0u);
+    });
+  graph.Compile();
+
+  const bool execOk = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+    graph.Execute(*_Device, ioCmd, true);
+  });
+
+  if ( execOk )
+  {
+    graph.CollectTimestamps(*_Device);
+    _LastTimings = graph.GetLastPassTimings();
+
+    oLinearRgba32f.resize(floatCount);
+    _Device->ReadbackBuffer(readbackBuf, oLinearRgba32f.data(), byteSize);
   }
 
   graph.DestroyTransientResources(*_Device);

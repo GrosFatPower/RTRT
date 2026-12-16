@@ -46,9 +46,11 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   SamplerState samp = gBindlessSamplers[NonUniformResourceIndex(p._SamplerIdx)];
   float2 invSize = 1.0f / float2(p._Width, p._Height);
 
-  float2 centerUv = (float2(iTid.xy) + 0.5f) * invSize;
-  float3 centerN  = normalize(gBindlessTextures[NonUniformResourceIndex(p._NormalRoughTexIdx)].SampleLevel(samp, centerUv, 0.0f).xyz);
-  float  centerZ  = gBindlessTextures[NonUniformResourceIndex(p._EmissionViewZTexIdx)].SampleLevel(samp, centerUv, 0.0f).w;
+  float2 centerUv  = (float2(iTid.xy) + 0.5f) * invSize;
+  float4 centerNR  = gBindlessTextures[NonUniformResourceIndex(p._NormalRoughTexIdx)].SampleLevel(samp, centerUv, 0.0f);
+  float3 centerN   = normalize(centerNR.xyz);
+  float  centerR   = centerNR.w;
+  float  centerZ   = gBindlessTextures[NonUniformResourceIndex(p._EmissionViewZTexIdx)].SampleLevel(samp, centerUv, 0.0f).w;
 
   static const float kKernel[3] = { 0.25f, 0.5f, 0.25f };
   int step = int(max(p._StepSize, 1u));
@@ -57,6 +59,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   float3 sumGi     = float3(0.0f);
   float3 sumRefl   = float3(0.0f);
   float  sumW      = 0.0f;
+  float  sumWRefl  = 0.0f;
 
   for ( int dy = -1; dy <= 1; ++dy )
   {
@@ -67,31 +70,37 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
       uint sIdx = uint(sy) * p._Width + uint(sx);
       float2 sUv = (float2(sx, sy) + 0.5f) * invSize;
 
-      float3 sN = normalize(gBindlessTextures[NonUniformResourceIndex(p._NormalRoughTexIdx)].SampleLevel(samp, sUv, 0.0f).xyz);
-      float  sZ = gBindlessTextures[NonUniformResourceIndex(p._EmissionViewZTexIdx)].SampleLevel(samp, sUv, 0.0f).w;
+      float4 sNR = gBindlessTextures[NonUniformResourceIndex(p._NormalRoughTexIdx)].SampleLevel(samp, sUv, 0.0f);
+      float3 sN  = normalize(sNR.xyz);
+      float  sR  = sNR.w;
+      float  sZ  = gBindlessTextures[NonUniformResourceIndex(p._EmissionViewZTexIdx)].SampleLevel(samp, sUv, 0.0f).w;
 
       float wSpatial = kKernel[dx + 1] * kKernel[dy + 1];
       float wNormal  = pow(max(dot(centerN, sN), 0.0f), 16.0f);
       float wDepth   = exp(-abs(centerZ - sZ) / max(abs(centerZ) * 0.1f, 0.05f));
+      float wRough   = exp(-abs(centerR - sR) * 12.0f);
       float w        = wSpatial * wNormal * wDepth;
+      float wRefl    = w * wRough;
 
       if ( p._FilterShadow != 0u )
         sumShadow += p._ShadowIn[sIdx] * w;
       if ( p._FilterGiRefl != 0u )
       {
         sumGi   += p._DiffuseGiIn[sIdx].rgb * w;
-        sumRefl += p._SpecularReflIn[sIdx].rgb * w;
+        sumRefl += p._SpecularReflIn[sIdx].rgb * wRefl;
       }
-      sumW += w;
+      sumW     += w;
+      sumWRefl += wRefl;
     }
   }
 
-  float invW = 1.0f / max(sumW, 1e-6f);
+  float invW     = 1.0f / max(sumW, 1e-6f);
+  float invWRefl = 1.0f / max(sumWRefl, 1e-6f);
   if ( p._FilterShadow != 0u )
     p._ShadowOut[centerIdx] = sumShadow * invW;
   if ( p._FilterGiRefl != 0u )
   {
     p._DiffuseGiOut[centerIdx]    = float4(sumGi * invW, 1.0f);
-    p._SpecularReflOut[centerIdx] = float4(sumRefl * invW, 1.0f);
+    p._SpecularReflOut[centerIdx] = float4(sumRefl * invWRefl, 1.0f);
   }
 }

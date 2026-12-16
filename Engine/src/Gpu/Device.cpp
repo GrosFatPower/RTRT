@@ -1058,12 +1058,17 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
       && ( desc._Depth <= 1u )
       && ( desc._ArrayLayers <= 1u )
       && HasFlag(desc._Usage, TextureUsage::Sampled)
-      && ( ( desc._Format == Format::RGBA8Unorm ) || ( desc._Format == Format::BGRA8Unorm ) || ( desc._Format == Format::RGBA16Float ) )
+      && ( ( desc._Format == Format::RGBA8Unorm ) || ( desc._Format == Format::BGRA8Unorm )
+        || ( desc._Format == Format::RGBA16Float ) || ( desc._Format == Format::RGBA32Float ) )
       && ( ( desc._Width > 1u ) || ( desc._Height > 1u ) ) )
     {
       VkFormatProperties fmtProps = {};
       vkGetPhysicalDeviceFormatProperties(_Impl->_PhysicalDevice, vkFmt, &fmtProps);
-      if ( ( fmtProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT ) != 0u )
+      const VkFormatFeatureFlags reqFeatures =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+        | VK_FORMAT_FEATURE_BLIT_SRC_BIT
+        | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+      if ( ( fmtProps.optimalTilingFeatures & reqFeatures ) == reqFeatures )
       {
         uint32_t mips = 1u;
         uint32_t maxDim = std::max(desc._Width, desc._Height);

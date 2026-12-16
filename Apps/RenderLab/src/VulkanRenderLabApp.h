@@ -3,28 +3,36 @@
 
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/App/AppHost.h>
+#include <RTRT/Framework/Editor/EditorPanels.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/Render/DeferredPipeline.h>
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/GpuAccelStruct.h>
 #include <RTRT/Render/GpuScene.h>
 #include <RTRT/Render/PathTracerPipeline.h>
+#include <RTRT/Render/SoftwareBlitPass.h>
 #include <RTRT/World/EntityWorld.h>
 
 #include "Camera.h"
 #include "RenderSettings.h"
+#include "RenderStatsUI.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace RTRT
 {
 
+class Scene;
+class SoftwareRasterizer;
+
 // ----------------------------------------------------------------------------
 // VulkanRenderLabApp
 // Pure Vulkan 1.3 interactive rendering workbench sharing GpuScene + GpuAccelStruct
-// across Hybrid RT Deferred and Dual-RT Compute PathTracer + OIDN 2.5.
+// across Hybrid RT Deferred, Dual-RT Compute PathTracer + OIDN 2.5, and
+// decoupled CPU SoftwareRasterizer presented via SoftwareBlitPass.
 // ----------------------------------------------------------------------------
 
 class VulkanRenderLabApp final : public Framework::IApplication
@@ -34,11 +42,12 @@ public:
   enum class ActivePipeline : uint8_t
   {
     HybridDeferred = 0,
-    PathTracer
+    PathTracer,
+    SoftwareRasterizer
   };
 
-  VulkanRenderLabApp() = default;
-  ~VulkanRenderLabApp() override = default;
+  VulkanRenderLabApp();
+  ~VulkanRenderLabApp() override;
 
   void SetInitialScenePath( const std::string & iScenePath ) { _InitialScenePath = iScenePath; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
@@ -55,15 +64,21 @@ private:
 
   void DiscoverScenes();
   bool LoadSceneByPath( const std::string & iPath );
+  bool LoadEnvMapByPath( const std::string & iPath );
   void SyncLoadedCameraAndLights();
   void OpenSceneDialog();
   void ProcessCameraInput( Framework::AppContext & ioContext, float iDeltaTime );
+  void EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint32_t iRenderH );
+  void DrawRenderStatsPanel( const Framework::AppContext & iContext );
+  void FinalizePendingScreenshot( Framework::AppContext & ioContext );
+  bool SaveRgba8Screenshot( const uint8_t * iPixels, uint32_t iWidth, uint32_t iHeight, bool iSwapRB, bool iFlipY );
 
   static void DropCallback( GLFWwindow * iWindow, int iCount, const char ** iPaths );
 
   std::string                   _InitialScenePath;
   uint32_t                      _SmokeFrameLimit = 0u;
   uint32_t                      _PresentedFrames = 0u;
+  float                         _LastDeltaTime   = 0.016f;
 
   std::vector<std::string>      _SceneFiles;
   std::vector<std::string>      _SceneNames;
@@ -84,32 +99,62 @@ private:
   Render::DeferredPipeline      _Deferred;
   Render::PathTracerPipeline    _PathTracer;
 
+  // Decoupled CPU SoftwareRasterizer + Vulkan SoftwareBlitPass
+  std::unique_ptr<Scene>              _SoftScene;
+  std::unique_ptr<SoftwareRasterizer> _SoftRasterizer;
+  Render::Extractor                   _SoftExtractor;
+  Render::SoftwareBlitPass            _SoftBlit;
+  RenderSettings                      _SoftSettings;
+  bool                                _SoftSceneDirty = true;
+
   // Active camera & pipeline settings
   Camera                        _Camera;
   Mat4x4                        _PrevViewProj      = Mat4x4(1.0f);
   bool                          _PrevViewProjValid = false;
-  float                         _MoveSpeed         = 5.0f;
   bool                          _MiddleLeftWasDown = false;
   bool                          _MiddleZoomLatch   = false;
-  bool                          _InvertScrollZoom  = false;
 
-  ActivePipeline                _ActivePipeline    = ActivePipeline::HybridDeferred;
+  ActivePipeline                 _ActivePipeline     = ActivePipeline::HybridDeferred;
   Render::DeferredHybridSettings _HybridSettings;
-  Render::PathTracerSettings    _PtSettings;
-  uint32_t                      _PtMaxSamples      = 512u;
-  bool                          _PtAutoOidn        = false;
-  bool                          _OidnTriggeredAtCap = false;
+  Render::PathTracerSettings     _PtSettings;
+  uint32_t                       _PtMaxSamples       = 512u;
+  bool                           _PtAutoOidn         = false;
+  bool                           _OidnTriggeredAtCap = false;
 
   float                         _Exposure          = 1.0f;
   bool                          _ToneMapping       = true;
-  Vec3                          _BackgroundColor   = Vec3(0.06f, 0.09f, 0.15f);
+  float                         _RenderScale       = 1.0f;
+  uint32_t                      _LastRenderWidth   = 0u;
+  uint32_t                      _LastRenderHeight  = 0u;
 
-  // Reusable ImGui + ImGuizmo SceneEditor
-  Framework::SceneEditor        _SceneEditor;
-  bool                          _ShowWorkbenchPanel = true;
-  bool                          _ShowEditorPanels   = true;
-  bool                          _NeedFullAccelBuild = false;
-  bool                          _NeedTlasUpdate     = false;
+  // Screenshot GPU readback state
+  bool                          _ScreenshotRequested   = false;
+  Gpu::TextureHandle            _PendingShotTex;
+  Gpu::BufferHandle             _PendingShotBuf;
+  uint32_t                      _PendingShotWidth      = 0u;
+  uint32_t                      _PendingShotHeight     = 0u;
+  Gpu::Format                   _PendingShotFormat     = Gpu::Format::RGBA8Unorm;
+
+  // Reusable Framework Editor panels & UI state
+  Framework::SceneEditor           _SceneEditor;
+  Framework::EditorPanels          _EditorPanels;
+  Framework::BackgroundPanelState  _BgState;
+  Framework::CameraPanelState      _CamState;
+  Framework::AnimationPanelState   _AnimState;
+  RenderStatsUIState               _StatsUiState;
+
+  // Panel visibility (Workbench + Rendering Stats open by default; others under Panels menu)
+  bool                          _ShowWorkbenchPanel  = true;
+  bool                          _ShowStatsPanel      = true;
+  bool                          _ShowMaterialsPanel  = false;
+  bool                          _ShowBackgroundPanel = false;
+  bool                          _ShowLightsPanel     = false;
+  bool                          _ShowCameraPanel     = false;
+  bool                          _ShowAnimationPanel  = false;
+  bool                          _ShowEditorPanels    = false;
+
+  bool                          _NeedFullAccelBuild  = false;
+  bool                          _NeedTlasUpdate      = false;
 };
 
 } // namespace RTRT

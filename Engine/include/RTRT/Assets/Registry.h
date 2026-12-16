@@ -181,13 +181,16 @@ public:
   const AnimationClip * GetAnimClip( Core::AnimClipHandle iHandle ) const noexcept;
   Core::AnimClipHandle FindAnimClip( const std::string & iKey ) const;
   uint32_t             AnimClipCount() const noexcept { return _AnimClips.Size(); }
+  const std::vector<Core::AnimClipHandle> & AnimClipHandles() const noexcept { return _AnimClips.Handles(); }
 
   // Environment Maps
   Core::EnvMapHandle AddEnvMap( EnvMap && iEnvMap, const std::string & iKey = "" );
   bool               RemoveEnvMap( Core::EnvMapHandle iHandle );
   const EnvMap     * GetEnvMap( Core::EnvMapHandle iHandle ) const noexcept;
   Core::EnvMapHandle FindEnvMap( const std::string & iKey ) const;
+  void               MarkEnvMapDirty( Core::EnvMapHandle iHandle ) { _EnvMaps.MarkDirty(iHandle); }
   uint32_t           EnvMapCount() const noexcept { return _EnvMaps.Size(); }
+  const std::vector<Core::EnvMapHandle> & EnvMapHandles() const noexcept { return _EnvMaps.Handles(); }
 
   // Delta Tracking for Render::Extractor / Render::GpuScene
   std::vector<Core::MeshHandle>     ConsumeDirtyMeshes()      { return _Meshes.ConsumeDirty();      }
