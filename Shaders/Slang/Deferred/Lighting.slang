@@ -129,24 +129,30 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float diffLod0 = max(maxMip - 3.0f, 0.0f);
     float diffLod1 = max(maxMip - 2.0f, 0.0f);
 
-    // Multi-tap coarse-mip diffuse sky irradiance (resolution-independent, smooth hemisphere average)
+    // 5-tap hemisphere-basis coarse-mip diffuse sky irradiance (captures off-zenith studio lights on flat floors)
+    float3 upRef = ( abs(N.y) < 0.99f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    float3 T     = normalize(cross(upRef, N));
+    float3 B     = cross(N, T);
     float3 d0 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(N, cam._SkyRotationRad), diffLod0).rgb;
-    float3 d1 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(0.45f, 0.55f, 0.2f)), cam._SkyRotationRad), diffLod1).rgb;
-    float3 d2 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + float3(-0.45f, 0.55f, -0.2f)), cam._SkyRotationRad), diffLod1).rgb;
-    float3 envDiffuse = min(d0 * 0.5f + (d1 + d2) * 0.25f, float3(4.0f));
+    float3 d1 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + T * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
+    float3 d2 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N - T * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
+    float3 d3 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N + B * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
+    float3 d4 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N - B * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
+    float3 envDiffuse = min(d0 * 0.28f + (d1 + d2 + d3 + d4) * 0.18f, float3(64.0f));
 
     // Energy-conserving diffuse IBL + multi-scattering hemispherical specular compensation
     ambient = albedo * kD * envDiffuse + specMulti * envDiffuse;
 
-    // Crossfade pre-filtered rough specular IBL with crisp RT reflections in [0.08, 0.35]
-    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.08f, 0.35f, roughness) : 1.0f;
+    // Crossfade pre-filtered rough specular IBL with crisp single-ray RT reflections in [0.04, 0.18]
+    // so semi-rough painted walls (roughness >= 0.20) never show sharp mirror ghosts.
+    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.04f, 0.18f, roughness) : 1.0f;
     if ( iblSpecWeight > 1e-3f )
     {
       float3 R         = reflect(-V, N);
       float3 dominantR = normalize(lerp(R, N, roughness * roughness));
       float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
       float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
-      float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(8.0f));
+      float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
       ambient += envSpec * specSingle * iblSpecWeight;
     }
   }

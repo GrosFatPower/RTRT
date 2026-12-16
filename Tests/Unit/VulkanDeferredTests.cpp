@@ -97,8 +97,9 @@ bool TestVulkanDeferredPipelineRender()
   world.GetTransform(lightEnt)->_LocalPos = Vec3(0.0f, 0.2f, 2.0f);
   world.MarkTransformDirty(lightEnt);
   World::LightComponent lc;
-  lc._Emission = Vec3(18.0f, 18.0f, 18.0f);
+  lc._Emission  = Vec3(18.0f, 18.0f, 18.0f);
   lc._Intensity = 1.0f;
+  lc._Radius    = 0.25f;
   world.AddLight(lightEnt, lc);
 
   world.UpdateTransformHierarchy();

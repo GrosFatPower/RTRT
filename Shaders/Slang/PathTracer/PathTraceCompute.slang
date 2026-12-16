@@ -53,7 +53,7 @@ struct PathTracerParamsGpu
   float             _SkyRotationRad;
   uint              _Orthographic;
   float             _OrthoHeight;
-  uint              _Pad0;
+  uint              _EnvMapCdfTexIdx;
   uint              _Pad1;
 };
 
@@ -64,6 +64,83 @@ struct PathTracerPush
 
 [[vk::push_constant]]
 PathTracerPush gPush;
+
+float PowerHeuristic( float iPdfA, float iPdfB )
+{
+  float a2 = iPdfA * iPdfA;
+  return a2 / max(a2 + iPdfB * iPdfB, 1e-8f);
+}
+
+float EnvMapTexelPdf( float2 iUv, Texture2D iEnvTex, uint iEnvW, uint iEnvH, float iTotalWeight )
+{
+  if ( ( iTotalWeight <= 0.0f ) || ( iEnvW == 0u ) || ( iEnvH == 0u ) )
+    return 0.0f;
+  int tx = clamp(int(floor(frac(iUv.x) * float(iEnvW))), 0, int(iEnvW) - 1);
+  int ty = clamp(int(floor(clamp(iUv.y, 0.0f, 0.999999f) * float(iEnvH))), 0, int(iEnvH) - 1);
+  float3 c = iEnvTex.Load(int3(tx, ty, 0)).rgb;
+  float lum = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+  float halfRowAngle = kPi / (2.0f * float(iEnvH));
+  return (lum / iTotalWeight) * float(iEnvW) / max(4.0f * kPi * sin(halfRowAngle), 1e-8f);
+}
+
+float4 SampleEnvMapCdf(
+  Texture2D iEnvTex,
+  Texture2D iCdfTex,
+  uint      iEnvW,
+  uint      iEnvH,
+  float     iTotalWeight,
+  float     iRotationRad,
+  float2    iXi,
+  out float3 oDir )
+{
+  float targetY = iXi.x * iTotalWeight;
+  int lower = 0;
+  int upper = int(iEnvH) - 1;
+  while ( lower < upper )
+  {
+    int mid = (lower + upper) >> 1;
+    if ( targetY < iCdfTex.Load(int3(int(iEnvW) - 1, mid, 0)).r )
+      upper = mid;
+    else
+      lower = mid + 1;
+  }
+  int y = clamp(lower, 0, int(iEnvH) - 1);
+
+  float rowStart = ( y > 0 ) ? iCdfTex.Load(int3(int(iEnvW) - 1, y - 1, 0)).r : 0.0f;
+  float rowEnd   = iCdfTex.Load(int3(int(iEnvW) - 1, y, 0)).r;
+  float targetX  = lerp(rowStart, rowEnd, iXi.y);
+
+  lower = 0;
+  upper = int(iEnvW) - 1;
+  while ( lower < upper )
+  {
+    int mid = (lower + upper) >> 1;
+    if ( targetX < iCdfTex.Load(int3(mid, y, 0)).r )
+      upper = mid;
+    else
+      lower = mid + 1;
+  }
+  int x = clamp(lower, 0, int(iEnvW) - 1);
+
+  float cellStart = ( x > 0 ) ? iCdfTex.Load(int3(x - 1, y, 0)).r : rowStart;
+  float cellEnd   = iCdfTex.Load(int3(x, y, 0)).r;
+  float subX      = ( cellEnd > cellStart ) ? clamp((targetX - cellStart) / (cellEnd - cellStart), 0.0f, 0.999999f) : 0.5f;
+  float subY      = ( rowEnd  > rowStart  ) ? clamp((targetY - rowStart)  / (rowEnd  - rowStart),  0.0f, 0.999999f) : 0.5f;
+
+  float u = (float(x) + subX) / float(iEnvW);
+  float theta0   = (float(y) / float(iEnvH)) * kPi;
+  float theta1   = (float(y + 1) / float(iEnvH)) * kPi;
+  float cosTheta = lerp(cos(theta0), cos(theta1), subY);
+  float sinTheta = sqrt(max(0.0f, 1.0f - cosTheta * cosTheta));
+  float phi      = u * (2.0f * kPi) - iRotationRad;
+  oDir = normalize(float3(-sinTheta * cos(phi), cosTheta, -sinTheta * sin(phi)));
+
+  float3 col = iEnvTex.Load(int3(x, y, 0)).rgb;
+  float lum  = dot(col, float3(0.2126f, 0.7152f, 0.0722f));
+  float halfRowAngle = kPi / (2.0f * float(iEnvH));
+  float pdf  = (lum / max(iTotalWeight, 1e-8f)) * float(iEnvW) / max(4.0f * kPi * sin(halfRowAngle), 1e-8f);
+  return float4(col, pdf);
+}
 
 void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel )
 {
@@ -102,6 +179,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
     float3 throughput          = float3(1.0f);
     float3 radiance            = float3(0.0f);
     float  prevBounceRoughness = 0.0f;
+    float  prevDiffusePdf      = 0.0f;
+    bool   prevWasDiffuse      = false;
 
     for ( uint bounce = 0u; bounce <= iP._MaxBounces; ++bounce )
     {
@@ -109,21 +188,36 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       if ( !hit._Hit )
       {
         float3 envRad = iP._BackgroundColor;
+        float  misWeight = 1.0f;
         if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
         {
           SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+          Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
           float2 eqUv = DirectionToEquirectUv(ray._Direction, iP._SkyRotationRad);
-          // Primary rays and sharp mirror/glass bounces sample mip 0; rough/diffuse bounces sample pre-filtered
-          // mip levels to eliminate single-pixel HDR sun fireflies and double-sun energy spikes under OIDN.
-          float envLod = ( bounce == 0u ) ? 0.0f : clamp(prevBounceRoughness * 6.0f, 0.0f, 6.0f);
-          envRad = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)].SampleLevel(envSamp, eqUv, envLod).rgb;
+
+          bool hasCdf = ( iP._EnvMapCdfTexIdx != 0xFFFFFFFFu );
+          if ( ( bounce > 0u ) && prevWasDiffuse && hasCdf )
+          {
+            Texture2D cdfTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapCdfTexIdx)];
+            uint envW, envH, envMips;
+            envTex.GetDimensions(0, envW, envH, envMips);
+            float totalWeight = cdfTex.Load(int3(int(envW) - 1, int(envH) - 1, 0)).r;
+            envRad = envTex.SampleLevel(envSamp, eqUv, 0.0f).rgb;
+            float envPdf = EnvMapTexelPdf(eqUv, envTex, envW, envH, totalWeight);
+            misWeight = PowerHeuristic(prevDiffusePdf, envPdf);
+          }
+          else
+          {
+            float envLod = ( bounce == 0u ) ? 0.0f : clamp(prevBounceRoughness * 4.0f, 0.0f, 4.0f);
+            envRad = envTex.SampleLevel(envSamp, eqUv, envLod).rgb;
+          }
         }
 
-        float3 envContrib = throughput * envRad;
+        float3 envContrib = throughput * envRad * misWeight;
         if ( bounce > 0u )
         {
           float envLum = dot(envContrib, float3(0.2126f, 0.7152f, 0.0722f));
-          const float kMaxIndirectLum = 10.0f;
+          const float kMaxIndirectLum = 35.0f;
           if ( envLum > kMaxIndirectLum )
             envContrib *= (kMaxIndirectLum / envLum);
         }
@@ -255,7 +349,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
               if ( bounce > 0u )
               {
                 float dirLum = dot(directContrib, float3(0.2126f, 0.7152f, 0.0722f));
-                const float kMaxIndirectLum = 10.0f;
+                const float kMaxIndirectLum = 35.0f;
                 if ( dirLum > kMaxIndirectLum )
                   directContrib *= (kMaxIndirectLum / dirLum);
               }
@@ -312,6 +406,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           throughput    *= lerp(float3(1.0f), albedo, 0.9f);
         }
         prevBounceRoughness = roughness;
+        prevWasDiffuse      = false;
+        prevDiffusePdf      = 0.0f;
         ray._TMin           = 1e-4f;
         ray._TMax           = 1e30f;
         continue;
@@ -333,7 +429,64 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       float specProb = specW / totalW;
 
-      if ( RngNextFloat(rng) < specProb )
+      // Environment Map CDF Importance Sampling (NEE + MIS for diffuse lobe)
+      if ( ( iP._EnvMapTexIdx != 0xFFFFFFFFu ) && ( iP._EnvMapCdfTexIdx != 0xFFFFFFFFu ) && ( diffW > 1e-6f ) )
+      {
+        Texture2D envTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+        Texture2D cdfTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapCdfTexIdx)];
+        uint envW, envH, envMips;
+        envTex.GetDimensions(0, envW, envH, envMips);
+        float totalWeight = cdfTex.Load(int3(int(envW) - 1, int(envH) - 1, 0)).r;
+        if ( totalWeight > 0.0f )
+        {
+          float2 envXi = float2(RngNextFloat(rng), RngNextFloat(rng));
+          if ( bounce == 0u )
+          {
+            // Stratified R2 quasi-Monte Carlo sequence with per-pixel Cranley-Patterson shift
+            // for fast, low-variance EnvMap CDF convergence across progressive frames.
+            uint pSeed = PcgHash(pixelIdx ^ 0x9E3779B9u);
+            float2 cpShift = float2(RngNextFloat(pSeed), RngNextFloat(pSeed));
+            float  sampleIdx = float(iP._FrameIndex * max(iP._SamplesPerFrame, 1u) + s);
+            envXi = frac(cpShift + sampleIdx * float2(0.7548776662f, 0.5698402910f));
+          }
+          float3 envDir;
+          float4 envColPdf = SampleEnvMapCdf(envTex, cdfTex, envW, envH, totalWeight, iP._SkyRotationRad, envXi, envDir);
+          float  NdotL     = dot(N, envDir);
+          if ( ( NdotL > 0.0f ) && ( envColPdf.w > 1e-6f ) )
+          {
+            Ray envShadowRay;
+            envShadowRay._Origin    = surf._WorldPos + N * 2e-3f;
+            envShadowRay._TMin      = 1e-4f;
+            envShadowRay._Direction = envDir;
+            envShadowRay._TMax      = 1e30f;
+
+            if ( !iTracer.TraceAnyHit(envShadowRay, 0x01u) )
+            {
+              float diffPdf   = max((1.0f - specProb) * (NdotL / kPi), 1e-6f);
+              float misWeight = PowerHeuristic(envColPdf.w, diffPdf);
+              float3 envContrib = throughput * (diffAlbedo / kPi) * NdotL * envColPdf.rgb * (misWeight / envColPdf.w);
+              if ( bounce > 0u )
+              {
+                float lum = dot(envContrib, float3(0.2126f, 0.7152f, 0.0722f));
+                const float kMaxIndirectLum = 35.0f;
+                if ( lum > kMaxIndirectLum )
+                  envContrib *= (kMaxIndirectLum / lum);
+              }
+              radiance += envContrib;
+            }
+          }
+        }
+      }
+
+      float lobeXi = RngNextFloat(rng);
+      if ( bounce == 0u )
+      {
+        uint lobeSeed  = PcgHash(pixelIdx ^ 0x85EBCA6Bu);
+        float sampleIdx = float(iP._FrameIndex * max(iP._SamplesPerFrame, 1u) + s);
+        lobeXi = frac(RngNextFloat(lobeSeed) + sampleIdx * 0.61803398875f);
+      }
+
+      if ( lobeXi < specProb )
       {
         float3 reflDir = normalize(reflect(ray._Direction, N));
         float3 nextDir = normalize(reflDir + (roughness * roughness) * SampleCosineHemisphere(xi, reflDir));
@@ -342,6 +495,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
         throughput          *= F / max(specProb, 1e-6f);
         prevBounceRoughness  = roughness;
+        prevWasDiffuse       = false;
+        prevDiffusePdf       = 0.0f;
         ray._Origin          = surf._WorldPos + N * 2e-3f;
         ray._Direction       = nextDir;
       }
@@ -350,6 +505,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         float3 nextDir       = SampleCosineHemisphere(xi, N);
         throughput          *= diffAlbedo / max(1.0f - specProb, 1e-6f);
         prevBounceRoughness  = 1.0f;
+        prevWasDiffuse       = true;
+        prevDiffusePdf       = max((1.0f - specProb) * (dot(N, nextDir) / kPi), 1e-6f);
         ray._Origin          = surf._WorldPos + N * 2e-3f;
         ray._Direction       = nextDir;
       }

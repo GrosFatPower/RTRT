@@ -177,18 +177,23 @@ public void EvaluateLightSample(
       float  dist     = sqrt(distSq);
       oLightDir       = toLight / dist;
       oMaxShadowT     = max(dist - 4e-3f, 1e-4f);
-      float  facing   = abs(dot(ln / lnLen, oLightDir));
+      float  facing   = max(dot(ln / lnLen, -oLightDir), 0.0f);
       float  area     = ( iLight._Area > 1e-4f ) ? iLight._Area : lnLen;
       oRadiance       = iLight._Emission * iLight._Intensity * (area * facing / distSq);
       return;
     }
   }
 
-  // SphereLight / point light fallback
-  float3 toLight = iLight._Position - iWorldPos;
-  float  distSq  = max(dot(toLight, toLight), 1e-4f);
-  float  dist    = sqrt(distSq);
-  oLightDir      = toLight / dist;
-  oRadiance      = iLight._Emission * iLight._Intensity / distSq;
-  oMaxShadowT    = max(dist - 4e-3f, 1e-4f);
+  // SphereLight: radiance integrated over subtended solid angle (matches Shaders/DeferredPBRLighting.glsl)
+  float3 toLight    = iLight._Position - iWorldPos;
+  float  distSq     = max(dot(toLight, toLight), 1e-6f);
+  float  dist       = sqrt(distSq);
+  float  radius     = max(iLight._Radius, 0.001f);
+  float  radiusSq   = radius * radius;
+  float  safeDistSq = max(distSq, radiusSq);
+  float  cosThetaMax = sqrt(max(1.0f - radiusSq / safeDistSq, 0.0f));
+  float  solidAngle = 2.0f * kPi * (1.0f - cosThetaMax);
+  oLightDir         = toLight / dist;
+  oRadiance         = iLight._Emission * iLight._Intensity * solidAngle;
+  oMaxShadowT       = max(dist - radius - 4e-3f, 1e-4f);
 }
