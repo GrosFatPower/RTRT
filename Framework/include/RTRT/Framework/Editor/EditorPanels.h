@@ -93,7 +93,8 @@ public:
   EditorPanelFlags DrawLightsPanel(
     bool &               ioOpen,
     World::EntityWorld & ioWorld,
-    Core::EntityHandle & ioSelectedEntity );
+    Core::EntityHandle & ioSelectedEntity,
+    bool *               ioShowLights = nullptr );
 
   EditorPanelFlags DrawCameraPanel(
     bool &             ioOpen,

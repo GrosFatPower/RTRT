@@ -55,7 +55,8 @@ public:
                   const Mat4x4 & iViewMatrix,
                   const Mat4x4 & iProjMatrix,
                   const Vec2 & iViewportPos,
-                  const Vec2 & iViewportSize );
+                  const Vec2 & iViewportSize,
+                  bool iOrthographic = false );
 
   void               SetSelectedEntity( Core::EntityHandle iEntity ) noexcept { _SelectedEntity = iEntity; }
   Core::EntityHandle GetSelectedEntity() const noexcept { return _SelectedEntity; }

@@ -51,6 +51,7 @@ struct PathTracerSettings
   uint32_t        _MaxBounces      = 4u;
   uint32_t        _SamplesPerFrame = 1u;
   bool            _EnableOidn      = false;
+  bool            _ShowLights      = false;
 };
 
 // ----------------------------------------------------------------------------

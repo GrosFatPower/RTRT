@@ -54,7 +54,7 @@ struct PathTracerParamsGpu
   uint              _Orthographic;
   float             _OrthoHeight;
   uint              _EnvMapCdfTexIdx;
-  uint              _Pad1;
+  uint              _ShowLights;
 };
 
 struct PathTracerPush
@@ -185,6 +185,24 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
     for ( uint bounce = 0u; bounce <= iP._MaxBounces; ++bounce )
     {
       RayHit hit = iTracer.TraceClosest(ray, 0xFFu);
+
+      if ( ( bounce == 0u ) && ( iP._ShowLights != 0u ) && ( iP._LightCount > 0u ) )
+      {
+        float  maxLightDist = hit._Hit ? hit._T : 1e30f;
+        float3 lightCol;
+        float  lightDist;
+        if ( TraceVisibleLight(iP._Lights, iP._LightCount, ray._Origin, ray._Direction, maxLightDist, lightCol, lightDist) )
+        {
+          radiance += throughput * lightCol;
+          if ( s == 0u )
+          {
+            primaryAlbedo = float3(1.0f);
+            primaryNormal = -ray._Direction;
+          }
+          break;
+        }
+      }
+
       if ( !hit._Hit )
       {
         float3 envRad = iP._BackgroundColor;

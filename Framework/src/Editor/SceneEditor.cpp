@@ -394,18 +394,35 @@ bool SceneEditor::DrawGizmo( World::EntityWorld & ioWorld,
                              const Mat4x4 & iViewMatrix,
                              const Mat4x4 & iProjMatrix,
                              const Vec2 & iViewportPos,
-                             const Vec2 & iViewportSize )
+                             const Vec2 & iViewportSize,
+                             bool iOrthographic )
 {
   if ( !_GizmoEnabled || !_SelectedEntity.IsValid() || !ioWorld.IsAlive(_SelectedEntity) )
     return false;
+
+  if ( const World::LightComponent * light = ioWorld.GetLight(_SelectedEntity) )
+  {
+    if ( ( light->_Type == LightType::DistantLight ) && !ioWorld.GetRenderable(_SelectedEntity) )
+      return false;
+  }
 
   World::TransformComponent * tr = ioWorld.GetTransform(_SelectedEntity);
   if ( !tr )
     return false;
 
-  ImGuizmo::SetOrthographic(false);
-  ImGuizmo::SetDrawlist();
+  if ( tr->_Dirty )
+    ioWorld.UpdateTransformHierarchy();
+
+  ImGuizmo::SetOrthographic(iOrthographic);
+  ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
   ImGuizmo::SetRect(iViewportPos.x, iViewportPos.y, iViewportSize.x, iViewportSize.y);
+  // Note: Do not gate on io.WantCaptureMouse because ImGuizmo itself calls
+  // ImGui::CaptureMouseFromApp() on hover, which would toggle Enable() on/off
+  // every other frame (causing visible blinking and missed clicks).
+  const bool blockedByImGui =
+    ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_AllowWhenBlockedByPopup) ||
+    ImGui::IsAnyItemActive();
+  ImGuizmo::Enable(!blockedByImGui || ImGuizmo::IsUsing());
 
   ImGuizmo::OPERATION op = ImGuizmo::TRANSLATE;
   if ( GizmoOperation::Rotate == _GizmoOp )

@@ -30,7 +30,7 @@ struct alignas(16) DeferredCameraGpu
   uint32_t _EnvMapTexIdx       = 0xFFFFFFFFu;
   uint32_t _EnvMapSamplerIdx   = 0u;
   float    _SkyRotationRad     = 0.0f;
-  uint32_t _Pad0               = 0u;
+  uint32_t _ShowLights         = 0u;
 };
 static_assert(sizeof(DeferredCameraGpu) == 256u, "DeferredCameraGpu layout check");
 
@@ -545,6 +545,7 @@ void DeferredPipeline::RecordFrame(
   camGpu._EnvMapTexIdx       = iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu;
   camGpu._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
   camGpu._SkyRotationRad     = iCamera._SkyRotationRadians;
+  camGpu._ShowLights         = iCamera._ShowLights ? 1u : 0u;
   _Device->UploadBuffer(_CameraBuffer, &camGpu, sizeof(camGpu));
 
   iScene.RecordSkinningPasses(ioGraph);

@@ -36,6 +36,7 @@ struct DeferredCameraData
   bool     _ToneMapping        = true;
   bool     _EnableSkybox       = true;
   float    _SkyRotationRadians = 0.0f;
+  bool     _ShowLights         = false;
 };
 
 struct DeferredHybridSettings

@@ -25,7 +25,7 @@ struct DeferredCameraGpu
   uint     _EnvMapTexIdx;
   uint     _EnvMapSamplerIdx;
   float    _SkyRotationRad;
-  uint     _Pad0;
+  uint     _ShowLights;
 };
 
 struct LightingPushParams
@@ -73,6 +73,17 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float depth = gBindlessTextures[NonUniformResourceIndex(gPush._DepthTexIdx)].Sample(samp, iIn._Uv).r;
   if ( depth >= 0.99999f )
   {
+    if ( ( cam._ShowLights != 0u ) && ( gPush._LightCount > 0u ) )
+    {
+      float3 nearPos = ReconstructWorldPosFromDepth(iIn._Uv, 0.0f, cam._InvViewProj);
+      float3 farPos  = ReconstructWorldPosFromDepth(iIn._Uv, 1.0f, cam._InvViewProj);
+      float3 rayDir  = normalize(farPos - nearPos);
+      float3 lightCol;
+      float  lightDist;
+      if ( TraceVisibleLight(gPush._Lights, gPush._LightCount, nearPos, rayDir, 1e20f, lightCol, lightDist) )
+        return float4(lightCol, 1.0f);
+    }
+
     if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
     {
       SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(cam._EnvMapSamplerIdx)];
@@ -98,6 +109,19 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float  dielF0    = saturate(motionDielF0.z);
 
   float3 worldPos = ReconstructWorldPosFromDepth(iIn._Uv, depth, cam._InvViewProj);
+  if ( ( cam._ShowLights != 0u ) && ( gPush._LightCount > 0u ) )
+  {
+    float3 nearPos = ReconstructWorldPosFromDepth(iIn._Uv, 0.0f, cam._InvViewProj);
+    float3 toSurf  = worldPos - nearPos;
+    float  surfDist = length(toSurf);
+    if ( surfDist > 1e-4f )
+    {
+      float3 lightCol;
+      float  lightDist;
+      if ( TraceVisibleLight(gPush._Lights, gPush._LightCount, nearPos, toSurf / surfDist, surfDist, lightCol, lightDist) )
+        return float4(lightCol, 1.0f);
+    }
+  }
   float3 V        = normalize(cam._CameraPos - worldPos);
 
   uint px = min(uint(iIn._Position.x), max(cam._Width,  1u) - 1u);

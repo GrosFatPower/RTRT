@@ -197,3 +197,119 @@ public void EvaluateLightSample(
   oRadiance         = iLight._Emission * iLight._Intensity * solidAngle;
   oMaxShadowT       = max(dist - radius - 4e-3f, 1e-4f);
 }
+
+public bool IntersectSphereLight(
+  float3    iCenter,
+  float     iRadius,
+  float3    iRayOrig,
+  float3    iRayDir,
+  out float oHitDist )
+{
+  float3 oc    = iRayOrig - iCenter;
+  float  halfB = dot(oc, iRayDir);
+  float  c     = dot(oc, oc) - iRadius * iRadius;
+  float  disc  = halfB * halfB - c;
+  if ( disc < 0.0f )
+  {
+    oHitDist = 0.0f;
+    return false;
+  }
+
+  float sqrtDisc = sqrt(disc);
+  float t = -halfB - sqrtDisc;
+  if ( t <= 1e-4f )
+    t = -halfB + sqrtDisc;
+  if ( t <= 1e-4f )
+  {
+    oHitDist = 0.0f;
+    return false;
+  }
+
+  oHitDist = t;
+  return true;
+}
+
+public bool IntersectRectLight(
+  float3    iOrig,
+  float3    iDirU,
+  float3    iDirV,
+  float3    iRayOrig,
+  float3    iRayDir,
+  out float oHitDist )
+{
+  float3 cr    = cross(iDirU, iDirV);
+  float  crLen = length(cr);
+  if ( crLen <= 1e-6f )
+  {
+    oHitDist = 0.0f;
+    return false;
+  }
+
+  float3 n     = cr / crLen;
+  float  denom = dot(n, iRayDir);
+  if ( abs(denom) <= 1e-6f )
+  {
+    oHitDist = 0.0f;
+    return false;
+  }
+
+  float t = dot(iOrig - iRayOrig, n) / denom;
+  if ( t <= 1e-4f )
+  {
+    oHitDist = 0.0f;
+    return false;
+  }
+
+  float3 p      = (iRayOrig + t * iRayDir) - iOrig;
+  float  u      = dot(p, iDirU);
+  float  uLenSq = dot(iDirU, iDirU);
+  if ( ( u >= 0.0f ) && ( u <= uLenSq ) )
+  {
+    float v      = dot(p, iDirV);
+    float vLenSq = dot(iDirV, iDirV);
+    if ( ( v >= 0.0f ) && ( v <= vLenSq ) )
+    {
+      oHitDist = t;
+      return true;
+    }
+  }
+
+  oHitDist = 0.0f;
+  return false;
+}
+
+public bool TraceVisibleLight(
+  GpuLightData * iLights,
+  uint           iLightCount,
+  float3         iRayOrig,
+  float3         iRayDir,
+  float          iMaxDist,
+  out float3     oLightColor,
+  out float      oHitDist )
+{
+  float closestDist = iMaxDist;
+  bool  hitLight    = false;
+  oLightColor       = float3(0.0f);
+  oHitDist          = iMaxDist;
+
+  for ( uint i = 0u; i < iLightCount; ++i )
+  {
+    GpuLightData light = iLights[i];
+    float t   = 0.0f;
+    bool  hit = false;
+    if ( light._Type == 1u ) // SphereLight
+      hit = IntersectSphereLight(light._Position, max(light._Radius, 0.02f), iRayOrig, iRayDir, t);
+    else if ( light._Type == 0u ) // RectLight
+      hit = IntersectRectLight(light._Position, light._DirU, light._DirV, iRayOrig, iRayDir, t);
+
+    if ( hit && ( t > 1e-4f ) && ( t < closestDist ) )
+    {
+      closestDist = t;
+      oLightColor = light._Emission * max(light._Intensity, 0.01f);
+      oHitDist    = t;
+      hitLight    = true;
+    }
+  }
+
+  return hitLight;
+}

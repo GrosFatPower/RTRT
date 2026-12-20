@@ -222,6 +222,8 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _World.Clear();
   _Assets.Clear();
   _Extractor.ResetLegacyMapping();
+  _SceneEditor.SetSelectedEntity(Core::EntityHandle::Invalid());
+  _LmbPickArmed = false;
 
   if ( _SoftRasterizer )
   {
@@ -243,6 +245,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _LegacyLoadSettings        = loadedSettings;
   _Exposure                  = ( loadedSettings._Exposure > 0.0f ) ? loadedSettings._Exposure : 1.0f;
   _ToneMapping               = loadedSettings._ToneMapping;
+  _ShowLights                = loadedSettings._ShowLights;
   _BgState._BackgroundColor  = loadedSettings._BackgroundColor;
   _BgState._EnableSkybox     = loadedSettings._EnableSkybox && loadedSettings._EnableBackGround;
   _BgState._SkyRotationDeg   = loadedSettings._SkyBoxRotation;
@@ -298,6 +301,7 @@ bool VulkanRenderLabApp::LoadEnvMapByPath( const std::string & iPath )
 
   Assets::EnvMap env;
   env._Name        = std::filesystem::path(iPath).filename().string();
+  env._SourcePath  = iPath;
   env._Width       = loader.GetWidth();
   env._Height      = loader.GetHeight();
   env._TotalWeight = loader.GetTotalWeight();
@@ -433,6 +437,36 @@ void VulkanRenderLabApp::OpenSceneDialog()
 
 void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint32_t iRenderH )
 {
+  auto syncLightsToSoftScene = [&]() {
+    if ( !_SoftScene )
+      return;
+    while ( _SoftScene->GetNbLights() > 0 )
+      _SoftScene->RemoveLight(0u);
+
+    const auto & lightHandles = _World.Lights().Handles();
+    const auto & lightData    = _World.Lights().Data();
+    for ( size_t i = 0u; i < lightHandles.size(); ++i )
+    {
+      const World::LightComponent & lc = lightData[i];
+      RTRT::Light l;
+      if ( const World::TransformComponent * tr = _World.GetTransform(lightHandles[i]) )
+        l._Pos = Vec3(tr->_WorldMatrix[3]);
+      l._Emission     = lc._Emission;
+      l._DirU         = lc._DirU;
+      l._DirV         = lc._DirV;
+      l._CastShadow   = lc._CastShadow;
+      l._Intensity    = lc._Intensity;
+      l._Radius       = lc._Radius;
+      l._ShadowRadius = lc._ShadowRadius;
+      l._Area         = lc._Area;
+      l._Type         = static_cast<float>(lc._Type);
+      _SoftScene->AddLight(l);
+    }
+
+    if ( _SoftRasterizer )
+      _SoftRasterizer->Notify(DirtyState::SceneLights);
+  };
+
   if ( !_SoftScene )
   {
     _SoftScene = std::make_unique<Scene>();
@@ -445,23 +479,48 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
     _SoftSettings._TileResolution   = Vec2i(64, 64);
     _SoftSettings._NbThreads        = _SoftNbThreads;
 
-    if ( !_CurrentScenePath.empty() )
+    // Build _SoftScene exclusively via _SoftExtractor from _World + _Assets so
+    // _EntityToLegacyInstId tracks every MeshInstance (avoiding duplicates on edit).
+    Render::FramePacket fullPkt;
+    fullPkt._DirtyTextures  = _Assets.TextureHandles();
+    fullPkt._DirtyMaterials = _Assets.MaterialHandles();
+    fullPkt._DirtyMeshes    = _Assets.MeshHandles();
+
+    const auto & renderHandles = _World.Renderables().Handles();
+    fullPkt._UpdatedInstances.reserve(renderHandles.size());
+    for ( Core::EntityHandle entity : renderHandles )
     {
-      // Load into legacy scene directly when possible, or fall back to Extractor sync
-      if ( !Loader::LoadScene(_CurrentScenePath, *_SoftScene, _SoftSettings) )
+      const World::RenderableComponent * rend = _World.GetRenderable(entity);
+      const World::TransformComponent  * tr   = _World.GetTransform(entity);
+      if ( !rend || !tr )
+        continue;
+
+      Render::InstanceDelta delta;
+      delta._Entity          = entity;
+      delta._Mesh            = rend->_Mesh;
+      delta._Material        = rend->_Material;
+      delta._WorldMatrix     = tr->_WorldMatrix;
+      delta._PrevWorldMatrix = tr->_PrevWorldMatrix;
+      delta._Visible         = rend->_Visible;
+      delta._CastShadow      = rend->_CastShadow;
+      delta._RayTraceMask    = rend->_RayTraceMask;
+      delta._LayerMask       = rend->_LayerMask;
+      delta._HasSkinnedPose  = ( _World.GetSkinInstance(entity) != nullptr );
+      fullPkt._UpdatedInstances.push_back(delta);
+    }
+
+    _SoftExtractor.ResetLegacyMapping();
+    _SoftExtractor.SyncToLegacyScene(fullPkt, _World, _Assets, *_SoftScene, nullptr);
+    syncLightsToSoftScene();
+
+    if ( !_Assets.EnvMapHandles().empty() )
+    {
+      if ( const Assets::EnvMap * env = _Assets.GetEnvMap(_Assets.EnvMapHandles().back()) )
       {
-        Render::FramePacket fullPkt;
-        _SoftExtractor.ResetLegacyMapping();
-        _SoftExtractor.Extract(_World, _Assets, fullPkt);
-        _SoftExtractor.SyncToLegacyScene(fullPkt, _World, _Assets, *_SoftScene, nullptr);
+        const std::string envPath = !env->_SourcePath.empty() ? env->_SourcePath : env->_Name;
+        if ( !envPath.empty() )
+          _SoftScene->LoadEnvMap(envPath);
       }
-      _SoftSettings._WindowResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
-      _SoftSettings._RenderResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
-      _SoftSettings._RenderScale      = 100;
-      _SoftSettings._FXAA             = false;
-      _SoftSettings._TiledRendering   = true;
-      _SoftSettings._TileResolution   = Vec2i(64, 64);
-      _SoftSettings._NbThreads        = _SoftNbThreads;
     }
 
     _SoftRasterizer = std::make_unique<SoftwareRasterizer>(*_SoftScene, _SoftSettings);
@@ -483,9 +542,10 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
 
   _SoftSettings._Exposure         = _Exposure;
   _SoftSettings._ToneMapping      = _ToneMapping;
+  _SoftSettings._ShowLights       = _ShowLights;
   _SoftSettings._BackgroundColor  = _BgState._BackgroundColor;
-  _SoftSettings._EnableSkybox     = _BgState._EnableSkybox;
-  _SoftSettings._EnableBackGround = true;
+  _SoftSettings._EnableSkybox     = _BgState._EnableSkybox && _SoftScene->GetEnvMap().IsInitialized();
+  _SoftSettings._EnableBackGround = _SoftSettings._EnableSkybox;
   _SoftSettings._SkyBoxRotation   = _BgState._SkyRotationDeg;
 
   _SoftScene->GetCamera() = _Camera;
@@ -493,9 +553,7 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
 
   if ( _SoftSceneDirty )
   {
-    Render::FramePacket deltaPkt;
-    _SoftExtractor.Extract(_World, _Assets, deltaPkt);
-    _SoftExtractor.SyncToLegacyScene(deltaPkt, _World, _Assets, *_SoftScene, _SoftRasterizer.get());
+    syncLightsToSoftScene();
     _SoftSceneDirty = false;
   }
 }
@@ -614,7 +672,7 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
 
   const bool rmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Right);
   const bool mmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-  const bool lmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  const bool lmbDown = !io.WantCaptureMouse && !ImGuizmo::IsUsing() && !ImGuizmo::IsOver() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
   const bool altDown = ( glfwGetKey(win, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ) ||
                        ( glfwGetKey(win, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS );
 
@@ -749,6 +807,220 @@ void VulkanRenderLabApp::ProcessCameraInput( Framework::AppContext & ioContext, 
   }
 }
 
+// ----------------------------------------------------------------------------
+// Viewport Picking (Ray-Mesh & Ray-Light Selection)
+// ----------------------------------------------------------------------------
+
+bool VulkanRenderLabApp::BuildPickingRay(
+  const Vec2 & iScreenPos,
+  const Vec2 & iViewportPos,
+  const Vec2 & iViewportSize,
+  Vec3 &       oRayOrigin,
+  Vec3 &       oRayDir ) const
+{
+  if ( ( iViewportSize.x <= 1.0f ) || ( iViewportSize.y <= 1.0f ) )
+    return false;
+
+  const float u = ( iScreenPos.x - iViewportPos.x ) / iViewportSize.x;
+  const float v = ( iScreenPos.y - iViewportPos.y ) / iViewportSize.y;
+  if ( ( u < 0.0f ) || ( u > 1.0f ) || ( v < 0.0f ) || ( v > 1.0f ) )
+    return false;
+
+  const float ndcX = 2.0f * u - 1.0f;
+  const float ndcY = 1.0f - 2.0f * v;
+
+  Mat4x4 view(1.0f);
+  Mat4x4 proj(1.0f);
+  Camera & cam = const_cast<Camera &>(_Camera);
+  cam.ComputeLookAtMatrix(view);
+  cam.ComputeProjMatrix(iViewportSize.x / iViewportSize.y, proj);
+
+  const Mat4x4 invViewProj = glm::inverse(proj * view);
+  Vec4 nearPt = invViewProj * Vec4(ndcX, ndcY, -1.0f, 1.0f);
+  Vec4 farPt  = invViewProj * Vec4(ndcX, ndcY,  1.0f, 1.0f);
+  if ( std::abs(nearPt.w) > 1e-8f )
+    nearPt /= nearPt.w;
+  if ( std::abs(farPt.w) > 1e-8f )
+    farPt /= farPt.w;
+
+  oRayOrigin = cam.IsOrthographic() ? Vec3(nearPt) : cam.GetPos();
+  const Vec3 dirVec = cam.IsOrthographic() ? cam.GetForward() : ( Vec3(farPt) - oRayOrigin );
+  const float dirLen = glm::length(dirVec);
+  if ( dirLen <= 1e-8f )
+    return false;
+
+  oRayDir = dirVec / dirLen;
+  return true;
+}
+
+Core::EntityHandle VulkanRenderLabApp::PickEntityAtScreenPos(
+  const Vec2 & iScreenPos,
+  const Vec2 & iViewportPos,
+  const Vec2 & iViewportSize ) const
+{
+  Vec3 rayOrigin(0.0f);
+  Vec3 rayDir(0.0f);
+  if ( !BuildPickingRay(iScreenPos, iViewportPos, iViewportSize, rayOrigin, rayDir) )
+    return Core::EntityHandle::Invalid();
+
+  Core::EntityHandle bestEntity = Core::EntityHandle::Invalid();
+  float nearestDist = std::numeric_limits<float>::max();
+
+  // 1. Intersect visible renderable meshes (handles both static and skinned meshes)
+  const auto & renderHandles = _World.Renderables().Handles();
+  for ( Core::EntityHandle entity : renderHandles )
+  {
+    const World::RenderableComponent * rend = _World.GetRenderable(entity);
+    const World::TransformComponent  * tr   = _World.GetTransform(entity);
+    if ( !rend || !tr || !rend->_Visible )
+      continue;
+
+    const Assets::Mesh * mesh = _Assets.GetMesh(rend->_Mesh);
+    if ( !mesh || mesh->_Indices.empty() )
+      continue;
+
+    const World::SkinInstanceComponent * skin = _World.GetSkinInstance(entity);
+    const bool useSkinned = ( skin && !skin->_PosedVertices.empty() );
+    const std::vector<Vec3> & vertices = useSkinned ? skin->_PosedVertices : mesh->_Vertices;
+    if ( vertices.empty() )
+      continue;
+
+    if ( std::abs(glm::determinant(tr->_WorldMatrix)) < 1e-12f )
+      continue;
+
+    const Mat4x4 invWorld = glm::inverse(tr->_WorldMatrix);
+    const Vec3 localOrigin = Vec3(invWorld * Vec4(rayOrigin, 1.0f));
+    const Vec3 localDirRaw = Vec3(invWorld * Vec4(rayDir, 0.0f));
+    const float localDirLen = glm::length(localDirRaw);
+    if ( localDirLen <= 1e-8f )
+      continue;
+    const Vec3 localDir = localDirRaw / localDirLen;
+
+    if ( !useSkinned )
+    {
+      float boxHitT = 0.0f;
+      if ( !MathUtil::IntersectRayAABB(localOrigin, localDir, mesh->_LocalBounds, boxHitT) )
+        continue;
+    }
+
+    const size_t vertCount = vertices.size();
+    const auto & indices   = mesh->_Indices;
+    for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
+    {
+      const int idx0 = indices[i + 0u].x;
+      const int idx1 = indices[i + 1u].x;
+      const int idx2 = indices[i + 2u].x;
+      if ( ( idx0 < 0 ) || ( idx1 < 0 ) || ( idx2 < 0 ) ||
+           ( static_cast<size_t>(idx0) >= vertCount ) ||
+           ( static_cast<size_t>(idx1) >= vertCount ) ||
+           ( static_cast<size_t>(idx2) >= vertCount ) )
+      {
+        continue;
+      }
+
+      float triHitT = 0.0f;
+      if ( MathUtil::IntersectRayTriangle(
+             localOrigin, localDir,
+             vertices[static_cast<size_t>(idx0)],
+             vertices[static_cast<size_t>(idx1)],
+             vertices[static_cast<size_t>(idx2)],
+             triHitT) )
+      {
+        const Vec3 localHit = localOrigin + localDir * triHitT;
+        const Vec3 worldHit = Vec3(tr->_WorldMatrix * Vec4(localHit, 1.0f));
+        const float worldDist = glm::length(worldHit - rayOrigin);
+        if ( worldDist < nearestDist )
+        {
+          nearestDist = worldDist;
+          bestEntity  = entity;
+        }
+      }
+    }
+  }
+
+  // 2. Intersect non-distant lights (sphere proxy around light position)
+  const auto & lightHandles = _World.Lights().Handles();
+  for ( Core::EntityHandle entity : lightHandles )
+  {
+    const World::LightComponent     * light = _World.GetLight(entity);
+    const World::TransformComponent * tr    = _World.GetTransform(entity);
+    if ( !light || !tr || ( light->_Type == LightType::DistantLight ) )
+      continue;
+
+    const Vec3 center = Vec3(tr->_WorldMatrix[3]);
+    const float radius = std::max(light->_Radius, 0.2f);
+    const Vec3 oc = rayOrigin - center;
+    const float b = glm::dot(oc, rayDir);
+    const float c = glm::dot(oc, oc) - radius * radius;
+    const float disc = b * b - c;
+    if ( disc < 0.0f )
+      continue;
+
+    const float sqrtDisc = std::sqrt(disc);
+    float t = -b - sqrtDisc;
+    if ( t < 0.0f )
+      t = -b + sqrtDisc;
+    if ( ( t > 0.0f ) && ( t < nearestDist ) )
+    {
+      nearestDist = t;
+      bestEntity  = entity;
+    }
+  }
+
+  return bestEntity;
+}
+
+void VulkanRenderLabApp::ProcessViewportPicking(
+  Framework::AppContext & ioContext,
+  const Vec2 &            iViewportPos,
+  const Vec2 &            iViewportSize )
+{
+  if ( !ioContext._Window )
+    return;
+
+  ImGuiIO & io = ImGui::GetIO();
+  GLFWwindow * win = ioContext._Window.get();
+  const bool altDown = ( glfwGetKey(win, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ) ||
+                       ( glfwGetKey(win, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS );
+  const bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+  const bool mmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+
+  if ( ImGui::IsMouseClicked(ImGuiMouseButton_Left) )
+  {
+    if ( !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing() && !altDown && !rmbDown && !mmbDown )
+    {
+      _LmbPickArmed    = true;
+      _LmbPickPressPos = Vec2(io.MousePos.x, io.MousePos.y);
+    }
+    else
+    {
+      _LmbPickArmed = false;
+    }
+  }
+
+  if ( _LmbPickArmed )
+  {
+    if ( ImGuizmo::IsUsing() || io.WantCaptureMouse || altDown || rmbDown || mmbDown )
+    {
+      _LmbPickArmed = false;
+    }
+    else
+    {
+      const Vec2 curPos(io.MousePos.x, io.MousePos.y);
+      if ( glm::length(curPos - _LmbPickPressPos) > 5.0f )
+        _LmbPickArmed = false;
+    }
+  }
+
+  if ( _LmbPickArmed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) )
+  {
+    _LmbPickArmed = false;
+    const Vec2 clickPos(io.MousePos.x, io.MousePos.y);
+    const Core::EntityHandle picked = PickEntityAtScreenPos(clickPos, iViewportPos, iViewportSize);
+    _SceneEditor.SetSelectedEntity(picked);
+  }
+}
+
 void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDeltaTime )
 {
   _LastDeltaTime = std::max(iDeltaTime, 1e-5f);
@@ -833,6 +1105,9 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
       _Accel.UpdateTlas(_GpuScene);
       _NeedTlasUpdate = false;
     }
+
+    if ( _SoftScene )
+      _SoftExtractor.SyncToLegacyScene(pkt, _World, _Assets, *_SoftScene, _SoftRasterizer.get());
 
     _SoftSceneDirty = true;
     _PathTracer.ResetAccumulation();
@@ -1040,6 +1315,11 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       // Shared Display & Resolution Scaling settings
       ImGui::SliderFloat("Exposure", &_Exposure, 0.05f, 8.0f, "%.2f");
       ImGui::Checkbox("ACES Tone Mapping", &_ToneMapping);
+      if ( ImGui::Checkbox("Show Lights", &_ShowLights) )
+      {
+        _PathTracer.ResetAccumulation();
+        _OidnTriggeredAtCap = false;
+      }
       if ( ImGui::SliderFloat("Render Scale", &_RenderScale, 0.25f, 2.0f, "%.2fx") )
       {
         _PathTracer.ResetAccumulation();
@@ -1170,7 +1450,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
 
   panelFlags.Merge(_EditorPanels.DrawMaterialsPanel(_ShowMaterialsPanel, _World, _Assets, selectedEntity));
   panelFlags.Merge(_EditorPanels.DrawBackgroundPanel(_ShowBackgroundPanel, _BgState));
-  panelFlags.Merge(_EditorPanels.DrawLightsPanel(_ShowLightsPanel, _World, selectedEntity));
+  panelFlags.Merge(_EditorPanels.DrawLightsPanel(_ShowLightsPanel, _World, selectedEntity, &_ShowLights));
   panelFlags.Merge(_EditorPanels.DrawCameraPanel(_ShowCameraPanel, _Camera, _CamState));
   panelFlags.Merge(_EditorPanels.DrawAnimationPanel(_ShowAnimationPanel, _World, _Assets, _AnimState));
 
@@ -1186,7 +1466,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     _SoftSceneDirty = true;
   }
 
-  // Reusable SceneEditor panels + 3D viewport ImGuizmo
+  // Reusable SceneEditor panels (Hierarchy & Inspector)
   if ( _ShowEditorPanels )
   {
     const Framework::SceneEditorResult edRes = _SceneEditor.DrawPanels(_World, _Assets);
@@ -1205,28 +1485,31 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       _PathTracer.ResetAccumulation();
       _OidnTriggeredAtCap = false;
     }
-
-    const float aspect = ( ioContext._Height > 0 )
-      ? ( static_cast<float>(ioContext._Width) / static_cast<float>(ioContext._Height) )
-      : 1.0f;
-    Mat4x4 view(1.0f);
-    Mat4x4 proj(1.0f);
-    _Camera.ComputeLookAtMatrix(view);
-    _Camera.ComputeProjMatrix(aspect, proj);
-
-    if ( _SceneEditor.DrawGizmo(
-      _World,
-      view,
-      proj,
-      Vec2(0.0f, 0.0f),
-      Vec2(static_cast<float>(ioContext._Width), static_cast<float>(ioContext._Height))) )
-    {
-      _NeedTlasUpdate = true;
-      _SoftSceneDirty = true;
-      _PathTracer.ResetAccumulation();
-      _OidnTriggeredAtCap = false;
-    }
   }
+
+  // 3D viewport ImGuizmo (drawn whenever any entity is selected, even if Hierarchy/Inspector are closed)
+  const ImGuiViewport * mainVp = ImGui::GetMainViewport();
+  const Vec2 vpPos(mainVp ? mainVp->Pos.x : 0.0f, mainVp ? mainVp->Pos.y : 0.0f);
+  const Vec2 vpSize(
+    mainVp ? mainVp->Size.x : static_cast<float>(ioContext._Width),
+    mainVp ? mainVp->Size.y : static_cast<float>(ioContext._Height));
+  const float aspect = ( vpSize.y > 0.0f ) ? ( vpSize.x / vpSize.y ) : 1.0f;
+
+  Mat4x4 view(1.0f);
+  Mat4x4 proj(1.0f);
+  _Camera.ComputeLookAtMatrix(view);
+  _Camera.ComputeProjMatrix(aspect, proj);
+
+  if ( _SceneEditor.DrawGizmo(_World, view, proj, vpPos, vpSize, _Camera.IsOrthographic()) )
+  {
+    _NeedTlasUpdate = true;
+    _SoftSceneDirty = true;
+    _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
+  }
+
+  // Viewport left-click entity picking (runs after DrawGizmo so ImGuizmo::IsOver/IsUsing are current)
+  ProcessViewportPicking(ioContext, vpPos, vpSize);
 }
 
 // ----------------------------------------------------------------------------
@@ -1313,6 +1596,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     cam._ToneMapping        = _ToneMapping;
     cam._EnableSkybox       = _BgState._EnableSkybox;
     cam._SkyRotationRadians = MathUtil::ToRadians(_BgState._SkyRotationDeg);
+    cam._ShowLights         = _ShowLights;
 
     _PrevViewProj      = viewProj;
     _PrevViewProjValid = true;
@@ -1364,6 +1648,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     ptCam._Orthographic       = _Camera.IsOrthographic();
     ptCam._OrthoHeight        = _Camera.GetOrthographicHeight();
 
+    _PtSettings._ShowLights = _ShowLights;
     if ( !_PathTracer.HasDenoisedFilm() && ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples ) )
     {
       _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, rw, rh);

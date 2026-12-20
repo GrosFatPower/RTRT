@@ -50,7 +50,7 @@ struct alignas(16) PathTracerParamsGpu
   uint32_t _Orthographic       = 0u;
   float    _OrthoHeight        = 10.0f;
   uint32_t _EnvMapCdfTexIdx    = 0xFFFFFFFFu;
-  uint32_t _Pad1               = 0u;
+  uint32_t _ShowLights         = 0u;
 };
 static_assert(sizeof(PathTracerParamsGpu) == 192u, "PathTracerParamsGpu layout check");
 
@@ -404,6 +404,7 @@ bool PathTracerPipeline::RecordFrame(
   params._Orthographic       = iCamera._Orthographic ? 1u : 0u;
   params._OrthoHeight        = iCamera._OrthoHeight;
   params._EnvMapCdfTexIdx    = iCamera._EnableSkybox ? sceneAddr._EnvMapCdfTexIdx : 0xFFFFFFFFu;
+  params._ShowLights         = iSettings._ShowLights ? 1u : 0u;
 
   _Device->UploadBuffer(paramsBuf, &params, sizeof(params));
 

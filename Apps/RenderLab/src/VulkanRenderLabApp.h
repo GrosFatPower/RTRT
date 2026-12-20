@@ -68,6 +68,9 @@ private:
   void SyncLoadedCameraAndLights();
   void OpenSceneDialog();
   void ProcessCameraInput( Framework::AppContext & ioContext, float iDeltaTime );
+  bool BuildPickingRay( const Vec2 & iScreenPos, const Vec2 & iViewportPos, const Vec2 & iViewportSize, Vec3 & oRayOrigin, Vec3 & oRayDir ) const;
+  Core::EntityHandle PickEntityAtScreenPos( const Vec2 & iScreenPos, const Vec2 & iViewportPos, const Vec2 & iViewportSize ) const;
+  void ProcessViewportPicking( Framework::AppContext & ioContext, const Vec2 & iViewportPos, const Vec2 & iViewportSize );
   void EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint32_t iRenderH );
   void DrawRenderStatsPanel( const Framework::AppContext & iContext );
   void FinalizePendingScreenshot( Framework::AppContext & ioContext );
@@ -122,6 +125,8 @@ private:
   bool                          _PrevViewProjValid = false;
   bool                          _MiddleLeftWasDown = false;
   bool                          _MiddleZoomLatch   = false;
+  bool                          _LmbPickArmed      = false;
+  Vec2                          _LmbPickPressPos   = Vec2(0.0f);
 
   ActivePipeline                 _ActivePipeline     = ActivePipeline::HybridDeferred;
   Render::DeferredHybridSettings _HybridSettings;
@@ -132,6 +137,7 @@ private:
 
   float                         _Exposure          = 1.0f;
   bool                          _ToneMapping       = true;
+  bool                          _ShowLights        = false;
   float                         _RenderScale       = 1.0f;
   uint32_t                      _LastRenderWidth   = 0u;
   uint32_t                      _LastRenderHeight  = 0u;

@@ -342,7 +342,8 @@ EditorPanelFlags EditorPanels::DrawBackgroundPanel(
 EditorPanelFlags EditorPanels::DrawLightsPanel(
   bool &               ioOpen,
   World::EntityWorld & ioWorld,
-  Core::EntityHandle & ioSelectedEntity )
+  Core::EntityHandle & ioSelectedEntity,
+  bool *               ioShowLights )
 {
   EditorPanelFlags flags;
   if ( !ioOpen )
@@ -355,6 +356,13 @@ EditorPanelFlags EditorPanels::DrawLightsPanel(
   {
     ImGui::End();
     return flags;
+  }
+
+  if ( ioShowLights )
+  {
+    if ( ImGui::Checkbox("Show lights", ioShowLights) )
+      flags._WorldModified = true;
+    ImGui::Separator();
   }
 
   if ( ImGui::Button("Add Sphere Light") )
@@ -398,6 +406,18 @@ EditorPanelFlags EditorPanels::DrawLightsPanel(
     ImGui::TextDisabled("No lights in current scene.");
     ImGui::End();
     return flags;
+  }
+
+  if ( ioSelectedEntity.IsValid() )
+  {
+    for ( size_t i = 0u; i < lightHandles.size(); ++i )
+    {
+      if ( lightHandles[i] == ioSelectedEntity )
+      {
+        _SelectedLightIndex = static_cast<int>(i);
+        break;
+      }
+    }
   }
 
   _SelectedLightIndex = std::clamp(_SelectedLightIndex, 0, static_cast<int>(lightHandles.size()) - 1);
@@ -471,6 +491,7 @@ EditorPanelFlags EditorPanels::DrawLightsPanel(
     if ( changed )
     {
       ioWorld.MarkLightsDirty();
+      ioSelectedEntity = activeEntity;
       flags._WorldModified = true;
     }
 
