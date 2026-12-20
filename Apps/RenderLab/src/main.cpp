@@ -82,7 +82,7 @@ int main( int iArgc, char ** iArgv )
   config._Title       = useVulkan ? "RTRT - RenderLab (Vulkan 1.3)" : "RTRT - RenderLab (OpenGL 4.1)";
   config._Width       = 1280;
   config._Height      = 720;
-  config._VSync       = ( smokeFrames == 0u );
+  config._VSync       = false;
   config._Visible     = ( smokeFrames == 0u );
   config._GraphicsApi = useVulkan ? RTRT::Framework::GraphicsApi::Vulkan13 : RTRT::Framework::GraphicsApi::OpenGL41;
 

@@ -58,6 +58,20 @@ public:
     bool               iApplyPostProcess = false,
     bool               iToneMapping      = false );
 
+  // Asynchronous RenderGraph staging upload + blit (avoids per-frame ExecuteImmediate CPU-GPU stall)
+  void RecordUploadAndBlit(
+    Gpu::RenderGraph & ioGraph,
+    const RGBA8 *      iPixels,
+    uint32_t           iSrcWidth,
+    uint32_t           iSrcHeight,
+    Gpu::TextureHandle iDstTarget,
+    uint32_t           iDstWidth,
+    uint32_t           iDstHeight,
+    bool               iFlipY            = false,
+    float              iExposure         = 1.0f,
+    bool               iApplyPostProcess = false,
+    bool               iToneMapping      = false );
+
   Gpu::TextureHandle GetUploadedTexture() const { return _ColorTexture; }
   bool IsInitialized() const { return _Initialized; }
 

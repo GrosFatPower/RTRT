@@ -316,4 +316,50 @@ void SoftwareBlitPass::RecordBlit(
     });
 }
 
+void SoftwareBlitPass::RecordUploadAndBlit(
+  Gpu::RenderGraph & ioGraph,
+  const RGBA8 *      iPixels,
+  uint32_t           iSrcWidth,
+  uint32_t           iSrcHeight,
+  Gpu::TextureHandle iDstTarget,
+  uint32_t           iDstWidth,
+  uint32_t           iDstHeight,
+  bool               iFlipY,
+  float              iExposure,
+  bool               iApplyPostProcess,
+  bool               iToneMapping )
+{
+  if ( !_Initialized || !_Device || !iPixels || ( iSrcWidth == 0u ) || ( iSrcHeight == 0u ) || !iDstTarget.IsValid() )
+    return;
+
+  const auto t0 = std::chrono::steady_clock::now();
+
+  if ( !EnsureUploadResources(iSrcWidth, iSrcHeight) )
+    return;
+
+  const size_t byteSize = static_cast<size_t>(iSrcWidth) * static_cast<size_t>(iSrcHeight) * 4u;
+  const Gpu::BufferHandle staging = _StagingBuffers[_StagingIndex];
+  _StagingIndex = 1u - _StagingIndex;
+
+  if ( !_Device->UploadBuffer(staging, iPixels, byteSize, 0u) )
+    return;
+
+  const Gpu::TextureHandle colorTex = _ColorTexture;
+  ioGraph.ImportTexture("SoftwareColorTexture", colorTex, Gpu::ResourceState::Undefined);
+  ioGraph.AddTransferPass(
+    "SoftwareUpload",
+    {
+      Gpu::PassResourceAccess::ReadBuffer(staging,   Gpu::ResourceState::TransferSrc),
+      Gpu::PassResourceAccess::WriteTexture(colorTex, Gpu::ResourceState::TransferDst)
+    },
+    [staging, colorTex]( Gpu::CommandList & ioCmd ) {
+      ioCmd.CopyBufferToTexture(staging, colorTex, 0u);
+    });
+
+  const auto t1 = std::chrono::steady_clock::now();
+  _LastUploadSec = std::chrono::duration<double>(t1 - t0).count();
+
+  RecordBlit(ioGraph, iDstTarget, iDstWidth, iDstHeight, iFlipY, iExposure, iApplyPostProcess, iToneMapping);
+}
+
 } // namespace RTRT::Render

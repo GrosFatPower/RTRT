@@ -1710,11 +1710,22 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     {
       _SoftRasterizer->Update();
       _SoftRasterizer->RenderToTexture();
+      _SoftRasterizer->Done();
       const auto & colorBuf = _SoftRasterizer->GetColorBuffer();
       if ( colorBuf.size() == static_cast<size_t>(rw) * static_cast<size_t>(rh) )
       {
-        _SoftBlit.UploadColorBuffer(colorBuf.data(), static_cast<int>(rw), static_cast<int>(rh), true);
-        _SoftBlit.RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true, _Exposure, true, _ToneMapping);
+        _SoftBlit.RecordUploadAndBlit(
+          ioGraph,
+          colorBuf.data(),
+          rw,
+          rh,
+          ioContext._SwapchainImage,
+          w,
+          h,
+          true,
+          _Exposure,
+          true,
+          _ToneMapping);
 
         if ( _ScreenshotRequested )
         {
