@@ -364,6 +364,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
       if ( ImGui::RadioButton("S", &op, 2) ) _GizmoOp = GizmoOperation::Scale;
       ImGui::SameLine();
       ImGui::Checkbox("Snap", &_SnapEnabled);
+      ImGui::TextDisabled("Hold LCtrl: Scale | LShift: Rotate");
 
       if ( !_StatusMessage.empty() )
         ImGui::TextDisabled("%s", _StatusMessage.c_str());

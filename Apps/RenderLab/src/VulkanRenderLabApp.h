@@ -125,8 +125,9 @@ private:
   bool                          _PrevViewProjValid = false;
   bool                          _MiddleLeftWasDown = false;
   bool                          _MiddleZoomLatch   = false;
-  bool                          _LmbPickArmed      = false;
-  Vec2                          _LmbPickPressPos   = Vec2(0.0f);
+  bool                          _LmbPickArmed        = false;
+  Vec2                          _LmbPickPressPos     = Vec2(0.0f);
+  bool                          _GizmoModifierActive = false;
 
   ActivePipeline                 _ActivePipeline     = ActivePipeline::HybridDeferred;
   Render::DeferredHybridSettings _HybridSettings;

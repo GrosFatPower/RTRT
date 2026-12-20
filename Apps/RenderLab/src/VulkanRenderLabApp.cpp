@@ -1256,7 +1256,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
   {
     ImGui::SetNextWindowPos(ImVec2(12.0f, 32.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(370.0f, 520.0f), ImGuiCond_FirstUseEver);
-    if ( ImGui::Begin("RenderLab — Vulkan 1.3 Workbench", &_ShowWorkbenchPanel) )
+    if ( ImGui::Begin("RenderLab - Vulkan 1.3 Workbench", &_ShowWorkbenchPanel) )
     {
       // Scene selector
       if ( !_SceneNames.empty() )
@@ -1484,6 +1484,30 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       _SoftSceneDirty = true;
       _PathTracer.ResetAccumulation();
       _OidnTriggeredAtCap = false;
+    }
+  }
+
+  // Gizmo mode modifiers: Default = Translate, Left Ctrl = Scale, Left Shift = Rotate
+  if ( !ImGuizmo::IsUsing() && ioContext._Window && !ImGui::GetIO().WantCaptureKeyboard )
+  {
+    GLFWwindow * win = ioContext._Window.get();
+    const bool lctrlDown  = ( glfwGetKey(win, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS );
+    const bool lshiftDown = ( glfwGetKey(win, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS );
+
+    if ( lctrlDown )
+    {
+      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Scale);
+      _GizmoModifierActive = true;
+    }
+    else if ( lshiftDown )
+    {
+      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Rotate);
+      _GizmoModifierActive = true;
+    }
+    else if ( _GizmoModifierActive )
+    {
+      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Translate);
+      _GizmoModifierActive = false;
     }
   }
 
