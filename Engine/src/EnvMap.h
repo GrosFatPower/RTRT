@@ -4,8 +4,6 @@
 #include <string>
 #include "MathUtil.h"
 
-#include "GL/glew.h"
-
 namespace RTRT
 {
 
@@ -28,9 +26,6 @@ public:
 
   float GetTotalWeight() const { return _TotalWeight; }
 
-  GLuint GetHandle() const { return _Handle; }
-  void SetHandle( GLuint iHandle) { _Handle = iHandle; }
-
   Vec4 Sample( int iX, int iY ) const;
   Vec4 Sample( Vec2 iUV ) const;
   Vec4 BiLinearSample( Vec2 iUV ) const;
@@ -42,7 +37,6 @@ private:
   void BuildCDF();
 
   bool          _IsInitialized = false;
-  GLuint        _Handle        = 0;
   int           _Width         = 0;
   int           _Height        = 0;
 

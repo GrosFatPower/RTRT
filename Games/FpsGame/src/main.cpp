@@ -27,8 +27,6 @@ static void PrintUsage( const char * iExeName )
 
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
-  std::cout << "  --vulkan             Run FpsGame on the Vulkan 1.3 + Slang + Dual-RT backend (default)" << std::endl;
-  std::cout << "  --opengl             Run FpsGame on the legacy OpenGL 4.1 backend" << std::endl;
   std::cout << "  --start-in-game      Skip Title Screen and deploy directly into gameplay" << std::endl;
   std::cout << "  --smoke-frames <N>   Exit automatically after presenting N frames (headless/CI)" << std::endl;
   std::cout << "  --smoke-photo-mode   Verify zero-reload Vulkan Photo Mode + OIDN 2.5 during smoke run" << std::endl;
@@ -47,7 +45,6 @@ static void PrintUsage( const char * iExeName )
 class FpsHostApplication final : public RTRT::Framework::IApplication
 {
 public:
-  bool         _UseVulkan      = true;
   bool         _StartInGame    = false;
   bool         _SmokePhotoMode = false;
   uint32_t     _SmokeFrames    = 0u;
@@ -59,20 +56,6 @@ public:
   std::string  _BenchPose      = "fixed";
 
   std::unique_ptr<FPS::FpsGameApp> _VkApp;
-
-  bool RunCustomLoop( RTRT::Framework::AppContext & ioContext, int & oExitCode ) override
-  {
-    if ( _UseVulkan )
-      return false;
-
-    FPS::FpsGameApp app(ioContext._Window, ioContext._Width, ioContext._Height);
-    if ( _StartInGame )
-      app.SetStartInGame(true);
-    if ( _AutoBench )
-      app.EnableAutomaticSoftwareBenchmark(_BenchLabel, _BenchSIMD, _BenchTile, _BenchOpt, _BenchPose);
-    oExitCode = app.Run();
-    return true;
-  }
 
   int OnInit( RTRT::Framework::AppContext & ioContext ) override
   {
@@ -128,7 +111,6 @@ int main( int iArgc, char ** iArgv )
 
   RTRT::PathUtils::Initialize( ( iArgv ) ? ( iArgv[0] ) : nullptr );
 
-  bool useVulkan = true;
   bool startInGame = false;
   bool smokePhotoMode = false;
   uint32_t smokeFrames = 0u;
@@ -140,11 +122,7 @@ int main( int iArgc, char ** iArgv )
     const std::string arg = ( iArgv && iArgv[i] ) ? iArgv[i] : "";
     if ( arg == "--vulkan" )
     {
-      useVulkan = true;
-    }
-    else if ( arg == "--opengl" )
-    {
-      useVulkan = false;
+      // No-op alias: Vulkan 1.3 is the only backend.
     }
     else if ( arg == "--start-in-game" )
     {
@@ -306,15 +284,14 @@ int main( int iArgc, char ** iArgv )
   }
 
   RTRT::Framework::AppHostConfig config;
-  config._Title       = useVulkan ? "RTRT - FPS Game (Vulkan 1.3)" : "RTRT - FPS Game (OpenGL 4.1)";
+  config._Title       = "RTRT - FPS Game (Vulkan 1.3)";
   config._Width       = g_ScreenWidth;
   config._Height      = g_ScreenHeight;
   config._VSync       = ( smokeFrames == 0u ) && !automaticSoftwareBenchmark;
   config._Visible     = ( smokeFrames == 0u );
-  config._GraphicsApi = useVulkan ? RTRT::Framework::GraphicsApi::Vulkan13 : RTRT::Framework::GraphicsApi::OpenGL41;
+  config._GraphicsApi = RTRT::Framework::GraphicsApi::Vulkan13;
 
   FpsHostApplication hostApp;
-  hostApp._UseVulkan      = useVulkan;
   hostApp._StartInGame    = startInGame;
   hostApp._SmokePhotoMode = smokePhotoMode;
   hostApp._SmokeFrames    = smokeFrames;

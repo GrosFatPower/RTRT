@@ -1,7 +1,6 @@
 #include "RenderTestFramework.h"
 #include "RenderTestOutputUtil.h"
 
-#include "DeferredRenderer.h"
 #include "FpsGame.h"
 #include "FpsGameMap.h"
 #include "Loader.h"
@@ -20,8 +19,6 @@
 #if defined(_WIN32)
 #include <windows.h>
 #endif
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -92,44 +89,6 @@ private:
   std::unique_ptr<RTRT::ScopedOutputRedirect> _Redirect;
 };
 
-class GLTestContext
-{
-public:
-  ~GLTestContext()
-  {
-    if ( _Window )
-      glfwDestroyWindow(_Window);
-    if ( _Initialized )
-      glfwTerminate();
-  }
-
-  bool Initialize()
-  {
-    if ( !glfwInit() )
-      return false;
-    _Initialized = true;
-
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    _Window = glfwCreateWindow(64, 64, "RenderRegression", nullptr, nullptr);
-    if ( !_Window )
-      return false;
-
-    glfwMakeContextCurrent(_Window);
-    glfwSwapInterval(0);
-    glewExperimental = GL_TRUE;
-    if ( GLEW_OK != glewInit() )
-      return false;
-    glGetError();
-    return true;
-  }
-
-private:
-  GLFWwindow * _Window = nullptr;
-  bool _Initialized = false;
-};
-
 class VulkanTestContext
 {
 public:
@@ -174,7 +133,7 @@ public:
 
 void PrintUsage( const char * iExeName )
 {
-  std::cout << "Usage: " << iExeName << " [--list|--unit|--case <name>|--all] [--vulkan|--opengl] [--update-baselines] [--artifacts <directory>] [--manifest <file>]" << std::endl;
+  std::cout << "Usage: " << iExeName << " [--list|--unit|--case <name>|--all] [--update-baselines] [--artifacts <directory>] [--manifest <file>]" << std::endl;
 }
 
 bool WriteMetrics( const fs::path & iPath, const RTRT::Tests::ImageMetrics & iMetrics )
@@ -462,8 +421,6 @@ RenderCaseOutcome RunRenderCase(
         break;
       }
 
-      if ( ioVulkanCtx == nullptr )
-        glFlush();
       if ( 0 != renderer->Done() )
       {
         std::cerr << "Failed to finalize frame " << frame << " for " << iTestCase._Name << std::endl;
@@ -619,7 +576,6 @@ int main( int iArgc, char ** iArgv )
   bool updateBaselines = false;
   bool listCases = false;
   bool customManifest = false;
-  bool useVulkan = true;
   std::string caseName;
   fs::path artifactsDir = "Tests/Artifacts";
   fs::path manifestPath;
@@ -634,9 +590,7 @@ int main( int iArgc, char ** iArgv )
     else if ( "--all" == argument )
       runAll = true;
     else if ( "--vulkan" == argument )
-      useVulkan = true;
-    else if ( "--opengl" == argument )
-      useVulkan = false;
+      ; // No-op alias: Vulkan 1.3 is the only GPU backend.
     else if ( "--update-baselines" == argument )
       updateBaselines = true;
     else if ( "--case" == argument && ( i + 1 < iArgc ) )
@@ -722,26 +676,12 @@ int main( int iArgc, char ** iArgv )
   if ( selectedCases.empty() )
     return 0;
 
-  std::unique_ptr<VulkanTestContext> vkContext;
-  std::unique_ptr<GLTestContext> glContext;
-  if ( useVulkan )
+  std::unique_ptr<VulkanTestContext> vkContext = std::make_unique<VulkanTestContext>();
+  std::string vkErr;
+  if ( !vkContext->Initialize(vkErr) )
   {
-    vkContext = std::make_unique<VulkanTestContext>();
-    std::string vkErr;
-    if ( !vkContext->Initialize(vkErr) )
-    {
-      std::cerr << "Skipped render tests: Vulkan 1.3 headless init failed: " << vkErr << std::endl;
-      return S_SkipReturnCode;
-    }
-  }
-  else
-  {
-    glContext = std::make_unique<GLTestContext>();
-    if ( !glContext->Initialize() )
-    {
-      std::cerr << "Skipped render tests: no compatible OpenGL context." << std::endl;
-      return S_SkipReturnCode;
-    }
+    std::cerr << "Skipped render tests: Vulkan 1.3 headless init failed: " << vkErr << std::endl;
+    return S_SkipReturnCode;
   }
 
   int passed = 0;

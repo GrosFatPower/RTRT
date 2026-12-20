@@ -14,8 +14,7 @@ namespace RTRT::Framework
 // ----------------------------------------------------------------------------
 enum class GraphicsApi
 {
-  OpenGL41 = 0,
-  Vulkan13
+  Vulkan13 = 0
 };
 
 // ----------------------------------------------------------------------------
@@ -35,8 +34,8 @@ struct AppHostConfig
 
 // ----------------------------------------------------------------------------
 // AppHost
-// Owns GLFW windowing, graphics context initialization (OpenGL 4.1 or Vulkan 1.3
-// + Swapchain + imgui_impl_vulkan), fixed-timestep loop, and clean teardown.
+// Owns GLFW windowing, Vulkan 1.3 graphics context initialization (Device +
+// Swapchain + imgui_impl_vulkan), fixed-timestep loop, and clean teardown.
 // ----------------------------------------------------------------------------
 class AppHost
 {

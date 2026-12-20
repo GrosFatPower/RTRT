@@ -20,24 +20,11 @@ namespace
 class TetrisHostApplication final : public RTRT::Framework::IApplication
 {
 public:
-  bool        _UseVulkan      = true;
   bool        _StartInGame    = false;
   uint32_t    _SmokeFrames    = 0u;
   std::string _ScreenshotPath;
 
   std::unique_ptr<Tetris::TetrisGameApp> _VkApp;
-
-  bool RunCustomLoop( RTRT::Framework::AppContext & ioContext, int & oExitCode ) override
-  {
-    if ( _UseVulkan )
-      return false;
-
-    Tetris::TetrisGameApp app(ioContext._Window, ioContext._Width, ioContext._Height);
-    if ( _StartInGame )
-      app.SetStartInGame(true);
-    oExitCode = app.Run(_ScreenshotPath, _ScreenshotPath.empty() ? ( _SmokeFrames > 0u ? static_cast<int>(_SmokeFrames) : -1 ) : 10);
-    return true;
-  }
 
   int OnInit( RTRT::Framework::AppContext & ioContext ) override
   {
@@ -82,8 +69,6 @@ void PrintUsage( const char * iExeName )
   const char * exeName = ( iExeName && iExeName[0] ) ? iExeName : "TetrisGame";
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
-  std::cout << "  --vulkan             Run TetrisGame on the Vulkan 1.3 + Slang + Dual-RT backend (default)" << std::endl;
-  std::cout << "  --opengl             Run TetrisGame on the legacy OpenGL 4.1 backend" << std::endl;
   std::cout << "  --unit-tests         Run headless Tetris Guideline unit tests" << std::endl;
   std::cout << "  --start-in-game      Skip Title Screen and launch directly into gameplay" << std::endl;
   std::cout << "  --smoke-frames <N>   Exit automatically after presenting N frames (headless/CI)" << std::endl;
@@ -116,7 +101,6 @@ int main( int iArgc, char ** iArgv )
   RTRT::PathUtils::Initialize(( iArgc > 0 && iArgv ) ? iArgv[0] : nullptr);
 
   std::string screenshotPath;
-  bool useVulkan   = true;
   bool startInGame = false;
   uint32_t smokeFrames = 0u;
 
@@ -130,11 +114,7 @@ int main( int iArgc, char ** iArgv )
     }
     else if ( arg == "--vulkan" )
     {
-      useVulkan = true;
-    }
-    else if ( arg == "--opengl" )
-    {
-      useVulkan = false;
+      // No-op alias: Vulkan 1.3 is the only backend.
     }
     else if ( arg == "--unit-tests" )
     {
@@ -160,15 +140,14 @@ int main( int iArgc, char ** iArgv )
   }
 
   RTRT::Framework::AppHostConfig config;
-  config._Title       = useVulkan ? "RTRT - Tetris 3D (Vulkan 1.3)" : "RTRT - Tetris 3D (OpenGL 4.1)";
+  config._Title       = "RTRT - Tetris 3D (Vulkan 1.3)";
   config._Width       = 1280;
   config._Height      = 720;
   config._VSync       = ( smokeFrames == 0u ) && screenshotPath.empty();
   config._Visible     = ( smokeFrames == 0u ) && screenshotPath.empty();
-  config._GraphicsApi = useVulkan ? RTRT::Framework::GraphicsApi::Vulkan13 : RTRT::Framework::GraphicsApi::OpenGL41;
+  config._GraphicsApi = RTRT::Framework::GraphicsApi::Vulkan13;
 
   TetrisHostApplication hostApp;
-  hostApp._UseVulkan      = useVulkan;
   hostApp._StartInGame    = startInGame;
   hostApp._SmokeFrames    = smokeFrames;
   hostApp._ScreenshotPath = screenshotPath;

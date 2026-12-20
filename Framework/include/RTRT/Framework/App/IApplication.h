@@ -32,7 +32,7 @@ struct AppContext
   double                      _ElapsedTime         = 0.0;
   bool                        _ShouldQuit          = false;
 
-  // Populated when AppHost runs with GraphicsApi::Vulkan13 (nullptr in OpenGL41 mode)
+  // Populated by AppHost (Vulkan 1.3 device, swapchain, Slang compiler)
   Gpu::Device *               _GpuDevice           = nullptr;
   Gpu::Swapchain *            _GpuSwapchain        = nullptr;
   Gpu::SlangCompiler *        _SlangCompiler       = nullptr;

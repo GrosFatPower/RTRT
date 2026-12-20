@@ -5,7 +5,6 @@
 #include "Scene.h"
 #include "SoftwareRasterizer.h"
 
-#include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <chrono>
@@ -129,12 +128,9 @@ std::string BenchmarkBuildMode()
 #endif
 }
 
-std::string BenchmarkGLString( GLenum iName )
+std::string BenchmarkGpuBackendString()
 {
-  if ( !glfwGetCurrentContext() )
-    return "Vulkan 1.3";
-  const GLubyte * value = glGetString(iName);
-  return value ? reinterpret_cast<const char *>(value) : "";
+  return "Vulkan 1.3";
 }
 
 void WriteDistribution( std::ofstream & ioFile, const FpsGameBenchmarkDistribution & iDistribution, const char * iIndent )
@@ -401,9 +397,7 @@ bool FpsGameBenchmark::SaveResult( const FpsGameBenchmarkSaveContext & iContext 
   file << "    \"hardware_threads\": " << std::thread::hardware_concurrency() << ",\n";
   file << "    \"compiler\": \"" << JsonEscape(BenchmarkCompilerName()) << "\",\n";
   file << "    \"build_mode\": \"" << JsonEscape(BenchmarkBuildMode()) << "\",\n";
-  file << "    \"gl_vendor\": \"" << JsonEscape(BenchmarkGLString(GL_VENDOR)) << "\",\n";
-  file << "    \"gl_renderer\": \"" << JsonEscape(BenchmarkGLString(GL_RENDERER)) << "\",\n";
-  file << "    \"gl_version\": \"" << JsonEscape(BenchmarkGLString(GL_VERSION)) << "\"\n";
+    file << "    \"graphics_api\": \"" << JsonEscape(BenchmarkGpuBackendString()) << "\"\n";
   file << "  },\n";
   file << "  \"scene\": {\n";
   file << "    \"map_path\": \"" << JsonEscape(iContext._MapPath) << "\",\n";

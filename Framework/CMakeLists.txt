@@ -22,7 +22,6 @@ target_include_directories(RTRTFramework
 
 target_compile_definitions(RTRTFramework
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 

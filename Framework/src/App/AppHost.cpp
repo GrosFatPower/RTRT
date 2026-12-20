@@ -6,7 +6,6 @@
 #include <RTRT/Gpu/SlangCompiler.h>
 #include <RTRT/Gpu/Swapchain.h>
 
-#include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
 #include "imgui.h"
@@ -60,20 +59,7 @@ bool AppHost::InitializeWindowAndContext()
   }
   _GlfwInitialized = true;
 
-  if ( GraphicsApi::OpenGL41 == _Config._GraphicsApi )
-  {
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#if defined(__APPLE__)
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-#endif
-  }
-  else
-  {
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  }
-
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   glfwWindowHint(GLFW_VISIBLE, _Config._Visible ? GLFW_TRUE : GLFW_FALSE);
 
   GLFWwindow * rawWindow = glfwCreateWindow(_Config._Width, _Config._Height, _Config._Title.c_str(), nullptr, nullptr);
@@ -93,28 +79,10 @@ bool AppHost::InitializeWindowAndContext()
   _Context._Height     = _Config._Height;
   _Context._ShouldQuit = false;
 
-  if ( GraphicsApi::OpenGL41 == _Config._GraphicsApi )
+  if ( !InitializeVulkanBackend() )
   {
-    glfwMakeContextCurrent(_Context._Window.get());
-    glfwSwapInterval(_Config._VSync ? 1 : 0);
-
-    glewExperimental = GL_TRUE;
-    const GLenum err = glewInit();
-    if ( GLEW_OK != err )
-    {
-      std::cerr << "AppHost : Failed to initialize GLEW: " << glewGetErrorString(err) << std::endl;
-      ShutdownWindowAndContext();
-      return false;
-    }
-    glGetError();
-  }
-  else
-  {
-    if ( !InitializeVulkanBackend() )
-    {
-      ShutdownWindowAndContext();
-      return false;
-    }
+    ShutdownWindowAndContext();
+    return false;
   }
 
   return true;
@@ -301,28 +269,25 @@ int AppHost::Run( IApplication & ioApp )
         _Context._ElapsedTime = now;
         glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
 
-        if ( GraphicsApi::Vulkan13 == _Config._GraphicsApi )
+        if ( ( _Context._Width <= 0 ) || ( _Context._Height <= 0 ) )
+          continue;
+
+        _GpuSwapchain->WaitForCurrentFrame();
+
+        if ( ( static_cast<uint32_t>(_Context._Width) != _GpuSwapchain->GetWidth() )
+          || ( static_cast<uint32_t>(_Context._Height) != _GpuSwapchain->GetHeight() ) )
         {
-          if ( ( _Context._Width <= 0 ) || ( _Context._Height <= 0 ) )
-            continue;
-
-          _GpuSwapchain->WaitForCurrentFrame();
-
-          if ( ( static_cast<uint32_t>(_Context._Width) != _GpuSwapchain->GetWidth() )
-            || ( static_cast<uint32_t>(_Context._Height) != _GpuSwapchain->GetHeight() ) )
-          {
-            _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
-          }
+          _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
+        }
 
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-          if ( _ImGuiVulkanInitialized )
-          {
-            ImGui_ImplVulkan_NewFrame();
-            ImGui_ImplGlfw_NewFrame();
-            ImGui::NewFrame();
-          }
-#endif
+        if ( _ImGuiVulkanInitialized )
+        {
+          ImGui_ImplVulkan_NewFrame();
+          ImGui_ImplGlfw_NewFrame();
+          ImGui::NewFrame();
         }
+#endif
 
         accumulator += dt;
         while ( accumulator >= fixedDt )
@@ -334,82 +299,75 @@ int AppHost::Run( IApplication & ioApp )
         ioApp.OnUpdate(_Context, static_cast<float>(dt));
         ioApp.OnRenderUI(_Context);
 
-        if ( GraphicsApi::OpenGL41 == _Config._GraphicsApi )
-        {
-          glfwSwapBuffers(_Context._Window.get());
-        }
-        else
-        {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+        if ( _ImGuiVulkanInitialized )
+          ImGui::Render();
+
+        uint32_t imageIndex = 0u;
+        bool needsResize = false;
+        if ( _GpuSwapchain->AcquireNextImage(imageIndex, &needsResize) )
+        {
+          _Context._SwapchainImageIndex = imageIndex;
+          _Context._SwapchainImage      = _GpuSwapchain->GetImageTexture(imageIndex);
+
+          _RenderGraph->Reset();
+          _RenderGraph->ImportTexture("SwapchainBackbuffer", _Context._SwapchainImage, Gpu::ResourceState::Undefined);
+
+          ioApp.OnRenderVulkan(_Context, *_RenderGraph);
+          const bool appRendered = ( _RenderGraph->GetPassCount() > 0u );
+
           if ( _ImGuiVulkanInitialized )
-            ImGui::Render();
-
-          uint32_t imageIndex = 0u;
-          bool needsResize = false;
-          if ( _GpuSwapchain->AcquireNextImage(imageIndex, &needsResize) )
           {
-            _Context._SwapchainImageIndex = imageIndex;
-            _Context._SwapchainImage      = _GpuSwapchain->GetImageTexture(imageIndex);
+            const Gpu::TextureHandle backbuffer = _Context._SwapchainImage;
+            const uint32_t scW = _GpuSwapchain->GetWidth();
+            const uint32_t scH = _GpuSwapchain->GetHeight();
 
-            _RenderGraph->Reset();
-            _RenderGraph->ImportTexture("SwapchainBackbuffer", _Context._SwapchainImage, Gpu::ResourceState::Undefined);
+            _RenderGraph->AddGraphicsPass(
+              "ImGui_Overlay",
+              { Gpu::PassResourceAccess::WriteTexture(backbuffer, Gpu::ResourceState::ColorAttachment) },
+              [backbuffer, scW, scH, appRendered]( Gpu::CommandList & ioCmd ) {
+                Gpu::RenderPassColorAttachment att;
+                att._Texture = backbuffer;
+                att._LoadOp  = appRendered ? Gpu::LoadOp::Load : Gpu::LoadOp::Clear;
+                att._StoreOp = Gpu::StoreOp::Store;
+                att._ClearColor[0] = 0.08f;
+                att._ClearColor[1] = 0.09f;
+                att._ClearColor[2] = 0.12f;
+                att._ClearColor[3] = 1.0f;
 
-            ioApp.OnRenderVulkan(_Context, *_RenderGraph);
-            const bool appRendered = ( _RenderGraph->GetPassCount() > 0u );
-
-            if ( _ImGuiVulkanInitialized )
-            {
-              const Gpu::TextureHandle backbuffer = _Context._SwapchainImage;
-              const uint32_t scW = _GpuSwapchain->GetWidth();
-              const uint32_t scH = _GpuSwapchain->GetHeight();
-
-              _RenderGraph->AddGraphicsPass(
-                "ImGui_Overlay",
-                { Gpu::PassResourceAccess::WriteTexture(backbuffer, Gpu::ResourceState::ColorAttachment) },
-                [backbuffer, scW, scH, appRendered]( Gpu::CommandList & ioCmd ) {
-                  Gpu::RenderPassColorAttachment att;
-                  att._Texture = backbuffer;
-                  att._LoadOp  = appRendered ? Gpu::LoadOp::Load : Gpu::LoadOp::Clear;
-                  att._StoreOp = Gpu::StoreOp::Store;
-                  att._ClearColor[0] = 0.08f;
-                  att._ClearColor[1] = 0.09f;
-                  att._ClearColor[2] = 0.12f;
-                  att._ClearColor[3] = 1.0f;
-
-                  ioCmd.BeginRendering(scW, scH, { att });
-                  ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()));
-                  ioCmd.EndRendering();
-                });
-            }
-
-            _RenderGraph->Compile();
-            const Gpu::TextureHandle presentTex = _Context._SwapchainImage;
-            const Gpu::ResourceState prePresentState = ( _RenderGraph->GetPassCount() > 0u )
-              ? Gpu::ResourceState::ColorAttachment
-              : Gpu::ResourceState::Undefined;
-
-            bool presentResize = false;
-            _GpuSwapchain->SubmitAndPresent(imageIndex, [&]( Gpu::CommandList & ioCmd ) {
-              _RenderGraph->Execute(*_GpuDevice, ioCmd, true);
-              ioCmd.Barrier(presentTex, prePresentState, Gpu::ResourceState::Present);
-            }, &presentResize);
-
-            _RenderGraph->CollectTimestamps(*_GpuDevice);
-            needsResize = needsResize || presentResize;
+                ioCmd.BeginRendering(scW, scH, { att });
+                ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()));
+                ioCmd.EndRendering();
+              });
           }
 
-          if ( needsResize )
-          {
-            glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
-            if ( ( _Context._Width > 0 ) && ( _Context._Height > 0 ) )
-              _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
-          }
-#endif
+          _RenderGraph->Compile();
+          const Gpu::TextureHandle presentTex = _Context._SwapchainImage;
+          const Gpu::ResourceState prePresentState = ( _RenderGraph->GetPassCount() > 0u )
+            ? Gpu::ResourceState::ColorAttachment
+            : Gpu::ResourceState::Undefined;
+
+          bool presentResize = false;
+          _GpuSwapchain->SubmitAndPresent(imageIndex, [&]( Gpu::CommandList & ioCmd ) {
+            _RenderGraph->Execute(*_GpuDevice, ioCmd, true);
+            ioCmd.Barrier(presentTex, prePresentState, Gpu::ResourceState::Present);
+          }, &presentResize);
+
+          _RenderGraph->CollectTimestamps(*_GpuDevice);
+          needsResize = needsResize || presentResize;
         }
+
+        if ( needsResize )
+        {
+          glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
+          if ( ( _Context._Width > 0 ) && ( _Context._Height > 0 ) )
+            _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
+        }
+#endif
       }
     }
 
-    if ( ( GraphicsApi::Vulkan13 == _Config._GraphicsApi ) && _GpuDevice && _GpuDevice->IsInitialized() )
+    if ( _GpuDevice && _GpuDevice->IsInitialized() )
       _GpuDevice->WaitIdle();
 
     ioApp.OnShutdown(_Context);

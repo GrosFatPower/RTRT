@@ -2,14 +2,12 @@
 
 #include "FpsGameEditor.h"
 
-#include "DeferredRenderer.h"
 #include "DroppedFileUtils.h"
 #include "FpsGameMap.h"
 #include "Mesh.h"
 #include "MeshInstance.h"
 #include "NativeFileDialog.h"
 #include "PathUtils.h"
-#include "PathTracer.h"
 #include "Renderer.h"
 #include "RenderStatsUI.h"
 #include "Scene.h"

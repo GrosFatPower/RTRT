@@ -25,17 +25,10 @@ target_include_directories(RTRTCore
     ${CMAKE_SOURCE_DIR}/Dependencies/tinygltf
     ${CMAKE_SOURCE_DIR}/Dependencies/tinybvh
     ${CMAKE_SOURCE_DIR}/Dependencies/RadeonRays
-    ${GLEW_INCLUDE_DIRS}
-)
-
-target_link_directories(RTRTCore
-  PUBLIC
-    ${CMAKE_SOURCE_DIR}/Dependencies/glew-2.1.0/lib/Release/x64/
 )
 
 target_compile_definitions(RTRTCore
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 
@@ -63,17 +56,9 @@ if(APPLE)
   endif()
   target_link_libraries(RTRTCore
     PUBLIC
-      ${GLEW_LIBRARIES}
-      ${OPENGL_LIBRARIES}
       ${COCOA_LIBRARY}
       ${IOKIT_LIBRARY}
       ${COREVIDEO_LIBRARY}
-  )
-else()
-  target_link_libraries(RTRTCore
-    PUBLIC
-      ${GLEW_LIBRARIES}
-      ${OPENGL_LIBRARIES}
   )
 endif()
 

@@ -15,7 +15,6 @@ target_include_directories(RenderRegression
 
 target_compile_definitions(RenderRegression
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 

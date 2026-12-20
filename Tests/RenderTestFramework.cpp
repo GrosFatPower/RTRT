@@ -23,7 +23,7 @@
 #include "FpsGame.h"
 #include "FpsGameMap.h"
 #include "FpsTerrain.h"
-#include "OceanSimulationGL.h"
+#include "WaterSettings.h"
 #include "ProceduralMesh.h"
 #include "Camera.h"
 #include "RenderSettings.h"
@@ -1564,11 +1564,11 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       std::cerr << "Unit test failed: WaterSettings::ApplyPreset(StormyOcean)." << std::endl;
       return false;
     }
-    if ( ( OceanSimulationGL::SanitizeFftResolution(32) != 64 )
-      || ( OceanSimulationGL::SanitizeFftResolution(128) != 128 )
-      || ( OceanSimulationGL::SanitizeFftResolution(512) != 256 ) )
+    if ( ( OceanMath::SanitizeFftResolution(32) != 64 )
+      || ( OceanMath::SanitizeFftResolution(128) != 128 )
+      || ( OceanMath::SanitizeFftResolution(512) != 256 ) )
     {
-      std::cerr << "Unit test failed: OceanSimulationGL::SanitizeFftResolution." << std::endl;
+      std::cerr << "Unit test failed: OceanMath::SanitizeFftResolution." << std::endl;
       return false;
     }
 
@@ -1582,7 +1582,7 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     for ( const Vec2 & c : spectrum )
       freqEnergy += static_cast<double>(c.x * c.x + c.y * c.y);
 
-    if ( !OceanSimulationGL::EvaluateReferenceIFFT2D(N, spectrum) )
+    if ( !OceanMath::EvaluateReferenceIFFT2D(N, spectrum) )
     {
       std::cerr << "Unit test failed: EvaluateReferenceIFFT2D returned false." << std::endl;
       return false;

@@ -97,33 +97,9 @@ else()
   target_compile_options(nativefiledialog PRIVATE ${GTK3_CFLAGS_OTHER})
 endif()
 
-# OpenGL
-find_package(OpenGL REQUIRED)
-
 # Vulkan 1.3 SDK
 find_package(Vulkan REQUIRED)
 message(STATUS "Vulkan SDK found: ${Vulkan_INCLUDE_DIRS}")
-
-# GLEW
-if(APPLE)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(GLEW REQUIRED glew)
-
-  find_package(GLEW QUIET)
-  if(NOT GLEW_FOUND)
-    message(WARNING "GLEW NOT found, can't build RTRT")
-  endif()
-  if(NOT GLEW_LIBRARIES)
-    if(GLEW_LIBRARY_DEBUG AND GLEW_LIBRARY_RELEASE)
-      set(GLEW_LIBRARIES "optimized;${GLEW_LIBRARY_RELEASE};debug;${GLEW_LIBRARY_DEBUG}")
-    else()
-      set(GLEW_LIBRARIES GLEW::GLEW)
-    endif()
-  endif()
-else()
-  set(GLEW_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/Dependencies/glew-2.1.0/include")
-  set(GLEW_LIBRARIES "glew32s.lib")
-endif()
 
 # APPLE specific
 if(APPLE)

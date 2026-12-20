@@ -20,7 +20,6 @@ target_include_directories(TetrisGameCore
 
 target_compile_definitions(TetrisGameCore
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 
@@ -49,7 +48,6 @@ target_include_directories(TetrisGame
 
 target_compile_definitions(TetrisGame
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 

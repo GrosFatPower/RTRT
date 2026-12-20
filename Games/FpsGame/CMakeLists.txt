@@ -20,7 +20,6 @@ target_include_directories(FpsGameCore
 
 target_compile_definitions(FpsGameCore
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 
@@ -50,7 +49,6 @@ target_include_directories(FpsGame
 
 target_compile_definitions(FpsGame
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 

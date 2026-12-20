@@ -2,7 +2,6 @@
 
 #include "AudioEngine.h"
 #include "Localization.h"
-#include "PathTracer.h"
 #include "PathUtils.h"
 #include "Renderer.h"
 #include "RenderSettings.h"
@@ -1181,7 +1180,7 @@ void DrawSharedRendererSettings( Scene & ioScene,
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Exposure), &ioSettings._Exposure, 0.1f, 4.0f, "%.2f");
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Gamma), &ioSettings._Gamma, 1.0f, 3.0f, "%.2f");
 
-  if ( ioRenderer && ioRenderer->AsDeferredRenderer() )
+  if ( ioRenderer && ioRenderer->IsDeferredRenderer() )
   {
     ImGui::Separator();
     ImGui::TextDisabled("%s", Loc::Tr(LocId::Option_DeferredFeatures));
@@ -1194,7 +1193,7 @@ void DrawSharedRendererSettings( Scene & ioScene,
     ImGui::SameLine();
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Refraction), &ioSettings._Refraction);
   }
-  else if ( ioRenderer && ioRenderer->AsPathTracer() )
+  else if ( ioRenderer && ioRenderer->IsPathTracer() )
   {
     ImGui::Separator();
     ImGui::TextDisabled("%s", Loc::Tr(LocId::Option_PathTracerFeatures));

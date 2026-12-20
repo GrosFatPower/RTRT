@@ -1,7 +1,5 @@
 #include "TetrisGameApp.h"
 
-#include "DeferredRenderer.h"
-#include "PathTracer.h"
 #include "SoftwareRasterizer.h"
 
 #include <RTRT/Gpu/Device.h>
@@ -9,10 +7,8 @@
 
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
 #include "stb_image_write.h"
 
-#include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
 #include "PathUtils.h"
@@ -1038,9 +1034,6 @@ void TetrisGameApp::SyncFramebufferResolution( bool iNotifyRenderer )
   _Settings._RenderResolution.x = static_cast<int>(baseRes.x * ( _Settings._RenderScale * 0.01f ));
   _Settings._RenderResolution.y = static_cast<int>(baseRes.y * ( _Settings._RenderScale * 0.01f ));
 
-  if ( !_UseVulkan )
-    glViewport(0, 0, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
-
   if ( iNotifyRenderer && _Renderer )
     _Renderer->Notify(DirtyState::RenderSettings);
 }
@@ -1364,31 +1357,6 @@ void TetrisGameApp::InitializeSoundBank()
 }
 
 // ----------------------------------------------------------------------------
-// InitializeUI
-// ----------------------------------------------------------------------------
-int TetrisGameApp::InitializeUI()
-{
-  IMGUI_CHECKVERSION();
-  ImGui::CreateContext();
-  ImGuiIO & io = ImGui::GetIO();
-  io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-
-  ImGui::StyleColorsDark();
-  _Hud.Initialize();
-  _Hud.SetGamepadInputs(&_GamepadInputs[0], &_GamepadInputs[1]);
-  _Hud.SetPlayerLogics(_GameLogic);
-  _Hud.SetMultiplayerState(&_MpState);
-  _Hud.SetNetSession(&_NetSession);
-  _Hud.SetAudioEngine(&_Audio);
-
-  const char * glslVersion = "#version 410";
-  ImGui_ImplGlfw_InitForOpenGL(_MainWindow.get(), true);
-  ImGui_ImplOpenGL3_Init(glslVersion);
-
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
 // InitializeScene
 // ----------------------------------------------------------------------------
 int TetrisGameApp::InitializeScene()
@@ -1434,39 +1402,27 @@ int TetrisGameApp::InitializeRenderer()
   _VkPathTracerPtr   = nullptr;
   _VkSoftwareBlitPtr = nullptr;
 
-  if ( _UseVulkan )
+  if ( TetrisRendererMode::PathTracer == _RendererMode )
   {
-    if ( TetrisRendererMode::PathTracer == _RendererMode )
-    {
-      auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
-      _VkPathTracerPtr = vkPt;
-      newRenderer      = vkPt;
-    }
-    else if ( TetrisRendererMode::Software == _RendererMode )
-    {
-      auto * sw = new SoftwareRasterizer(*_Scene, _Settings);
-      auto blit = std::make_unique<Render::SoftwareBlitPass>();
-      if ( _VkBridge.GetDevice() )
-        blit->InitializeVulkan(*_VkBridge.GetDevice(), _VkBridge.GetCompiler(), _VkBridge.GetSwapchainFormat());
-      _VkSoftwareBlitPtr = blit.get();
-      sw->SetPresenter(std::move(blit));
-      newRenderer = sw;
-    }
-    else
-    {
-      auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
-      _VkDeferredPtr = vkDef;
-      newRenderer    = vkDef;
-    }
+    auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
+    _VkPathTracerPtr = vkPt;
+    newRenderer      = vkPt;
+  }
+  else if ( TetrisRendererMode::Software == _RendererMode )
+  {
+    auto * sw = new SoftwareRasterizer(*_Scene, _Settings);
+    auto blit = std::make_unique<Render::SoftwareBlitPass>();
+    if ( _VkBridge.GetDevice() )
+      blit->InitializeVulkan(*_VkBridge.GetDevice(), _VkBridge.GetCompiler(), _VkBridge.GetSwapchainFormat());
+    _VkSoftwareBlitPtr = blit.get();
+    sw->SetPresenter(std::move(blit));
+    newRenderer = sw;
   }
   else
   {
-    if ( TetrisRendererMode::PathTracer == _RendererMode )
-      newRenderer = new PathTracer(*_Scene, _Settings);
-    else if ( TetrisRendererMode::Software == _RendererMode )
-      newRenderer = new SoftwareRasterizer(*_Scene, _Settings);
-    else
-      newRenderer = new DeferredRenderer(*_Scene, _Settings);
+    auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
+    _VkDeferredPtr = vkDef;
+    newRenderer    = vkDef;
   }
 
   if ( !newRenderer )
@@ -2168,133 +2124,6 @@ bool TetrisGameApp::DrawUIContent()
   CheckPendingMatchRequests();
   _MenuInput.Clear();
   return requestExit;
-}
-
-// ----------------------------------------------------------------------------
-// DrawUI
-// ----------------------------------------------------------------------------
-int TetrisGameApp::DrawUI()
-{
-  ImGui_ImplOpenGL3_NewFrame();
-  ImGui_ImplGlfw_NewFrame();
-  ImGui::NewFrame();
-
-  const bool requestExit = DrawUIContent();
-  if ( requestExit && _MainWindow )
-    glfwSetWindowShouldClose(_MainWindow.get(), GLFW_TRUE);
-
-  ImGui::Render();
-  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-  return 0;
-}
-
-// ----------------------------------------------------------------------------
-// Run
-// ----------------------------------------------------------------------------
-int TetrisGameApp::Run( const std::string & iCapturePath, int iMaxFrames )
-{
-  if ( !_MainWindow )
-    return 1;
-
-  glfwSetWindowUserPointer(_MainWindow.get(), this);
-  glfwSetKeyCallback(_MainWindow.get(), KeyCallback);
-  glfwSetMouseButtonCallback(_MainWindow.get(), MouseButtonCallback);
-  glfwSetScrollCallback(_MainWindow.get(), MouseScrollCallback);
-  glfwSetFramebufferSizeCallback(_MainWindow.get(), FramebufferSizeCallback);
-
-  glewExperimental = GL_TRUE;
-  if ( glewInit() != GLEW_OK )
-  {
-    std::cerr << "TetrisGameApp: Failed to initialize GLEW!" << std::endl;
-    return 1;
-  }
-
-  if ( 0 != InitializeUI() )
-    return 1;
-  if ( 0 != InitializeScene() )
-    return 1;
-  if ( 0 != InitializeRenderer() )
-    return 1;
-
-  _Audio.Initialize();
-  InitializeSoundBank();
-
-  // Load and apply persistent user preferences (Language, Audio, Display, Handling, Visuals)
-  if ( _Preferences.LoadFromFile( TetrisPreferences::GetDefaultFilePath() ) )
-  {
-    _Preferences.ApplyTo( _Settings, &_Audio );
-    _Preferences.ApplyToTetris( _SceneManager, *_Scene, _HandlingConfig, _GameLogic[0], _RendererMode );
-    if ( _Preferences._RendererMode != TetrisRendererMode::Deferred )
-      SetRendererMode( _Preferences._RendererMode );
-    if ( _Preferences._FullScreen && _MainWindow )
-      SetFullscreen( true );
-  }
-
-  SyncFramebufferResolution(true);
-  glDisable(GL_DEPTH_TEST);
-  glfwSwapInterval(_Settings._VSync ? 1 : 0);
-
-  _LastTime = glfwGetTime();
-
-  while ( !glfwWindowShouldClose(_MainWindow.get()) )
-  {
-    const double currentTime = glfwGetTime();
-    _DeltaTime = std::min(0.1, currentTime - _LastTime);
-    _LastTime = currentTime;
-    _FrameRate = ( _DeltaTime > 0.0001 ) ? ( 1.0 / _DeltaTime ) : 60.0;
-    _FrameTime = _DeltaTime * 1000.0;
-
-    glfwPollEvents();
-
-    if ( _ReloadRenderer )
-    {
-      InitializeRenderer();
-      _ReloadRenderer = false;
-    }
-
-    ProcessInput();
-    UpdateGame(static_cast<float>(_DeltaTime));
-
-    if ( _Renderer )
-    {
-      _Renderer->Update();
-      _Renderer->RenderToTexture();
-      _Renderer->RenderToScreen();
-      _Renderer->Done();
-    }
-
-    DrawUI();
-
-    if ( !iCapturePath.empty() && ( _NbRenderedFrames >= 10 ) )
-    {
-      const int w = _Settings._WindowResolution.x;
-      const int h = _Settings._WindowResolution.y;
-      if ( ( w > 0 ) && ( h > 0 ) )
-      {
-        std::vector<unsigned char> frameData(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        glReadBuffer(GL_BACK);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, frameData.data());
-        stbi_flip_vertically_on_write(true);
-        stbi_write_png(iCapturePath.c_str(), w, h, 4, frameData.data(), w * 4);
-      }
-      glfwSwapBuffers(_MainWindow.get());
-      break;
-    }
-
-    glfwSwapBuffers(_MainWindow.get());
-    _NbRenderedFrames++;
-
-    if ( ( iMaxFrames > 0 ) && ( static_cast<int>(_NbRenderedFrames) >= iMaxFrames ) )
-      break;
-  }
-
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplGlfw_Shutdown();
-  ImGui::DestroyContext();
-
-  return 0;
 }
 
 // ----------------------------------------------------------------------------

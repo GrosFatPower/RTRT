@@ -9,9 +9,24 @@ namespace RTRT
 {
 
 class Scene;
-class PathTracer;
 class SoftwareRasterizer;
-class DeferredRenderer;
+
+enum class DeferredDebugModes
+{
+  ColorBuffer    = 0x000,
+  DepthBuffer    = 0x001,
+  Normals        = 0x002,
+  Wires          = 0x004,
+  Shadows        = 0x008,
+  SSAO           = 0x010,
+  SpecularIBL    = 0x020,
+  MaterialParams = 0x040,
+  SSR            = 0x080,
+  DirectDiffuse  = 0x100,
+  DirectSpecular = 0x200,
+  Diagnostic     = 0x400,
+  Position       = 0x800
+};
 
 enum class DirtyState
 {
@@ -66,9 +81,11 @@ public:
   void SetDebugMode( const int iDebugMode );
   int GetDebugMode() const { return _DebugMode; }
 
-  virtual PathTracer * AsPathTracer() { return nullptr; }
+  virtual bool IsPathTracer() const { return false; }
+  virtual bool IsDeferredRenderer() const { return false; }
+  virtual int  GetPathTracerFrameNum() const { return 0; }
+  virtual int  GetPathTracerCompleteFrames() const { return 0; }
   virtual SoftwareRasterizer * AsSoftwareRasterizer() { return nullptr; }
-  virtual DeferredRenderer * AsDeferredRenderer() { return nullptr; }
 
 protected:
 

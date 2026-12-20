@@ -67,8 +67,6 @@ public:
   TetrisGameApp( std::shared_ptr<GLFWwindow> iMainWindow, int iScreenWidth, int iScreenHeight );
   virtual ~TetrisGameApp();
 
-  int Run( const std::string & iCapturePath = "", int iMaxFrames = -1 );
-
   void SetStartInGame( bool iStartInGame ) { _AppState = iStartInGame ? TetrisAppState::InGame : TetrisAppState::TitleScreen; }
   void SetCapturePath( const std::string & iPath ) { _CapturePath = iPath; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
@@ -110,14 +108,12 @@ protected:
   static void FramebufferSizeCallback( GLFWwindow * iWindow, int iWidth, int iHeight );
 
 protected:
-  int InitializeUI();
   int InitializeScene();
   int InitializeRenderer();
   void InitializeSoundBank();
 
   int ProcessInput();
   int UpdateGame( float iDeltaTime );
-  int DrawUI();
   bool DrawUIContent();
 
   void ResolvePlayerDevices();

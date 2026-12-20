@@ -1,6 +1,6 @@
 file(GLOB_RECURSE RENDERLAB_SOURCES CONFIGURE_DEPENDS ./src/*.cpp)
 file(GLOB_RECURSE RENDERLAB_HEADERS CONFIGURE_DEPENDS ./src/*.h)
-file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Shaders/*.glsl)
+file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Shaders/Slang/*.slang)
 
 source_group("src" FILES ${RENDERLAB_SOURCES})
 source_group("header" FILES ${RENDERLAB_HEADERS})
@@ -20,7 +20,6 @@ target_include_directories(RenderLab
 
 target_compile_definitions(RenderLab
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 

@@ -54,8 +54,6 @@ if (RTRT_BUILD_IMGUI)
     ${imgui_dir}/imgui_widgets.cpp
     ${imgui_dir}/backends/imgui_impl_glfw.h
     ${imgui_dir}/backends/imgui_impl_glfw.cpp
-    ${imgui_dir}/backends/imgui_impl_opengl3.h
-    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
   )
   if (Vulkan_FOUND)
     list(APPEND imgui_sources

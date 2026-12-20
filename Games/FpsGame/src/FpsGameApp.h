@@ -31,11 +31,6 @@
 
 struct GLFWwindow;
 
-namespace RTRT
-{
-class PathTracer;
-}
-
 namespace FPS
 {
 using namespace RTRT;
@@ -46,7 +41,6 @@ public:
   FpsGameApp( std::shared_ptr<GLFWwindow> iMainWindow, int iScreenWidth, int iScreenHeight );
   virtual ~FpsGameApp();
 
-  int Run();
   void SetStartInGame( bool iStartInGame ) { _StartInGameRequested = iStartInGame; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
   void SetSmokePhotoMode( bool iEnable ) { _SmokePhotoMode = iEnable; }
@@ -74,7 +68,6 @@ protected:
   static void DropCallback( GLFWwindow * iWindow, int iCount, const char ** iPaths );
 
 protected:
-  int InitializeUI();
   int InitializeScene();
   int InitializeRenderer();
   void InitializeSoundBank();
@@ -88,7 +81,6 @@ protected:
   int UpdateBoids();
   int UpdateCPUTime();
 
-  int DrawUI();
   int DrawUIContent();
   int DrawMainMenuBar();
   int DrawHelpUI();
@@ -206,7 +198,6 @@ protected:
   FpsPhotoModeState           _PhotoModeState = FpsPhotoModeState::Inactive;
   FpsPhotoModeSettings        _PhotoSettings;
   RenderSettings              _PhotoRenderSettings;
-  std::unique_ptr<PathTracer> _PhotoRenderer;
   bool                        _PhotoCaptureWarmupDone = false;
   FpsPlayer                   _SavedPlayerBeforePhoto;
   bool                        _SavedFreeLookBeforePhoto = false;

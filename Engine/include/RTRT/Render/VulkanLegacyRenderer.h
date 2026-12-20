@@ -107,6 +107,8 @@ public:
     uint32_t           iWidth,
     uint32_t           iHeight );
 
+  bool IsDeferredRenderer() const override { return true; }
+
   void SetRtBackend( RayTraceBackend iBackend ) { _RtBackend = iBackend; }
   RayTraceBackend GetRtBackend() const { return _RtBackend; }
 
@@ -155,6 +157,10 @@ public:
     Gpu::TextureHandle iOutputTarget,
     uint32_t           iWidth,
     uint32_t           iHeight );
+
+  bool IsPathTracer() const override { return true; }
+  int  GetPathTracerFrameNum() const override { return static_cast<int>(_Pipeline.GetAccumulatedFrames()); }
+  int  GetPathTracerCompleteFrames() const override { return static_cast<int>(_Pipeline.GetAccumulatedFrames()); }
 
   unsigned int GetNbCompleteFrames() const { return _Pipeline.GetAccumulatedFrames(); }
   bool HasDenoisedFilm() const { return _Pipeline.HasDenoisedFilm(); }
