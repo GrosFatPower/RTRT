@@ -448,6 +448,9 @@ int SoftwareRasterizer::UpdateImageBuffer()
     _PassTimes[TimingTransparentFragments] = 0.;
   }
 
+  if ( _Settings._ShowLights && ( _Scene.GetNbLights() > 0 ) )
+    RenderVisibleLights();
+
   return 0;
 }
 
@@ -1306,6 +1309,252 @@ int SoftwareRasterizer::RenderUncoveredBackground(float iTop, float iRight)
   JobSystem::Get().Wait();
   _Stats._TileJobs += _Tiles.size();
   return 0;
+}
+
+// ----------------------------------------------------------------------------
+// RenderVisibleLights
+// ----------------------------------------------------------------------------
+void SoftwareRasterizer::RenderVisibleLights()
+{
+  const int width  = RenderWidth();
+  const int height = RenderHeight();
+  if ( ( width <= 0 ) || ( height <= 0 ) || _ImageBuffer._ColorBuffer.empty() )
+    return;
+
+  Camera & cam = _Scene.GetCamera();
+  const float aspect = static_cast<float>(width) / static_cast<float>(height);
+
+  Mat4x4 view(1.0f);
+  Mat4x4 proj(1.0f);
+  cam.ComputeLookAtMatrix(view);
+  cam.ComputeProjMatrix(aspect, proj);
+
+  const Mat4x4 viewProj    = proj * view;
+  const Mat4x4 invViewProj = glm::inverse(viewProj);
+  const Vec3   camPos      = cam.GetPos();
+  const Vec3   camForward  = glm::normalize(cam.GetForward());
+  const bool   ortho       = cam.IsOrthographic();
+  const bool   tiled       = TiledRendering();
+  const bool   useWBuffer  = _Settings._WBuffer;
+
+  float zNear = 0.0f;
+  float zFar  = 1.0f;
+  cam.GetZNearFar(zNear, zFar);
+
+  auto intersectSphere = []( const Vec3 & iCenter, float iRadius, const Vec3 & iOrig, const Vec3 & iDir, float & oHitT ) -> bool {
+    const Vec3 oc = iOrig - iCenter;
+    const float halfB = glm::dot(oc, iDir);
+    const float c = glm::dot(oc, oc) - iRadius * iRadius;
+    const float disc = halfB * halfB - c;
+    if ( disc < 0.0f )
+      return false;
+
+    const float sqrtDisc = std::sqrt(disc);
+    float t = -halfB - sqrtDisc;
+    if ( t <= 1e-4f )
+      t = -halfB + sqrtDisc;
+    if ( t <= 1e-4f )
+      return false;
+
+    oHitT = t;
+    return true;
+  };
+
+  auto intersectQuad = []( const Vec3 & iOrig, const Vec3 & iDirU, const Vec3 & iDirV, const Vec3 & iRayOrig, const Vec3 & iRayDir, float & oHitT ) -> bool {
+    const Vec3 cr = glm::cross(iDirU, iDirV);
+    const float crLen = glm::length(cr);
+    if ( crLen <= 1e-6f )
+      return false;
+
+    const Vec3 n = cr / crLen;
+    const float denom = glm::dot(n, iRayDir);
+    if ( std::abs(denom) <= 1e-6f )
+      return false;
+
+    const float t = glm::dot(iOrig - iRayOrig, n) / denom;
+    if ( t <= 1e-4f )
+      return false;
+
+    const Vec3 p = ( iRayOrig + t * iRayDir ) - iOrig;
+    const float u = glm::dot(p, iDirU);
+    const float uLenSq = glm::dot(iDirU, iDirU);
+    if ( ( u >= 0.0f ) && ( u <= uLenSq ) )
+    {
+      const float v = glm::dot(p, iDirV);
+      const float vLenSq = glm::dot(iDirV, iDirV);
+      if ( ( v >= 0.0f ) && ( v <= vLenSq ) )
+      {
+        oHitT = t;
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const int nbLights = _Scene.GetNbLights();
+  for ( int i = 0; i < nbLights; ++i )
+  {
+    const Light * light = _Scene.GetLight(i);
+    if ( !light )
+      continue;
+
+    const int typeInt = static_cast<int>(light->_Type + 0.5f);
+    if ( typeInt == static_cast<int>(LightType::DistantLight) )
+      continue;
+
+    const bool isSphere = ( typeInt == static_cast<int>(LightType::SphereLight) );
+    const bool isRect   = ( typeInt == static_cast<int>(LightType::RectLight) );
+    if ( !isSphere && !isRect )
+      continue;
+
+    const float radius = std::max(light->_Radius, 0.02f);
+
+    Vec3 corners[8];
+    int cornerCount = 0;
+    if ( isSphere )
+    {
+      if ( glm::dot(light->_Pos - camPos, camForward) + radius <= zNear )
+        continue;
+
+      for ( int c = 0; c < 8; ++c )
+      {
+        corners[c] = light->_Pos + Vec3(
+          ( c & 1 ) ? radius : -radius,
+          ( c & 2 ) ? radius : -radius,
+          ( c & 4 ) ? radius : -radius);
+      }
+      cornerCount = 8;
+    }
+    else
+    {
+      corners[0] = light->_Pos;
+      corners[1] = light->_Pos + light->_DirU;
+      corners[2] = light->_Pos + light->_DirV;
+      corners[3] = light->_Pos + light->_DirU + light->_DirV;
+      cornerCount = 4;
+    }
+
+    float fMinX = static_cast<float>(width);
+    float fMinY = static_cast<float>(height);
+    float fMaxX = -1.0f;
+    float fMaxY = -1.0f;
+    bool anyBehind = false;
+    bool allBehind = true;
+
+    for ( int c = 0; c < cornerCount; ++c )
+    {
+      const Vec4 clip = viewProj * Vec4(corners[c], 1.0f);
+      if ( clip.w <= 1e-4f )
+      {
+        anyBehind = true;
+        continue;
+      }
+      allBehind = false;
+      const float ndcX = clip.x / clip.w;
+      const float ndcY = clip.y / clip.w;
+      const float sx = ( ndcX * 0.5f + 0.5f ) * static_cast<float>(width);
+      const float sy = ( ndcY * 0.5f + 0.5f ) * static_cast<float>(height);
+      fMinX = std::min(fMinX, sx);
+      fMinY = std::min(fMinY, sy);
+      fMaxX = std::max(fMaxX, sx);
+      fMaxY = std::max(fMaxY, sy);
+    }
+
+    if ( allBehind )
+      continue;
+
+    int minX = 0;
+    int minY = 0;
+    int maxX = width - 1;
+    int maxY = height - 1;
+    if ( !anyBehind )
+    {
+      minX = std::max(0, static_cast<int>(std::floor(fMinX)) - 1);
+      minY = std::max(0, static_cast<int>(std::floor(fMinY)) - 1);
+      maxX = std::min(width - 1, static_cast<int>(std::ceil(fMaxX)) + 1);
+      maxY = std::min(height - 1, static_cast<int>(std::ceil(fMaxY)) + 1);
+      if ( ( minX > maxX ) || ( minY > maxY ) )
+        continue;
+    }
+
+    const Vec3 emitColor = glm::clamp(light->_Emission * std::max(light->_Intensity, 0.01f), Vec3(0.0f), Vec3(1.0f));
+    const RGBA8 lightRgba(emitColor, 1.0f);
+
+    for ( int y = minY; y <= maxY; ++y )
+    {
+      const float ndcY = 2.0f * ( static_cast<float>(y) + 0.5f ) / static_cast<float>(height) - 1.0f;
+      for ( int x = minX; x <= maxX; ++x )
+      {
+        const float ndcX = 2.0f * ( static_cast<float>(x) + 0.5f ) / static_cast<float>(width) - 1.0f;
+
+        Vec4 nearPt = invViewProj * Vec4(ndcX, ndcY, -1.0f, 1.0f);
+        Vec4 farPt  = invViewProj * Vec4(ndcX, ndcY,  1.0f, 1.0f);
+        if ( std::abs(nearPt.w) > 1e-8f )
+          nearPt /= nearPt.w;
+        if ( std::abs(farPt.w) > 1e-8f )
+          farPt /= farPt.w;
+
+        const Vec3 rayOrig = ortho ? Vec3(nearPt) : camPos;
+        const Vec3 dirRaw  = ortho ? camForward : ( Vec3(farPt) - rayOrig );
+        const float dirLen = glm::length(dirRaw);
+        if ( dirLen <= 1e-8f )
+          continue;
+        const Vec3 rayDir = dirRaw / dirLen;
+
+        float hitT = 0.0f;
+        const bool hit = isSphere
+          ? intersectSphere(light->_Pos, radius, rayOrig, rayDir, hitT)
+          : intersectQuad(light->_Pos, light->_DirU, light->_DirV, rayOrig, rayDir, hitT);
+        if ( !hit )
+          continue;
+
+        const Vec3 worldHit = rayOrig + rayDir * hitT;
+        float hitDepth = 0.0f;
+        if ( useWBuffer )
+        {
+          hitDepth = glm::dot(worldHit - camPos, camForward);
+          if ( ( hitDepth < zNear ) || ( hitDepth > zFar ) )
+            continue;
+        }
+        else
+        {
+          const Vec4 clipHit = viewProj * Vec4(worldHit, 1.0f);
+          if ( std::abs(clipHit.w) <= 1e-6f )
+            continue;
+          hitDepth = clipHit.z / clipHit.w;
+          if ( ( hitDepth < -1.0f ) || ( hitDepth > 1.0f ) )
+            continue;
+        }
+
+        if ( tiled )
+        {
+          const int tx = x / static_cast<int>(_TileSize);
+          const int ty = y / static_cast<int>(_TileSize);
+          if ( ( tx < 0 ) || ( tx >= _TileCountX ) || ( ty < 0 ) || ( ty >= _TileCountY ) )
+            continue;
+          rd::Tile & tile = _Tiles[static_cast<size_t>(ty) * static_cast<size_t>(_TileCountX) + static_cast<size_t>(tx)];
+          const int localIdx = ( y - tile._Y ) * tile._Width + ( x - tile._X );
+          if ( ( localIdx < 0 ) || ( static_cast<size_t>(localIdx) >= tile._LocalFB._DepthBuffer.size() ) )
+            continue;
+          if ( hitDepth < tile._LocalFB._DepthBuffer[static_cast<size_t>(localIdx)] )
+          {
+            tile._LocalFB._DepthBuffer[static_cast<size_t>(localIdx)] = hitDepth;
+            _ImageBuffer._ColorBuffer[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = lightRgba;
+          }
+        }
+        else
+        {
+          const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+          if ( hitDepth < _ImageBuffer._DepthBuffer[idx] )
+          {
+            _ImageBuffer._DepthBuffer[idx] = hitDepth;
+            _ImageBuffer._ColorBuffer[idx] = lightRgba;
+          }
+        }
+      }
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------

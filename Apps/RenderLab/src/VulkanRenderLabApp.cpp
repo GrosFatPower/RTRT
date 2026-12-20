@@ -1430,7 +1430,10 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
 
           int tile = static_cast<int>(_SoftRasterizer->GetTileSize());
           if ( ImGui::SliderInt("Tile Size", &tile, 16, 128) )
+          {
+            tile = std::clamp(((tile + 4) / 8) * 8, 16, 128);
             _SoftRasterizer->SetTileSize(static_cast<unsigned int>(tile));
+          }
         }
         else
         {
@@ -1473,6 +1476,13 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     if ( edRes._WorldLoaded )
     {
       SyncLoadedCameraAndLights();
+      if ( _SoftRasterizer )
+      {
+        _SoftRasterizer->Done();
+        _SoftRasterizer.reset();
+      }
+      _SoftScene.reset();
+      _SoftExtractor.ResetLegacyMapping();
       _NeedFullAccelBuild = true;
       _SoftSceneDirty     = true;
       _PathTracer.ResetAccumulation();
@@ -1727,10 +1737,22 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
           true,
           _ToneMapping);
 
-        if ( _ScreenshotRequested )
+        if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
         {
           _ScreenshotRequested = false;
-          SaveRgba8Screenshot(reinterpret_cast<const uint8_t *>(colorBuf.data()), rw, rh, false, true);
+          const Gpu::Format scFmt = ioContext._GpuSwapchain->GetFormat();
+          Gpu::TextureDesc td;
+          td._Width     = w;
+          td._Height    = h;
+          td._Format    = scFmt;
+          td._Usage     = Gpu::TextureUsage::ColorAttachment | Gpu::TextureUsage::TransferSrc;
+          td._DebugName = "ScreenshotTarget";
+          Gpu::TextureHandle shotTex = ioContext._GpuDevice->CreateTexture(td);
+          if ( shotTex.IsValid() )
+          {
+            _SoftBlit.RecordBlit(ioGraph, shotTex, w, h, true, _Exposure, true, _ToneMapping);
+            scheduleGpuScreenshot(shotTex, scFmt);
+          }
         }
       }
     }

@@ -96,8 +96,8 @@ bool SoftwareBlitPass::InitializeVulkan(
   }
 
   Gpu::SamplerDesc sampDesc;
-  sampDesc._MinFilter = Gpu::FilterMode::Nearest;
-  sampDesc._MagFilter = Gpu::FilterMode::Nearest;
+  sampDesc._MinFilter = Gpu::FilterMode::Linear;
+  sampDesc._MagFilter = Gpu::FilterMode::Linear;
   sampDesc._MipFilter = Gpu::FilterMode::Nearest;
   sampDesc._AddressU  = Gpu::AddressMode::ClampToEdge;
   sampDesc._AddressV  = Gpu::AddressMode::ClampToEdge;
@@ -131,7 +131,10 @@ void SoftwareBlitPass::Shutdown()
   if ( _Device && _Device->IsInitialized() )
   {
     _Device->WaitIdle();
-    for ( int i = 0; i < 2; ++i )
+    if ( _StagingBuffers[0].IsValid() || _StagingBuffers[1].IsValid() || _ColorTexture.IsValid() )
+    _Device->WaitIdle();
+
+  for ( int i = 0; i < 2; ++i )
     {
       if ( _StagingBuffers[i].IsValid() )
         _Device->DestroyBuffer(_StagingBuffers[i]);
@@ -171,6 +174,9 @@ bool SoftwareBlitPass::EnsureUploadResources( uint32_t iWidth, uint32_t iHeight 
   if ( ( _Width == iWidth ) && ( _Height == iHeight ) && _ColorTexture.IsValid() )
     return true;
 
+  if ( _StagingBuffers[0].IsValid() || _StagingBuffers[1].IsValid() || _ColorTexture.IsValid() )
+    _Device->WaitIdle();
+
   for ( int i = 0; i < 2; ++i )
   {
     if ( _StagingBuffers[i].IsValid() )
@@ -186,6 +192,9 @@ bool SoftwareBlitPass::EnsureUploadResources( uint32_t iWidth, uint32_t iHeight 
   }
 
   const uint64_t byteSize = static_cast<uint64_t>(iWidth) * static_cast<uint64_t>(iHeight) * 4u;
+  if ( _StagingBuffers[0].IsValid() || _StagingBuffers[1].IsValid() || _ColorTexture.IsValid() )
+    _Device->WaitIdle();
+
   for ( int i = 0; i < 2; ++i )
   {
     Gpu::BufferDesc stagingDesc;

@@ -254,6 +254,7 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
   bool texturesDirty  = false;
   bool materialsDirty = false;
   bool instancesDirty = false;
+  bool meshDataDirty  = false;
 
   for ( Core::TextureHandle texH : iPacket._DirtyTextures )
   {
@@ -293,6 +294,22 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
     const int legacyMatId  = ResolveOrUploadLegacyMaterial(delta._Material, iAssets, ioLegacyScene);
     if ( legacyMeshId < 0 )
       continue;
+
+    if ( delta._HasSkinnedPose )
+    {
+      if ( const World::SkinInstanceComponent * skin = iWorld.GetSkinInstance(delta._Entity) )
+      {
+        if ( !skin->_PosedVertices.empty() && ( legacyMeshId < static_cast<int>(ioLegacyScene.GetMeshes().size()) ) )
+        {
+          if ( RTRT::Mesh * legacyMesh = ioLegacyScene.GetMeshes()[legacyMeshId] )
+          {
+            legacyMesh->SetDynamic(true);
+            if ( legacyMesh->UpdateGeometry(skin->_PosedVertices, skin->_PosedNormals) )
+              meshDataDirty = true;
+          }
+        }
+      }
+    }
 
     auto it = _EntityToLegacyInstId.find(delta._Entity);
     if ( it != _EntityToLegacyInstId.end() )
@@ -355,6 +372,7 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
     if ( texturesDirty )  ioRenderer->Notify(DirtyState::Textures);
     if ( materialsDirty ) ioRenderer->Notify(DirtyState::SceneMaterials);
     if ( instancesDirty ) ioRenderer->Notify(DirtyState::SceneInstances);
+    if ( meshDataDirty )  ioRenderer->Notify(DirtyState::SceneMeshData);
     if ( lightsSynced )   ioRenderer->Notify(DirtyState::SceneLights);
   }
 }
