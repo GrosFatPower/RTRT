@@ -76,9 +76,17 @@ struct PathTracerParamsGpu
   uint              _SceneStatic;
 
   uint              _RngFrameIndex;
+  uint              _DlssActive;
+  float             _DlssJitterX;
+  float             _DlssJitterY;
+
+  float4 *          _DlssGuide0;
+  float4 *          _DlssGuide1;
+
+  float             _CameraNear;
+  float             _CameraFar;
   uint              _Pad0;
   uint              _Pad1;
-  uint              _Pad2;
 };
 
 struct PathTracerPush
@@ -169,21 +177,30 @@ float4 SampleEnvMapCdf(
 void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel )
 {
   uint pixelIdx    = iPixel.y * iP._Width + iPixel.x;
-  uint sampleFrame = ( iP._TemporalReprojection != 0u ) ? iP._RngFrameIndex : iP._FrameIndex;
+  uint sampleFrame = ( ( iP._TemporalReprojection != 0u ) || ( iP._DlssActive != 0u ) ) ? iP._RngFrameIndex : iP._FrameIndex;
   uint rng         = PcgHash(pixelIdx ^ PcgHash(sampleFrame * 1664525u + 1013904223u));
 
-  float3 totalRadiance     = float3(0.0f);
-  float3 primaryAlbedo     = float3(0.0f);
-  float3 primaryNormal     = float3(0.0f, 0.0f, 1.0f);
-  float  primaryDepth      = 0.0f;
-  float3 primaryWorldPos   = float3(0.0f);
-  uint   primaryInstanceId = 0xFFFFFFFFu;
-  float3 primaryRayDir     = float3(0.0f, 0.0f, -1.0f);
+  float3 totalRadiance      = float3(0.0f);
+  float3 primaryAlbedo      = float3(0.0f);
+  float3 primaryNormal      = float3(0.0f, 0.0f, 1.0f);
+  float  primaryDepth       = 0.0f;
+  float3 primaryWorldPos    = float3(0.0f);
+  uint   primaryInstanceId  = 0xFFFFFFFFu;
+  float3 primaryRayDir      = float3(0.0f, 0.0f, -1.0f);
+  float3 primaryDiffAlbedo  = float3(0.0f);
+  float3 primarySpecAlbedo  = float3(0.0f);
+  float  primaryRoughness   = 1.0f;
+  float  primarySpecHitDist = 0.0f;
 
   for ( uint s = 0u; s < iP._SamplesPerFrame; ++s )
   {
     float jx = RngNextFloat(rng);
     float jy = RngNextFloat(rng);
+    if ( ( iP._DlssActive != 0u ) && ( s == 0u ) )
+    {
+      jx = 0.5f + iP._DlssJitterX;
+      jy = 0.5f + iP._DlssJitterY;
+    }
     float2 uv = (float2(iPixel) + float2(jx, jy)) / float2(iP._Width, iP._Height);
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
 
@@ -345,6 +362,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         N = normalize(lerp(N, geomN, 0.5f));
       }
 
+      if ( ( bounce == 1u ) && ( s == 0u ) && !prevWasDiffuse && hit._Hit )
+        primarySpecHitDist = hit._T;
+
       if ( ( bounce == 0u ) && ( s == 0u ) )
       {
         // Guide albedo floor & glossy blend (matches legacy fragment_PathTracer.glsl so OIDN demodulation
@@ -358,6 +378,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         primaryDepth      = hit._T;
         primaryWorldPos   = surf._WorldPos;
         primaryInstanceId = hit._InstanceIndex;
+        primaryDiffAlbedo = albedo * (1.0f - metallic);
+        primarySpecAlbedo = lerp(float3(0.04f), albedo, metallic);
+        primaryRoughness  = roughness;
       }
 
       radiance += throughput * emission;
@@ -577,6 +600,68 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
   }
 
   float3 sampleRad = totalRadiance / float(max(iP._SamplesPerFrame, 1u));
+
+  if ( iP._DlssActive != 0u )
+  {
+    // Compute unjittered screen-space motion vector (prevUV - curUV) and NDC depth [0, 1] for DLSS
+    float2 curUv    = (float2(iPixel) + 0.5f) / float2(float(iP._Width), float(iP._Height));
+    float2 motionUv = float2(0.0f, 0.0f);
+    float  ndcDepth = 1.0f;
+
+    if ( primaryDepth <= 0.0f )
+    {
+      if ( iP._PrevOrthographic == 0u )
+      {
+        float zPrev = dot(primaryRayDir, iP._PrevCameraForward);
+        if ( zPrev > 1e-4f )
+        {
+          float ndcX  = dot(primaryRayDir, iP._PrevCameraRight) / (zPrev * iP._PrevAspect * iP._PrevTanHalfFovY);
+          float ndcY  = dot(primaryRayDir, iP._PrevCameraUp)    / (zPrev * iP._PrevTanHalfFovY);
+          float2 pUv  = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+          motionUv    = pUv - curUv;
+        }
+      }
+    }
+    else
+    {
+      float zCur = max(dot(primaryWorldPos - iP._CameraPos, iP._CameraForward), iP._CameraNear);
+      float zN   = max(iP._CameraNear, 1e-3f);
+      float zF   = max(iP._CameraFar, zN + 1.0f);
+      ndcDepth   = ( iP._Orthographic != 0u )
+        ? saturate((zCur - zN) / (zF - zN))
+        : saturate((zF * (zCur - zN)) / (zCur * (zF - zN)));
+
+      float3 rel = primaryWorldPos - iP._PrevCameraPos;
+      if ( iP._PrevOrthographic != 0u )
+      {
+        float halfH = max(iP._PrevOrthoHeight * 0.5f, 1e-5f);
+        float halfW = max(halfH * iP._PrevAspect, 1e-5f);
+        float ndcX  = dot(rel, iP._PrevCameraRight) / halfW;
+        float ndcY  = dot(rel, iP._PrevCameraUp)    / halfH;
+        float2 pUv  = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+        motionUv    = pUv - curUv;
+      }
+      else
+      {
+        float zPrev = dot(rel, iP._PrevCameraForward);
+        if ( zPrev > 1e-4f )
+        {
+          float ndcX = dot(rel, iP._PrevCameraRight) / (zPrev * iP._PrevAspect * iP._PrevTanHalfFovY);
+          float ndcY = dot(rel, iP._PrevCameraUp)    / (zPrev * iP._PrevTanHalfFovY);
+          float2 pUv = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+          motionUv   = pUv - curUv;
+        }
+      }
+    }
+
+    iP._AccumRadiance[pixelIdx] = float4(sampleRad, 1.0f);
+    iP._AlbedoAov[pixelIdx]     = float4(primaryAlbedo, 1.0f);
+    iP._NormalAov[pixelIdx]     = float4(primaryNormal, primaryRoughness);
+    iP._WorldPosAov[pixelIdx]   = float4(motionUv.x, motionUv.y, ndcDepth, primarySpecHitDist);
+    iP._DlssGuide0[pixelIdx]    = float4(primaryDiffAlbedo, 1.0f);
+    iP._DlssGuide1[pixelIdx]    = float4(primarySpecAlbedo, 1.0f);
+    return;
+  }
 
   if ( iP._TemporalReprojection != 0u )
   {

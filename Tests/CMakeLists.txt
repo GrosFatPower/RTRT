@@ -58,6 +58,15 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   endif()
 endif()
 
+if(RTRT_HAS_DLSS AND DLSS_RUNTIME_FILES)
+  add_custom_command(TARGET RenderRegression POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${DLSS_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:RenderRegression>
+    COMMENT "Copying NVIDIA Streamline/DLSS runtime libraries to $<TARGET_FILE_DIR:RenderRegression>"
+  )
+endif()
+
 if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
   add_custom_command(TARGET RenderRegression POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -1,5 +1,6 @@
 #define VMA_IMPLEMENTATION
 #include "Gpu/VulkanInternal.h"
+#include "Gpu/StreamlineContext.h"
 #include "RTRT/Gpu/CommandList.h"
 
 #include <algorithm>
@@ -255,6 +256,34 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   std::vector<const char *> enabledInstanceExts = iInfo._InstanceExtensions;
   VkInstanceCreateFlags instanceFlags = 0;
 
+  std::vector<std::string> slInstExts;
+  std::vector<std::string> slDevExts;
+  std::vector<std::string> slFeat12;
+  std::vector<std::string> slFeat13;
+  if ( iInfo._EnableDlss )
+  {
+    _Impl->_Streamline = std::make_unique<StreamlineContext>();
+    std::string slErr;
+    if ( _Impl->_Streamline->InitializePreInstance(slInstExts, slDevExts, slFeat12, slFeat13, &slErr) )
+    {
+      for ( const std::string & ext : slInstExts )
+      {
+        if ( HasExtension(availableInstanceExts, ext.c_str()) )
+        {
+          bool already = false;
+          for ( const char * e : enabledInstanceExts )
+            if ( std::strcmp(e, ext.c_str()) == 0 ) { already = true; break; }
+          if ( !already )
+            enabledInstanceExts.push_back(ext.c_str());
+        }
+      }
+    }
+    else
+    {
+      _Impl->_Streamline.reset();
+    }
+  }
+
 #if defined(__APPLE__)
   if ( HasExtension(availableInstanceExts, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) )
   {
@@ -395,6 +424,21 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
     enabledDevExts.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
   }
 
+  if ( _Impl->_Streamline && _Impl->_Streamline->IsInitialized() )
+  {
+    for ( const std::string & ext : slDevExts )
+    {
+      if ( HasExtension(availableDevExts, ext.c_str()) )
+      {
+        bool already = false;
+        for ( const char * e : enabledDevExts )
+          if ( std::strcmp(e, ext.c_str()) == 0 ) { already = true; break; }
+        if ( !already )
+          enabledDevExts.push_back(ext.c_str());
+      }
+    }
+  }
+
   // Query Vulkan 1.2 / 1.3 / RT feature support
   VkPhysicalDeviceRayQueryFeaturesKHR supportedRayQuery = {};
   supportedRayQuery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
@@ -453,6 +497,9 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   enableFeatures2.features.shaderInt64 = supportedFeatures2.features.shaderInt64;
   enableFeatures2.pNext = &enable12;
 
+  if ( _Impl->_Streamline && _Impl->_Streamline->IsInitialized() )
+    _Impl->_Streamline->MergeRequiredVulkanFeatures(enable12, supported12, enable13, supported13);
+
   float queuePriority = 1.0f;
   VkDeviceQueueCreateInfo queueCI = {};
   queueCI.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -478,6 +525,26 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
 
   volkLoadDevice(_Impl->_Device);
   vkGetDeviceQueue(_Impl->_Device, _Impl->_GraphicsQueueFamily, 0, &_Impl->_GraphicsQueue);
+
+  if ( _Impl->_Streamline && _Impl->_Streamline->IsInitialized() )
+  {
+    bool hasSr = false;
+    bool hasRr = false;
+    std::string slErr;
+    if ( _Impl->_Streamline->BindVulkanDevice(
+           _Impl->_Instance,
+           _Impl->_PhysicalDevice,
+           _Impl->_Device,
+           _Impl->_GraphicsQueueFamily,
+           0u,
+           hasSr,
+           hasRr,
+           &slErr) )
+    {
+      _Impl->_Features._HasDlssSr = hasSr;
+      _Impl->_Features._HasDlssRr = hasRr;
+    }
+  }
 
   _Impl->_Features._HasDynamicRendering      = ( enable13.dynamicRendering == VK_TRUE );
   _Impl->_Features._HasSynchronization2      = ( enable13.synchronization2 == VK_TRUE );
@@ -654,6 +721,12 @@ void Device::Shutdown()
   if ( _Impl->_Device != VK_NULL_HANDLE )
   {
     vkDeviceWaitIdle(_Impl->_Device);
+
+    if ( _Impl->_Streamline )
+    {
+      _Impl->_Streamline->Shutdown();
+      _Impl->_Streamline.reset();
+    }
 
     for ( GpuPipelineRecord & p : _Impl->_Pipelines.Data() )
     {

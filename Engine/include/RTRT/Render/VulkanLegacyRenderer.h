@@ -6,6 +6,7 @@
 #include "RTRT/Gpu/RenderGraph.h"
 #include "RTRT/Gpu/SlangCompiler.h"
 #include "RTRT/Render/DeferredPipeline.h"
+#include "RTRT/Render/DlssUpscaler.h"
 #include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/PathTracerPipeline.h"
@@ -108,6 +109,7 @@ public:
     uint32_t           iHeight );
 
   bool IsDeferredRenderer() const override { return true; }
+  bool SupportsDlssSr() const override     { return _Dlss.IsDlssSrSupported(); }
 
   void SetRtBackend( RayTraceBackend iBackend ) { _RtBackend = iBackend; }
   RayTraceBackend GetRtBackend() const { return _RtBackend; }
@@ -116,10 +118,12 @@ public:
 
 private:
 
-  DeferredCameraData BuildCameraData( uint32_t iWidth, uint32_t iHeight );
+  DeferredCameraData BuildCameraData( uint32_t iRenderWidth, uint32_t iRenderHeight, uint32_t iDisplayWidth, uint32_t iDisplayHeight, bool iApplyDlssJitter );
 
   VulkanSceneBridge &              _Bridge;
   DeferredPipeline                 _Pipeline;
+  DlssUpscaler                     _Dlss;
+  DlssMode                         _LastDlssMode   = DlssMode::Off;
   RayTraceBackend                  _RtBackend      = RayTraceBackend::Auto;
   Mat4x4                           _PrevViewProj   = Mat4x4(1.0f);
   bool                             _PrevValid      = false;
@@ -159,6 +163,8 @@ public:
     uint32_t           iHeight );
 
   bool IsPathTracer() const override { return true; }
+  bool SupportsDlssSr() const override { return _Dlss.IsDlssSrSupported(); }
+  bool SupportsDlssRr() const override { return _Dlss.IsDlssRrSupported(); }
   int  GetPathTracerFrameNum() const override { return static_cast<int>(_Pipeline.GetAccumulatedFrames()); }
   int  GetPathTracerCompleteFrames() const override { return static_cast<int>(_Pipeline.GetAccumulatedFrames()); }
 
@@ -179,6 +185,12 @@ private:
 
   VulkanSceneBridge & _Bridge;
   PathTracerPipeline  _Pipeline;
+  DlssUpscaler        _Dlss;
+  DlssMode            _LastDlssMode             = DlssMode::Off;
+  bool                _LastDlssRr               = true;
+  uint32_t            _DlssFrameCounter         = 0u;
+  Mat4x4              _PrevUnjitViewProj        = Mat4x4(1.0f);
+  bool                _PrevPtViewProjValid      = false;
   RayTraceBackend     _RtBackend          = RayTraceBackend::Auto;
   bool                _PauseAccumulation        = false;
   bool                _WantOidnAfterFrame       = false;

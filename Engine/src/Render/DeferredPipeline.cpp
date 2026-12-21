@@ -31,8 +31,9 @@ struct alignas(16) DeferredCameraGpu
   uint32_t _EnvMapSamplerIdx   = 0u;
   float    _SkyRotationRad     = 0.0f;
   uint32_t _ShowLights         = 0u;
+  Mat4x4   _UnjitteredViewProj = Mat4x4(1.0f);
 };
-static_assert(sizeof(DeferredCameraGpu) == 256u, "DeferredCameraGpu layout check");
+static_assert(sizeof(DeferredCameraGpu) == 320u, "DeferredCameraGpu layout check");
 
 struct GBufferPushParams
 {
@@ -477,6 +478,13 @@ bool DeferredPipeline::EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight )
   if ( ( _HybridWidth == iWidth ) && ( _HybridHeight == iHeight ) && _ShadowRawBuffer.IsValid() )
     return true;
 
+  if ( _ShadowRawBuffer.IsValid() || _ShadowDenoisedBuffer.IsValid()
+    || _DiffuseGiRawBuffer.IsValid() || _DiffuseGiDenoisedBuffer.IsValid()
+    || _SpecularReflRawBuffer.IsValid() || _SpecularReflDenoisedBuffer.IsValid() )
+  {
+    _Device->WaitIdle();
+  }
+
   if ( _ShadowRawBuffer.IsValid() )            _Device->DestroyBuffer(_ShadowRawBuffer);
   if ( _ShadowDenoisedBuffer.IsValid() )       _Device->DestroyBuffer(_ShadowDenoisedBuffer);
   if ( _DiffuseGiRawBuffer.IsValid() )         _Device->DestroyBuffer(_DiffuseGiRawBuffer);
@@ -519,7 +527,10 @@ void DeferredPipeline::RecordFrame(
   const GpuAccelStruct *         iAccel,
   const DeferredHybridSettings * iHybrid,
   uint32_t                       iOutputWidth,
-  uint32_t                       iOutputHeight )
+  uint32_t                       iOutputHeight,
+  DlssUpscaler *                 iDlss,
+  DlssMode                       iDlssMode,
+  bool                           iDlssReset )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
@@ -546,6 +557,8 @@ void DeferredPipeline::RecordFrame(
   camGpu._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
   camGpu._SkyRotationRad     = iCamera._SkyRotationRadians;
   camGpu._ShowLights         = iCamera._ShowLights ? 1u : 0u;
+  const bool hasUnjittered   = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) );
+  camGpu._UnjitteredViewProj = hasUnjittered ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
   _Device->UploadBuffer(_CameraBuffer, &camGpu, sizeof(camGpu));
 
   iScene.RecordSkinningPasses(ioGraph);
@@ -942,15 +955,73 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
+  // Pass 2c: Optional NVIDIA DLSS Super Resolution (renderRes -> displayRes linear HDR)
+  const uint32_t outW = ( iOutputWidth  > 0u ) ? iOutputWidth  : iWidth;
+  const uint32_t outH = ( iOutputHeight > 0u ) ? iOutputHeight : iHeight;
+  Gpu::TextureHandle postHdrInput = rtHdr;
+  bool dlssEvaluated = false;
+
+  if ( iDlss && ( iDlssMode != DlssMode::Off ) && iDlss->IsDlssSrSupported() )
+  {
+    Gpu::TextureDesc upDesc;
+    upDesc._Width     = outW;
+    upDesc._Height    = outH;
+    upDesc._Format    = Gpu::Format::RGBA16Float;
+    upDesc._Usage     = Gpu::TextureUsage::Storage | Gpu::TextureUsage::Sampled;
+    upDesc._DebugName = "DeferredDLSS_Out";
+    const Gpu::TextureHandle rtUpscaledHdr = ioGraph.CreateTransientTexture(*_Device, "DeferredDLSS_Out", upDesc);
+
+    const Mat4x4 curUnjitVP  = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) ) ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
+    const Mat4x4 invCurVP    = glm::inverse(curUnjitVP);
+    const Mat4x4 clipToPrev  = iCamera._PrevViewProj * invCurVP;
+    const Mat4x4 prevToClip  = curUnjitVP * glm::inverse(iCamera._PrevViewProj);
+
+    DlssEvaluateInputs dlssIn;
+    dlssIn._RenderWidth          = iWidth;
+    dlssIn._RenderHeight         = iHeight;
+    dlssIn._DisplayWidth         = outW;
+    dlssIn._DisplayHeight        = outH;
+    dlssIn._Mode                 = iDlssMode;
+    dlssIn._UseRayReconstruction = false;
+    dlssIn._Reset                = iDlssReset;
+    dlssIn._FrameIndex           = iHybrid ? iHybrid->_FrameIndex : 0u;
+    dlssIn._JitterOffsetPixels   = iCamera._JitterOffsetPixels;
+    dlssIn._MvecScale            = Vec2(-1.0f, -1.0f); // GBuffer stores curUV - prevUV; Streamline expects prevUV - curUV
+    dlssIn._DepthInverted        = false;
+    dlssIn._Orthographic         = iCamera._Orthographic;
+    dlssIn._CameraViewToClip     = iCamera._ProjMatrix;
+    dlssIn._ClipToCameraView     = glm::inverse(iCamera._ProjMatrix);
+    dlssIn._ClipToPrevClip       = clipToPrev;
+    dlssIn._PrevClipToClip       = prevToClip;
+    dlssIn._WorldToCameraView    = iCamera._ViewMatrix;
+    dlssIn._CameraViewToWorld    = glm::inverse(iCamera._ViewMatrix);
+    dlssIn._CameraPos            = iCamera._CameraPos;
+    dlssIn._CameraRight          = iCamera._CameraRight;
+    dlssIn._CameraUp             = iCamera._CameraUp;
+    dlssIn._CameraForward        = iCamera._CameraForward;
+    dlssIn._CameraNear           = iCamera._Near;
+    dlssIn._CameraFar            = iCamera._Far;
+    dlssIn._CameraFovYRad        = iCamera._FovYRadians;
+    dlssIn._CameraAspect         = static_cast<float>(outW) / static_cast<float>(std::max(1u, outH));
+    dlssIn._ColorIn              = rtHdr;
+    dlssIn._ColorOut             = rtUpscaledHdr;
+    dlssIn._Depth                = rtDepth;
+    dlssIn._MotionVectors        = rtMotion;
+
+    if ( iDlss->RecordEvaluate(ioGraph, dlssIn) )
+    {
+      postHdrInput  = rtUpscaledHdr;
+      dlssEvaluated = true;
+    }
+  }
+
   // Pass 3: Post-Process (Exposure + ACES ToneMapping + Linear->sRGB + Optional Resolution Scaling)
   {
-    const uint32_t outW = ( iOutputWidth  > 0u ) ? iOutputWidth  : iWidth;
-    const uint32_t outH = ( iOutputHeight > 0u ) ? iOutputHeight : iHeight;
-    const bool isScaled = ( outW != iWidth ) || ( outH != iHeight );
+    const bool isScaled = !dlssEvaluated && ( ( outW != iWidth ) || ( outH != iHeight ) );
 
     const Gpu::PipelineHandle pipe = _PostProcessPipeline;
     PostProcessPushParams push;
-    push._HdrTexIdx   = _Device->GetBindlessTextureIndex(rtHdr);
+    push._HdrTexIdx   = _Device->GetBindlessTextureIndex(postHdrInput);
     push._SamplerIdx  = isScaled ? addr._DefaultSamplerIdx : pointSamplerIdx;
     push._Exposure    = iCamera._Exposure;
     push._ToneMapping = ( _OutputFormat == Gpu::Format::RGBA32Float ) ? 2u : ( iCamera._ToneMapping ? 1u : 0u );
@@ -958,7 +1029,7 @@ void DeferredPipeline::RecordFrame(
     ioGraph.AddGraphicsPass(
       "Deferred_PostProcess",
       {
-        Gpu::PassResourceAccess::ReadTexture(rtHdr,         Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::ReadTexture(postHdrInput,  Gpu::ResourceState::ShaderRead),
         Gpu::PassResourceAccess::WriteTexture(iFinalOutput, Gpu::ResourceState::ColorAttachment)
       },
       [pipe, push, outW, outH, iFinalOutput]( Gpu::CommandList & ioCmd ) {

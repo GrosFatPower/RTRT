@@ -1180,6 +1180,30 @@ void DrawSharedRendererSettings( Scene & ioScene,
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Exposure), &ioSettings._Exposure, 0.1f, 4.0f, "%.2f");
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Gamma), &ioSettings._Gamma, 1.0f, 3.0f, "%.2f");
 
+  if ( ioRenderer && ( ioRenderer->SupportsDlssSr() || ioRenderer->SupportsDlssRr() ) )
+  {
+    const char * dlssModes[] =
+    {
+      Loc::Tr(LocId::Option_DlssOff),
+      Loc::Tr(LocId::Option_DlssDlaa),
+      Loc::Tr(LocId::Option_DlssQuality),
+      Loc::Tr(LocId::Option_DlssBalanced),
+      Loc::Tr(LocId::Option_DlssPerformance),
+      Loc::Tr(LocId::Option_DlssUltraPerformance)
+    };
+    int dlssIdx = MathUtil::Clamp(static_cast<int>(ioSettings._DlssMode), 0, 5);
+    if ( ImGui::Combo(Loc::Tr(LocId::Option_DlssMode), &dlssIdx, dlssModes, 6) )
+    {
+      ioSettings._DlssMode = static_cast<DlssMode>(dlssIdx);
+      settingsDirty = true;
+    }
+
+    if ( ioRenderer->IsPathTracer() && ioRenderer->SupportsDlssRr() && ( ioSettings._DlssMode != DlssMode::Off ) )
+    {
+      settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_DlssRayReconstruction), &ioSettings._DlssRayReconstruction);
+    }
+  }
+
   if ( ioRenderer && ioRenderer->IsDeferredRenderer() )
   {
     ImGui::Separator();

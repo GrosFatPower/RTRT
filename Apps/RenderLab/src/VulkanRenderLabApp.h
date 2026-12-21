@@ -6,6 +6,7 @@
 #include <RTRT/Framework/Editor/EditorPanels.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/Render/DeferredPipeline.h>
+#include <RTRT/Render/DlssUpscaler.h>
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/GpuAccelStruct.h>
 #include <RTRT/Render/GpuScene.h>
@@ -109,6 +110,7 @@ private:
   Render::GpuAccelStruct        _Accel;
   Render::DeferredPipeline      _Deferred;
   Render::PathTracerPipeline    _PathTracer;
+  Render::DlssUpscaler          _Dlss;
 
   // Decoupled CPU SoftwareRasterizer + Vulkan SoftwareBlitPass
   std::unique_ptr<Scene>              _SoftScene;
@@ -136,12 +138,19 @@ private:
   bool                           _PtAutoOidn         = false;
   bool                           _OidnTriggeredAtCap = false;
 
-  float                         _Exposure          = 1.0f;
-  bool                          _ToneMapping       = true;
-  bool                          _ShowLights        = false;
-  float                         _RenderScale       = 1.0f;
-  uint32_t                      _LastRenderWidth   = 0u;
-  uint32_t                      _LastRenderHeight  = 0u;
+  float                         _Exposure               = 1.0f;
+  bool                          _ToneMapping            = true;
+  bool                          _ShowLights             = false;
+  float                         _RenderScale            = 1.0f;
+  DlssMode                      _DlssMode               = DlssMode::Off;
+  bool                          _DlssRayReconstruction  = true;
+  DlssMode                      _LastDlssMode           = DlssMode::Off;
+  bool                          _LastDlssRr             = true;
+  uint32_t                      _DlssFrameCounter       = 0u;
+  Mat4x4                        _PrevPtViewProj         = Mat4x4(1.0f);
+  bool                          _PrevPtViewProjValid    = false;
+  uint32_t                      _LastRenderWidth        = 0u;
+  uint32_t                      _LastRenderHeight       = 0u;
 
   // Screenshot GPU readback state
   bool                          _ScreenshotRequested   = false;

@@ -20,6 +20,16 @@ enum class SamplingMode
   Trilinear
 };
 
+enum class DlssMode : uint8_t
+{
+  Off = 0,
+  DLAA,
+  Quality,
+  Balanced,
+  Performance,
+  UltraPerformance
+};
+
 struct RenderSettings
 {
   Vec2i        _RenderResolution       = { 0, 0 };
@@ -42,6 +52,8 @@ struct RenderSettings
   bool         _Accumulate            = true;                   // PathTracer
   bool         _TemporalReprojection  = false;                  // PathTracer: SVGF-style camera-reprojected accumulation
   bool         _Denoise               = false;                  // PathTracer
+  DlssMode     _DlssMode              = DlssMode::Off;          // NVIDIA DLSS (Deferred + PathTracer)
+  bool         _DlssRayReconstruction = true;                   // NVIDIA DLSS-RR (PathTracer AI denoiser + upscaler)
   bool         _TiledRendering        = false;
   bool         _ShadowMapping         = true;                   // Deferred renderer
   bool         _ShowShadowMap         = false;                  // Deferred renderer debug

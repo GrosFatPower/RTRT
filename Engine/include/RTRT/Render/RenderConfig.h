@@ -132,6 +132,8 @@ struct PathTracerSettings
   bool               _Accumulate            = true;
   bool               _TemporalReprojection  = false;
   bool               _Denoise               = false;
+  DlssMode           _DlssMode              = DlssMode::Off;
+  bool               _DlssRayReconstruction = true;
   int                _Bounces               = 1;
   int                _NbSamplesPerPixel     = 1;
   int                _TemporalMaxHistory    = 8;
@@ -240,6 +242,8 @@ struct RenderConfig
     cfg._PathTracer._Accumulate            = iLegacy._Accumulate;
     cfg._PathTracer._TemporalReprojection  = iLegacy._TemporalReprojection;
     cfg._PathTracer._Denoise               = iLegacy._Denoise;
+    cfg._PathTracer._DlssMode              = iLegacy._DlssMode;
+    cfg._PathTracer._DlssRayReconstruction = iLegacy._DlssRayReconstruction;
     cfg._PathTracer._Bounces               = iLegacy._Bounces;
     cfg._PathTracer._NbSamplesPerPixel     = iLegacy._NbSamplesPerPixel;
     cfg._PathTracer._TemporalMaxHistory    = iLegacy._TemporalMaxHistory;
@@ -331,6 +335,8 @@ struct RenderConfig
     oLegacy._Accumulate              = _PathTracer._Accumulate;
     oLegacy._TemporalReprojection    = _PathTracer._TemporalReprojection;
     oLegacy._Denoise                 = _PathTracer._Denoise;
+    oLegacy._DlssMode                = _PathTracer._DlssMode;
+    oLegacy._DlssRayReconstruction   = _PathTracer._DlssRayReconstruction;
     oLegacy._Bounces                 = _PathTracer._Bounces;
     oLegacy._NbSamplesPerPixel       = _PathTracer._NbSamplesPerPixel;
     oLegacy._TemporalMaxHistory      = _PathTracer._TemporalMaxHistory;

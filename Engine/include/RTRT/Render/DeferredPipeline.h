@@ -5,6 +5,7 @@
 #include "RTRT/Gpu/GpuTypes.h"
 #include "RTRT/Gpu/RenderGraph.h"
 #include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/DlssUpscaler.h"
 #include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/NrdDenoiser.h"
@@ -28,10 +29,19 @@ struct DeferredCameraData
   Mat4x4   _ViewProj           = Mat4x4(1.0f);
   Mat4x4   _InvViewProj        = Mat4x4(1.0f);
   Mat4x4   _PrevViewProj       = Mat4x4(1.0f);
+  Mat4x4   _UnjitteredViewProj = Mat4x4(1.0f);
+  Mat4x4   _ViewMatrix         = Mat4x4(1.0f);
+  Mat4x4   _ProjMatrix         = Mat4x4(1.0f);
   Vec3     _CameraPos          = Vec3(0.0f, 0.0f, 3.0f);
+  Vec3     _CameraRight        = Vec3(1.0f, 0.0f, 0.0f);
+  Vec3     _CameraUp           = Vec3(0.0f, 1.0f, 0.0f);
+  Vec3     _CameraForward      = Vec3(0.0f, 0.0f, -1.0f);
   float    _Near               = 0.1f;
   Vec3     _BackgroundColor    = Vec3(0.05f, 0.08f, 0.14f);
   float    _Far                = 200.0f;
+  float    _FovYRadians        = 1.0472f;
+  bool     _Orthographic       = false;
+  Vec2     _JitterOffsetPixels = Vec2(0.0f);
   float    _Exposure           = 1.0f;
   bool     _ToneMapping        = true;
   bool     _EnableSkybox       = true;
@@ -80,7 +90,10 @@ public:
     const GpuAccelStruct *         iAccel        = nullptr,
     const DeferredHybridSettings * iHybrid       = nullptr,
     uint32_t                       iOutputWidth  = 0u,
-    uint32_t                       iOutputHeight = 0u );
+    uint32_t                       iOutputHeight = 0u,
+    DlssUpscaler *                 iDlss         = nullptr,
+    DlssMode                       iDlssMode     = DlssMode::Off,
+    bool                           iDlssReset    = false );
 
   // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(

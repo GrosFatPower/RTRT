@@ -5,6 +5,7 @@
 #include "RTRT/Gpu/GpuTypes.h"
 #include "RTRT/Gpu/RenderGraph.h"
 #include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Render/DlssUpscaler.h"
 #include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/OidnDenoiser.h"
@@ -55,6 +56,10 @@ struct PathTracerSettings
   bool            _TemporalReprojection = false;
   uint32_t        _TemporalMaxHistory   = 8u;
   bool            _InstancesMoved       = false;
+  bool            _DlssActive           = false;
+  Vec2            _DlssJitterPixels     = Vec2(0.0f);
+  float           _CameraNear           = 0.05f;
+  float           _CameraFar            = 500.0f;
 };
 
 struct PathTracerDenoiseParams
@@ -127,6 +132,34 @@ public:
     float              iExposure    = 1.0f,
     bool               iToneMapping = true );
 
+  // Packs PathTracer AOV buffers into VkImages, evaluates NVIDIA DLSS-RR / DLSS-SR, and returns upscaled HDR texture
+  Gpu::TextureHandle RecordDlssPass(
+    Gpu::RenderGraph &           ioGraph,
+    DlssUpscaler &               ioDlss,
+    const PathTracerCameraData & iCamera,
+    DlssMode                     iMode,
+    bool                         iUseRayReconstruction,
+    bool                         iReset,
+    uint32_t                     iFrameIndex,
+    const Vec2 &                 iJitterOffsetPixels,
+    uint32_t                     iDisplayWidth,
+    uint32_t                     iDisplayHeight,
+    const Mat4x4 &               iViewMatrix,
+    const Mat4x4 &               iProjMatrix,
+    const Mat4x4 &               iPrevViewProj,
+    float                        iNear,
+    float                        iFar );
+
+  // Presents a linear HDR VkImage texture (e.g. DLSS output) through Exposure + ACES ToneMapping to iDstTarget
+  void RecordPresentTexture(
+    Gpu::RenderGraph & ioGraph,
+    Gpu::TextureHandle iSrcHdrTexture,
+    Gpu::TextureHandle iDstTarget,
+    uint32_t           iDstWidth,
+    uint32_t           iDstHeight,
+    float              iExposure    = 1.0f,
+    bool               iToneMapping = true );
+
   // Runs OIDN 2.5 on the current GPU film + AOVs and uploads the denoised result for RecordPresent
   bool RunOidnDenoiseOnGpuFilm( std::string * oError = nullptr );
 
@@ -157,6 +190,7 @@ public:
 private:
 
   bool EnsureFilmBuffers( uint32_t iWidth, uint32_t iHeight );
+  bool EnsureDlssGuideBuffers( uint32_t iWidth, uint32_t iHeight );
 
   Gpu::Device *       _Device          = nullptr;
   bool                _Initialized     = false;
@@ -167,6 +201,9 @@ private:
   Gpu::PipelineHandle _HwPipeline;
   Gpu::PipelineHandle _DenoisePipeline;
   Gpu::PipelineHandle _PresentPipeline;
+  Gpu::PipelineHandle _PackDlssPipeline;
+  Gpu::PipelineHandle _PresentTexturePipeline;
+  Gpu::SamplerHandle  _PointSampler;
 
   Gpu::BufferHandle   _ParamsBuffers[kParamRingSize];
   Gpu::BufferHandle   _BvhAddrBuffers[kParamRingSize];
@@ -177,6 +214,9 @@ private:
   Gpu::BufferHandle   _AlbedoAovBuf;
   Gpu::BufferHandle   _NormalAovBuf[2];
   Gpu::BufferHandle   _WorldPosAovBuf[2];
+  Gpu::BufferHandle   _DlssGuideBuf[2];
+  uint32_t            _DlssGuideWidth  = 0u;
+  uint32_t            _DlssGuideHeight = 0u;
 
   uint32_t             _FilmWidth       = 0u;
   uint32_t             _FilmHeight      = 0u;

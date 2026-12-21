@@ -3293,6 +3293,22 @@ int FpsGameEditor::DrawRenderSettingsUI( FpsGameEditorContext & ioContext )
     MarkDirty();
   }
 
+  if ( ioContext._Renderer && ( ioContext._Renderer->SupportsDlssSr() || ioContext._Renderer->SupportsDlssRr() ) )
+  {
+    static const char * DLSS_MODES[] = { "Off", "DLAA (Native)", "Quality", "Balanced", "Performance", "Ultra Performance" };
+    int dlssIdx = MathUtil::Clamp(static_cast<int>(ioContext._Settings._DlssMode), 0, 5);
+    if ( ImGui::Combo("NVIDIA DLSS", &dlssIdx, DLSS_MODES, 6) )
+    {
+      ioContext._Settings._DlssMode = static_cast<DlssMode>(dlssIdx);
+      ioContext._Renderer->Notify(DirtyState::RenderSettings);
+    }
+    if ( ioContext._Renderer->IsPathTracer() && ioContext._Renderer->SupportsDlssRr() && ( ioContext._Settings._DlssMode != DlssMode::Off ) )
+    {
+      if ( ImGui::Checkbox("DLSS Ray Reconstruction", &ioContext._Settings._DlssRayReconstruction) )
+        ioContext._Renderer->Notify(DirtyState::RenderSettings);
+    }
+  }
+
   bool cameraDirty = false;
   ioContext._GameSettings._CameraZNear = std::max(0.001f, ioContext._GameSettings._CameraZNear);
   ioContext._GameSettings._CameraZFar = std::max(ioContext._GameSettings._CameraZNear + 0.001f, ioContext._GameSettings._CameraZFar);

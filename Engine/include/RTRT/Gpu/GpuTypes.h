@@ -274,6 +274,7 @@ struct DeviceCreateInfo
   bool                       _Headless         = false;
   bool                       _EnableValidation = false;
   bool                       _PreferDiscreteGpu = true;
+  bool                       _EnableDlss       = false;
   std::vector<const char *>  _InstanceExtensions;
 };
 
@@ -290,6 +291,8 @@ struct DeviceFeatures
   bool        _HasDescriptorIndexing  = false;
   bool        _HasAccelerationStructure = false;
   bool        _HasHardwareRayQuery    = false;
+  bool        _HasDlssSr              = false;
+  bool        _HasDlssRr              = false;
   uint32_t    _MaxBindlessTextures    = 0;
   uint32_t    _MaxBindlessSamplers    = 0;
   float       _TimestampPeriodNs      = 1.0f;

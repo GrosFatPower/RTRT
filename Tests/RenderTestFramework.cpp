@@ -1681,6 +1681,11 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   }) )
     return 1;
 
+  if ( !RunUnitTest("vulkan_dlss_sr_and_rr", []() -> bool {
+    return TestVulkanDlssSrAndRr();
+  }) )
+    return 1;
+
   std::cout << "Unit summary: " << passed << " passed, 0 failed." << std::endl;
   return 0;
 }

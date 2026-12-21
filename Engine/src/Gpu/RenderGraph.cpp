@@ -61,7 +61,10 @@ TextureHandle RenderGraph::CreateTransientTexture( Device & iDevice, const std::
     }
 
     if ( it->second._Handle.IsValid() )
+    {
+      iDevice.WaitIdle();
       iDevice.DestroyTexture(it->second._Handle);
+    }
   }
 
   TextureHandle handle = iDevice.CreateTexture(iDesc);

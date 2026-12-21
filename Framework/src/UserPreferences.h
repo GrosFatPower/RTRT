@@ -42,6 +42,8 @@ struct UserPreferences
   bool             _EnableSkybox           = true;
   bool             _TemporalReprojection   = false;
   int              _TemporalMaxHistory     = 8;
+  DlssMode         _DlssMode               = DlssMode::Off;
+  bool             _DlssRayReconstruction  = true;
 
   // Sync to/from runtime systems
   void ApplyTo( RenderSettings & ioSettings, AudioEngine * ioAudio = nullptr ) const;

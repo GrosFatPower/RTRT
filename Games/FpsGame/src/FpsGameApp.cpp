@@ -1302,6 +1302,7 @@ void FpsGameApp::StartPhotoCapture()
   _PhotoRenderSettings._TiledRendering = false;
   _PhotoRenderSettings._Accumulate = true;
   _PhotoRenderSettings._TemporalReprojection = false;
+  _PhotoRenderSettings._DlssMode = DlssMode::Off;
   _PhotoRenderSettings._NbSamplesPerPixel = std::max(1, _PhotoSettings._SamplesPerPixel);
   _PhotoRenderSettings._Bounces = std::max(1, _PhotoSettings._Bounces);
   _PhotoRenderSettings._DenoisingMethod = _PhotoSettings._DenoisingMethod;

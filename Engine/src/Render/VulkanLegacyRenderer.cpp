@@ -143,6 +143,7 @@ VulkanDeferredRenderer::VulkanDeferredRenderer(
 
 VulkanDeferredRenderer::~VulkanDeferredRenderer()
 {
+  _Dlss.Shutdown();
   _Pipeline.Shutdown();
 }
 
@@ -158,8 +159,10 @@ int VulkanDeferredRenderer::Initialize()
     return 1;
   }
 
-  _DirtyStates = 0xFFFFFFFFul;
-  _PrevValid   = false;
+  _Dlss.Initialize(*_Bridge.GetDevice(), 0u);
+  _LastDlssMode = DlssMode::Off;
+  _DirtyStates  = 0xFFFFFFFFul;
+  _PrevValid    = false;
   return 0;
 }
 
@@ -192,10 +195,15 @@ int VulkanDeferredRenderer::RenderToScreen()
   return 0;
 }
 
-DeferredCameraData VulkanDeferredRenderer::BuildCameraData( uint32_t iWidth, uint32_t iHeight )
+DeferredCameraData VulkanDeferredRenderer::BuildCameraData(
+  uint32_t iRenderWidth,
+  uint32_t iRenderHeight,
+  uint32_t iDisplayWidth,
+  uint32_t iDisplayHeight,
+  bool     iApplyDlssJitter )
 {
   RTRT::Camera & cam = _Scene.GetCamera();
-  const float aspect = static_cast<float>(std::max(1u, iWidth)) / static_cast<float>(std::max(1u, iHeight));
+  const float aspect = static_cast<float>(std::max(1u, iDisplayWidth)) / static_cast<float>(std::max(1u, iDisplayHeight));
   const float vFov   = ComputeVerticalFovRadians(cam, aspect);
 
   Mat4x4 view(1.0f);
@@ -220,22 +228,44 @@ DeferredCameraData VulkanDeferredRenderer::BuildCameraData( uint32_t iWidth, uin
   }
   proj[1][1] *= -1.0f; // Vulkan NDC Y-down
 
-  const Mat4x4 viewProj = proj * view;
+  const Mat4x4 unjitViewProj = proj * view;
+
+  Vec2 jitterPx(0.0f);
+  Mat4x4 jitteredProj = proj;
+  if ( iApplyDlssJitter && ( iRenderWidth > 0u ) && ( iRenderHeight > 0u ) )
+  {
+    jitterPx = DlssUpscaler::ComputeHaltonJitter(_FrameCounter, iRenderWidth, iDisplayWidth);
+    const float jNdcX = ( 2.0f * jitterPx.x ) / static_cast<float>(iRenderWidth);
+    const float jNdcY = ( 2.0f * jitterPx.y ) / static_cast<float>(iRenderHeight);
+    jitteredProj[2][0] += jNdcX;
+    jitteredProj[2][1] += jNdcY;
+  }
+
+  const Mat4x4 viewProj = jitteredProj * view;
 
   DeferredCameraData out;
   out._ViewProj           = viewProj;
   out._InvViewProj        = glm::inverse(viewProj);
-  out._PrevViewProj       = _PrevValid ? _PrevViewProj : viewProj;
+  out._PrevViewProj       = _PrevValid ? _PrevViewProj : unjitViewProj;
+  out._UnjitteredViewProj = unjitViewProj;
+  out._ViewMatrix         = view;
+  out._ProjMatrix         = proj;
   out._CameraPos          = cam.GetPos();
+  out._CameraRight        = glm::normalize(cam.GetRight());
+  out._CameraUp           = glm::normalize(cam.GetUp());
+  out._CameraForward      = glm::normalize(cam.GetForward());
   out._Near               = zNear;
   out._Far                = zFar;
+  out._FovYRadians        = vFov;
+  out._Orthographic       = cam.IsOrthographic();
+  out._JitterOffsetPixels = jitterPx;
   out._BackgroundColor    = _Settings._EnableBackGround ? _Settings._BackgroundColor : Vec3(0.0f);
   out._Exposure           = ( _Settings._Exposure > 0.0f ) ? _Settings._Exposure : 1.0f;
   out._ToneMapping        = _Settings._ToneMapping;
   out._EnableSkybox       = _Settings._EnableSkybox && _Settings._EnableBackGround;
   out._SkyRotationRadians = MathUtil::ToRadians(_Settings._SkyBoxRotation);
 
-  _PrevViewProj = viewProj;
+  _PrevViewProj = unjitViewProj;
   _PrevValid    = true;
   return out;
 }
@@ -249,7 +279,20 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
   if ( !_Pipeline.IsInitialized() || !iOutputTarget.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
-  const DeferredCameraData camData = BuildCameraData(iWidth, iHeight);
+  const bool useDlss = ( _Settings._DlssMode != DlssMode::Off ) && _Dlss.IsDlssSrSupported();
+  uint32_t renderW = iWidth;
+  uint32_t renderH = iHeight;
+  if ( useDlss )
+  {
+    const DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(iWidth, iHeight, _Settings._DlssMode, false);
+    renderW = opt._RenderWidth;
+    renderH = opt._RenderHeight;
+  }
+
+  const bool dlssReset = ( _LastDlssMode != _Settings._DlssMode );
+  _LastDlssMode = _Settings._DlssMode;
+
+  const DeferredCameraData camData = BuildCameraData(renderW, renderH, iWidth, iHeight, useDlss);
 
   DeferredHybridSettings hybrid;
   hybrid._EnableRtShadows       = _Settings._ShadowMapping;
@@ -262,11 +305,16 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
     ioGraph,
     _Bridge.GetGpuScene(),
     camData,
-    iWidth,
-    iHeight,
+    renderW,
+    renderH,
     iOutputTarget,
     &_Bridge.GetAccelStruct(),
-    &hybrid);
+    &hybrid,
+    iWidth,
+    iHeight,
+    useDlss ? &_Dlss : nullptr,
+    useDlss ? _Settings._DlssMode : DlssMode::Off,
+    dlssReset);
 }
 
 int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )
@@ -281,7 +329,7 @@ int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )
   if ( !offscreenPipe.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), nullptr, Gpu::Format::RGBA8Unorm) )
     return 1;
 
-  const DeferredCameraData camData = BuildCameraData(w, h);
+  const DeferredCameraData camData = BuildCameraData(w, h, w, h, false);
   DeferredHybridSettings hybrid;
   hybrid._EnableRtShadows       = _Settings._ShadowMapping;
   hybrid._EnableRtGiReflections = _Settings._SSR;
@@ -314,7 +362,7 @@ int VulkanDeferredRenderer::RenderToFile( const std::filesystem::path & iFilePat
   if ( !offscreenPipe.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), nullptr, Gpu::Format::RGBA8Unorm) )
     return 1;
 
-  const DeferredCameraData camData = BuildCameraData(w, h);
+  const DeferredCameraData camData = BuildCameraData(w, h, w, h, false);
   DeferredHybridSettings hybrid;
   hybrid._EnableRtShadows       = _Settings._ShadowMapping;
   hybrid._EnableRtGiReflections = _Settings._SSR;
@@ -366,6 +414,7 @@ VulkanPathTracerRenderer::VulkanPathTracerRenderer(
 
 VulkanPathTracerRenderer::~VulkanPathTracerRenderer()
 {
+  _Dlss.Shutdown();
   _Pipeline.Shutdown();
 }
 
@@ -380,6 +429,12 @@ int VulkanPathTracerRenderer::Initialize()
     std::cerr << "VulkanPathTracerRenderer::Initialize failed: " << err << std::endl;
     return 1;
   }
+
+  _Dlss.Initialize(*_Bridge.GetDevice(), 1u);
+  _LastDlssMode            = DlssMode::Off;
+  _LastDlssRr              = true;
+  _DlssFrameCounter        = 0u;
+  _PrevPtViewProjValid     = false;
 
   _Pipeline.ResetAccumulation();
   _LastBounces             = _Settings._Bounces;
@@ -473,7 +528,7 @@ int VulkanPathTracerRenderer::RenderToScreen()
 
 PathTracerCameraData VulkanPathTracerRenderer::BuildCameraData( uint32_t iWidth, uint32_t iHeight ) const
 {
-  const RTRT::Camera & cam = const_cast<RTRT::Scene &>(_Scene).GetCamera();
+  RTRT::Camera & cam = _Scene.GetCamera();
   const float aspect = static_cast<float>(std::max(1u, iWidth)) / static_cast<float>(std::max(1u, iHeight));
   const float vFov   = ComputeVerticalFovRadians(cam, aspect);
 
@@ -502,17 +557,48 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
   if ( !_Pipeline.IsInitialized() || !iOutputTarget.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
+  const bool dlssRequested = ( _Settings._DlssMode != DlssMode::Off ) && !_PauseAccumulation &&
+                             ( _Dlss.IsDlssSrSupported() || _Dlss.IsDlssRrSupported() );
+  const bool useRr         = dlssRequested && _Settings._DlssRayReconstruction && _Dlss.IsDlssRrSupported();
+  const bool useDlss       = dlssRequested && ( useRr || _Dlss.IsDlssSrSupported() );
+
+  uint32_t renderW = iWidth;
+  uint32_t renderH = iHeight;
+  Vec2 jitterPx(0.0f);
+  if ( useDlss )
+  {
+    const DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(iWidth, iHeight, _Settings._DlssMode, useRr);
+    renderW  = opt._RenderWidth;
+    renderH  = opt._RenderHeight;
+    jitterPx = DlssUpscaler::ComputeHaltonJitter(_DlssFrameCounter, renderW, iWidth);
+  }
+
+  RTRT::Camera & cam = _Scene.GetCamera();
+  float zNear = 0.05f;
+  float zFar  = 500.0f;
+  cam.GetZNearFar(zNear, zFar);
+  zNear = std::max(0.01f, zNear);
+  zFar  = std::max(zNear + 1.0f, zFar);
+
+  const PathTracerCameraData camData = BuildCameraData(renderW, renderH);
+
   if ( !_PauseAccumulation )
   {
-    const PathTracerCameraData camData = BuildCameraData(iWidth, iHeight);
     PathTracerSettings settings;
     settings._Backend              = _RtBackend;
     settings._MaxBounces           = static_cast<uint32_t>(std::clamp(_Settings._Bounces, 1, 16));
     settings._SamplesPerFrame      = static_cast<uint32_t>(std::clamp(_Settings._NbSamplesPerPixel, 1, 16));
-    settings._TemporalReprojection = _Settings._TemporalReprojection && _Settings._Accumulate;
+    settings._TemporalReprojection = useDlss ? false : ( _Settings._TemporalReprojection && _Settings._Accumulate );
     settings._TemporalMaxHistory   = static_cast<uint32_t>(std::clamp(_Settings._TemporalMaxHistory, 2, 32));
     settings._InstancesMoved       = _InstancesMovedThisFrame;
+    settings._DlssActive           = useDlss;
+    settings._DlssJitterPixels     = jitterPx;
+    settings._CameraNear           = zNear;
+    settings._CameraFar            = zFar;
     _InstancesMovedThisFrame       = false;
+
+    if ( useDlss )
+      _Pipeline.ResetAccumulation();
 
     _Pipeline.RecordFrame(
       ioGraph,
@@ -520,11 +606,11 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
       _Bridge.GetAccelStruct(),
       camData,
       settings,
-      iWidth,
-      iHeight);
+      renderW,
+      renderH);
   }
 
-  if ( _Settings._Denoise )
+  if ( _Settings._Denoise && !useRr )
   {
     // When paused with an OIDN-denoised film already uploaded, keep displaying it; otherwise run live GPU denoiser
     if ( !( _PauseAccumulation && _Pipeline.HasDenoisedFilm() && ( _Settings._DenoisingMethod == 3u ) ) )
@@ -548,6 +634,65 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
   }
 
   const float exposure = ( _Settings._Exposure > 0.0f ) ? _Settings._Exposure : 1.0f;
+
+  if ( useDlss )
+  {
+    const float aspect = static_cast<float>(std::max(1u, renderW)) / static_cast<float>(std::max(1u, renderH));
+    const float vFov   = ComputeVerticalFovRadians(cam, aspect);
+
+    Mat4x4 view(1.0f);
+    cam.ComputeLookAtMatrix(view);
+    Mat4x4 proj(1.0f);
+    if ( cam.IsOrthographic() )
+    {
+      const float halfH = cam.GetOrthographicHeight() * 0.5f;
+      const float halfW = halfH * aspect;
+      proj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, zNear, zFar);
+    }
+    else
+    {
+      proj = glm::perspectiveRH_ZO(vFov, aspect, zNear, zFar);
+    }
+    proj[1][1] *= -1.0f; // Vulkan NDC Y-down
+
+    const Mat4x4 curViewProj  = proj * view;
+    const Mat4x4 prevViewProj = _PrevPtViewProjValid ? _PrevUnjitViewProj : curViewProj;
+    const bool dlssReset      = ( _LastDlssMode != _Settings._DlssMode ) || ( _LastDlssRr != useRr ) || !_PrevPtViewProjValid;
+
+    _LastDlssMode        = _Settings._DlssMode;
+    _LastDlssRr          = useRr;
+    _PrevUnjitViewProj   = curViewProj;
+    _PrevPtViewProjValid = true;
+
+    const Gpu::TextureHandle dlssOut = _Pipeline.RecordDlssPass(
+      ioGraph,
+      _Dlss,
+      camData,
+      _Settings._DlssMode,
+      useRr,
+      dlssReset,
+      _DlssFrameCounter++,
+      jitterPx,
+      iWidth,
+      iHeight,
+      view,
+      proj,
+      prevViewProj,
+      zNear,
+      zFar);
+
+    if ( dlssOut.IsValid() )
+    {
+      _Pipeline.RecordPresentTexture(ioGraph, dlssOut, iOutputTarget, iWidth, iHeight, exposure, _Settings._ToneMapping);
+      return;
+    }
+  }
+  else
+  {
+    _LastDlssMode        = DlssMode::Off;
+    _PrevPtViewProjValid = false;
+  }
+
   _Pipeline.RecordPresent(ioGraph, iOutputTarget, iWidth, iHeight, exposure, _Settings._ToneMapping);
 }
 

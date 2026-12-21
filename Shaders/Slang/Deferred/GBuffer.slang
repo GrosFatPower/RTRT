@@ -26,6 +26,7 @@ struct DeferredCameraGpu
   uint     _EnvMapSamplerIdx;
   float    _SkyRotationRad;
   uint     _Pad0;
+  float4x4 _UnjitteredViewProj;
 };
 
 struct GBufferPushParams
@@ -63,8 +64,9 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   float4 prevWorldPos = mul(inst._PrevWorldMatrix, float4(v._Position, 1.0f));
 
   DeferredCameraGpu cam = gPush._Camera[0];
-  float4 clipPos     = mul(cam._ViewProj, worldPos);
-  float4 prevClipPos = mul(cam._PrevViewProj, prevWorldPos);
+  float4 clipPos        = mul(cam._ViewProj, worldPos);
+  float4 unjitClipPos   = mul(cam._UnjitteredViewProj, worldPos);
+  float4 prevClipPos    = mul(cam._PrevViewProj, prevWorldPos);
 
   float3 worldNrm = mul((float3x3)inst._WorldMatrix, v._Normal);
   float nLen = length(worldNrm);
@@ -72,7 +74,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
 
   VSOut o;
   o._ClipPos       = clipPos;
-  o._CurClip       = clipPos;
+  o._CurClip       = unjitClipPos;
   o._PrevClip      = prevClipPos;
   o._WorldNormal   = worldNrm;
   o._Uv            = float2(v._U, v._V);

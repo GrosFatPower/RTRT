@@ -98,8 +98,9 @@ bool AppHost::InitializeVulkanBackend()
   const char ** glfwExts = glfwGetRequiredInstanceExtensions(&glfwExtCount);
 
   Gpu::DeviceCreateInfo devCI;
-  devCI._AppName  = _Config._Title;
-  devCI._Headless = false;
+  devCI._AppName    = _Config._Title;
+  devCI._Headless   = false;
+  devCI._EnableDlss = true;
   for ( uint32_t i = 0; i < glfwExtCount; ++i )
     devCI._InstanceExtensions.push_back(glfwExts[i]);
 

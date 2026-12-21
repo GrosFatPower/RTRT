@@ -166,6 +166,51 @@ if(RTRT_ENABLE_OIDN)
   endif()
 endif()
 
+# NVIDIA Streamline SDK (DLSS Super Resolution + DLSS Ray Reconstruction)
+option(RTRT_ENABLE_DLSS "Enable NVIDIA DLSS via Streamline SDK (Windows x64)" ON)
+set(RTRT_STREAMLINE_DIR "" CACHE PATH "Optional pre-downloaded NVIDIA Streamline SDK directory")
+set(RTRT_HAS_DLSS FALSE)
+set(DLSS_RUNTIME_FILES "")
+if(RTRT_ENABLE_DLSS AND WIN32 AND ARCH_X64)
+  set(STREAMLINE_SDK_DIR "")
+  if(RTRT_STREAMLINE_DIR AND EXISTS "${RTRT_STREAMLINE_DIR}/include/sl.h")
+    set(STREAMLINE_SDK_DIR "${RTRT_STREAMLINE_DIR}")
+  else()
+    include(FetchContent)
+    set(STREAMLINE_VERSION "2.14.16")
+    FetchContent_Declare(
+      streamline_sdk
+      URL "https://github.com/NVIDIA-RTX/Streamline/releases/download/v${STREAMLINE_VERSION}/streamline-sdk-v${STREAMLINE_VERSION}.zip"
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      SOURCE_SUBDIR include
+    )
+    FetchContent_MakeAvailable(streamline_sdk)
+    if(EXISTS "${streamline_sdk_SOURCE_DIR}/include/sl.h")
+      set(STREAMLINE_SDK_DIR "${streamline_sdk_SOURCE_DIR}")
+    endif()
+  endif()
+
+  if(STREAMLINE_SDK_DIR AND EXISTS "${STREAMLINE_SDK_DIR}/include/sl.h")
+    set(RTRT_HAS_DLSS TRUE)
+    set(DLSS_INCLUDE_DIR "${STREAMLINE_SDK_DIR}/include")
+    set(_DLSS_BIN_DIR "${STREAMLINE_SDK_DIR}/bin/x64")
+    foreach(_dlss_bin
+      "sl.interposer.dll"
+      "sl.common.dll"
+      "sl.dlss.dll"
+      "sl.dlss_d.dll"
+      "nvngx_dlss.dll"
+      "nvngx_dlssd.dll"
+      "sl.interposer.json"
+    )
+      if(EXISTS "${_DLSS_BIN_DIR}/${_dlss_bin}")
+        list(APPEND DLSS_RUNTIME_FILES "${_DLSS_BIN_DIR}/${_dlss_bin}")
+      endif()
+    endforeach()
+    message(STATUS "NVIDIA Streamline SDK (DLSS-SR + DLSS-RR) enabled: ${STREAMLINE_SDK_DIR}")
+  endif()
+endif()
+
 # Slang Shader Compiler (bundled in Vulkan SDK or custom SLANG_SDK_DIR)
 option(RTRT_ENABLE_SLANG "Enable Slang shader compiler" ON)
 set(RTRT_HAS_SLANG FALSE)

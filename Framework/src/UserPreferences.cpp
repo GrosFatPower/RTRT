@@ -27,6 +27,8 @@ void UserPreferences::ApplyTo( RenderSettings & ioSettings, AudioEngine * ioAudi
   ioSettings._EnableSkybox           = _EnableSkybox;
   ioSettings._TemporalReprojection   = _TemporalReprojection;
   ioSettings._TemporalMaxHistory     = std::clamp( _TemporalMaxHistory, 2, 32 );
+  ioSettings._DlssMode               = _DlssMode;
+  ioSettings._DlssRayReconstruction  = _DlssRayReconstruction;
 
   if ( ioAudio )
   {
@@ -54,6 +56,8 @@ void UserPreferences::CaptureFrom( const RenderSettings & iSettings, const Audio
   _EnableSkybox           = iSettings._EnableSkybox;
   _TemporalReprojection   = iSettings._TemporalReprojection;
   _TemporalMaxHistory     = std::clamp( iSettings._TemporalMaxHistory, 2, 32 );
+  _DlssMode               = iSettings._DlssMode;
+  _DlssRayReconstruction  = iSettings._DlssRayReconstruction;
 
   if ( iAudio )
   {
@@ -138,6 +142,13 @@ bool UserPreferences::LoadFromFile( const std::string & iFilePath )
         _TemporalReprojection = g["temporal_reprojection"].get<bool>();
       if ( g.contains( "temporal_max_history" ) && g["temporal_max_history"].is_number_integer() )
         _TemporalMaxHistory = std::clamp( g["temporal_max_history"].get<int>(), 2, 32 );
+      if ( g.contains( "dlss_mode" ) && g["dlss_mode"].is_number_integer() )
+      {
+        const int modeInt = std::clamp( g["dlss_mode"].get<int>(), 0, static_cast<int>(DlssMode::UltraPerformance) );
+        _DlssMode = static_cast<DlssMode>(modeInt);
+      }
+      if ( g.contains( "dlss_ray_reconstruction" ) && g["dlss_ray_reconstruction"].is_boolean() )
+        _DlssRayReconstruction = g["dlss_ray_reconstruction"].get<bool>();
     }
 
     return true;
@@ -178,9 +189,11 @@ bool UserPreferences::SaveToFile( const std::string & iFilePath ) const
     graphics["exposure"]             = _Exposure;
     graphics["gamma"]                 = _Gamma;
     graphics["enable_skybox"]         = _EnableSkybox;
-    graphics["temporal_reprojection"] = _TemporalReprojection;
-    graphics["temporal_max_history"]  = _TemporalMaxHistory;
-    root["graphics"]                 = graphics;
+    graphics["temporal_reprojection"]   = _TemporalReprojection;
+    graphics["temporal_max_history"]    = _TemporalMaxHistory;
+    graphics["dlss_mode"]               = static_cast<int>(_DlssMode);
+    graphics["dlss_ray_reconstruction"] = _DlssRayReconstruction;
+    root["graphics"]                    = graphics;
 
     std::ofstream file( iFilePath );
     if ( !file.is_open() )

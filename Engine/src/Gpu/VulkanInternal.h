@@ -12,12 +12,15 @@
 #include <vk_mem_alloc.h>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace RTRT
 {
 namespace Gpu
 {
+
+class StreamlineContext;
 
 // ----------------------------------------------------------------------------
 // Internal Vulkan Resource Records
@@ -92,8 +95,9 @@ struct Device::Impl
   // GPU Timestamp Query Pool for RenderGraph
   VkQueryPool              _TimestampQueryPool     = VK_NULL_HANDLE;
 
-  DeviceFeatures           _Features;
-  bool                     _Initialized            = false;
+  DeviceFeatures                    _Features;
+  bool                              _Initialized            = false;
+  std::unique_ptr<StreamlineContext> _Streamline;
 
   Core::HandleAllocator<BufferTag>                _BufferAlloc;
   Core::SparseSet<GpuBufferRecord, BufferTag>     _Buffers;

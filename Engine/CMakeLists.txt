@@ -74,6 +74,11 @@ if(RTRT_HAS_OIDN)
   target_compile_definitions(RTRTCore PUBLIC RTRT_HAS_OIDN=1)
 endif()
 
+if(RTRT_HAS_DLSS)
+  target_include_directories(RTRTCore PRIVATE ${DLSS_INCLUDE_DIR})
+  target_compile_definitions(RTRTCore PRIVATE RTRT_HAS_DLSS=1)
+endif()
+
 if(RTRT_HAS_SLANG)
   target_include_directories(RTRTCore PRIVATE ${SLANG_INCLUDE_DIR})
   target_link_libraries(RTRTCore PRIVATE ${SLANG_LIBRARY})

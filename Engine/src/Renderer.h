@@ -83,6 +83,8 @@ public:
 
   virtual bool IsPathTracer() const { return false; }
   virtual bool IsDeferredRenderer() const { return false; }
+  virtual bool SupportsDlssSr() const { return false; }
+  virtual bool SupportsDlssRr() const { return false; }
   virtual int  GetPathTracerFrameNum() const { return 0; }
   virtual int  GetPathTracerCompleteFrames() const { return 0; }
   virtual SoftwareRasterizer * AsSoftwareRasterizer() { return nullptr; }
