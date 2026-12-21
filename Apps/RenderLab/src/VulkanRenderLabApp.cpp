@@ -405,8 +405,9 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
     _CamState._DefaultFovDeg = 60.0f;
   }
 
-  // Seed a default key light if an unlit .obj / .gltf was opened directly
-  if ( _World.Lights().Empty() )
+  // Seed a default key light if an unlit .obj / .gltf was opened directly (and no HDR envmap is present)
+  const bool hasEnvMap = !_Assets.EnvMapHandles().empty();
+  if ( _World.Lights().Empty() && !hasEnvMap )
   {
     const Core::EntityHandle key = _World.CreateEntity("DefaultKeyLight");
     _World.GetTransform(key)->_LocalPos = sceneCenter + Vec3(sceneRadius, sceneRadius * 1.8f, sceneRadius * 1.5f);
