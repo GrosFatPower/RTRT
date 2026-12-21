@@ -38,6 +38,7 @@
     "dynamic_lighting": true,
     "line_clear_anim": 0,
     "material_preset": 0,
+    "path_tracer_spp": 6,
     "renderer_mode": 0,
     "show_ghost": true,
     "start_level": 1

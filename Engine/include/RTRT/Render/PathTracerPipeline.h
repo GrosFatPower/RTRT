@@ -47,11 +47,27 @@ struct PathTracerCameraData
 
 struct PathTracerSettings
 {
-  RayTraceBackend _Backend         = RayTraceBackend::Auto;
-  uint32_t        _MaxBounces      = 4u;
-  uint32_t        _SamplesPerFrame = 1u;
-  bool            _EnableOidn      = false;
-  bool            _ShowLights      = false;
+  RayTraceBackend _Backend              = RayTraceBackend::Auto;
+  uint32_t        _MaxBounces           = 4u;
+  uint32_t        _SamplesPerFrame      = 1u;
+  bool            _EnableOidn           = false;
+  bool            _ShowLights           = false;
+  bool            _TemporalReprojection = false;
+  uint32_t        _TemporalMaxHistory   = 8u;
+  bool            _InstancesMoved       = false;
+};
+
+struct PathTracerDenoiseParams
+{
+  bool     _Enable       = false;
+  uint32_t _Method       = 2u;    // 0: Bilateral, 1: Wavelet A-Trous, 2: Edge-Aware A-Trous, 3: OIDN (uses Edge-Aware live)
+  float    _SigmaSpatial = 2.0f;
+  float    _SigmaRange   = 0.1f;
+  uint32_t _WaveletScale = 1u;
+  float    _Threshold    = 0.05f;
+  float    _ColorPhi     = 0.9f;
+  float    _NormalPhi    = 0.3f;
+  float    _PositionPhi  = 0.6f;
 };
 
 // ----------------------------------------------------------------------------
@@ -76,7 +92,7 @@ public:
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 
-  void ResetAccumulation() { _FrameIndex = 0u; _HasDenoisedFilm = false; }
+  void ResetAccumulation() { _FrameIndex = 0u; _HasValidHistory = false; _HasDenoisedFilm = false; }
   uint32_t GetAccumulatedFrames() const { return _FrameIndex; }
   bool HasDenoisedFilm() const { return _HasDenoisedFilm; }
 
@@ -93,6 +109,14 @@ public:
     const PathTracerSettings &   iSettings,
     uint32_t                     iWidth,
     uint32_t                     iHeight );
+
+  // Records real-time GPU spatial denoising passes (Bilateral / Wavelet / Edge-Aware A-Trous)
+  void RecordDenoise(
+    Gpu::RenderGraph &              ioGraph,
+    const PathTracerDenoiseParams & iParams );
+
+  // Clears denoised presentation flag so RecordPresent reads raw accumulated film
+  void ClearDenoisedFilm() { _HasDenoisedFilm = false; }
 
   // Records fullscreen GPU presentation of accumulated (or OIDN-denoised) HDR film to a render target / swapchain
   void RecordPresent(
@@ -126,9 +150,9 @@ public:
     std::vector<float> &         oLinearRgba32f,
     std::vector<uint8_t> *       oSrgbRgba8 = nullptr );
 
-  Gpu::BufferHandle GetAccumRadianceBuffer() const { return _AccumRadianceBuf; }
+  Gpu::BufferHandle GetAccumRadianceBuffer() const { return _AccumRadianceBuf[_HistoryWriteIdx]; }
   Gpu::BufferHandle GetAlbedoAovBuffer()     const { return _AlbedoAovBuf; }
-  Gpu::BufferHandle GetNormalAovBuffer()     const { return _NormalAovBuf; }
+  Gpu::BufferHandle GetNormalAovBuffer()     const { return _NormalAovBuf[_HistoryWriteIdx]; }
 
 private:
 
@@ -141,20 +165,27 @@ private:
 
   Gpu::PipelineHandle _ComputePipeline;
   Gpu::PipelineHandle _HwPipeline;
+  Gpu::PipelineHandle _DenoisePipeline;
   Gpu::PipelineHandle _PresentPipeline;
 
   Gpu::BufferHandle   _ParamsBuffers[kParamRingSize];
   Gpu::BufferHandle   _BvhAddrBuffers[kParamRingSize];
   uint32_t            _ParamRingIndex  = 0u;
-  Gpu::BufferHandle   _AccumRadianceBuf;
+  Gpu::BufferHandle   _AccumRadianceBuf[2];
   Gpu::BufferHandle   _DenoisedRadianceBuf;
+  Gpu::BufferHandle   _DenoisePingBuf;
   Gpu::BufferHandle   _AlbedoAovBuf;
-  Gpu::BufferHandle   _NormalAovBuf;
+  Gpu::BufferHandle   _NormalAovBuf[2];
+  Gpu::BufferHandle   _WorldPosAovBuf[2];
 
-  uint32_t            _FilmWidth       = 0u;
-  uint32_t            _FilmHeight      = 0u;
-  uint32_t            _FrameIndex      = 0u;
-  bool                _HasDenoisedFilm = false;
+  uint32_t             _FilmWidth       = 0u;
+  uint32_t             _FilmHeight      = 0u;
+  uint32_t             _FrameIndex      = 0u;
+  uint32_t             _RngFrameIndex   = 0u;
+  uint32_t             _HistoryWriteIdx = 0u;
+  bool                 _HasValidHistory = false;
+  bool                 _HasDenoisedFilm = false;
+  PathTracerCameraData _PrevCamera;
 
   OidnDenoiser        _Oidn;
 };

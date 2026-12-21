@@ -382,10 +382,12 @@ int VulkanPathTracerRenderer::Initialize()
   }
 
   _Pipeline.ResetAccumulation();
-  _LastBounces        = _Settings._Bounces;
-  _LastSpp            = _Settings._NbSamplesPerPixel;
-  _LastSkyRot         = _Settings._SkyBoxRotation;
-  _WantOidnAfterFrame = false;
+  _LastBounces             = _Settings._Bounces;
+  _LastSpp                 = _Settings._NbSamplesPerPixel;
+  _LastSkyRot              = _Settings._SkyBoxRotation;
+  _LastTemporalReproj      = _Settings._TemporalReprojection;
+  _InstancesMovedThisFrame = false;
+  _WantOidnAfterFrame      = false;
   _PauseAccumulation  = false;
   // Sync only any pending deltas without forcing a reload when switching from Deferred to Photo Mode
   _Bridge.SyncScene(_Scene, _DirtyStates, true);
@@ -410,24 +412,33 @@ int VulkanPathTracerRenderer::Update()
   bool resetAccum = !_Settings._Accumulate;
   if ( ( _Settings._Bounces != _LastBounces )
     || ( _Settings._NbSamplesPerPixel != _LastSpp )
-    || ( std::abs(_Settings._SkyBoxRotation - _LastSkyRot) > 1e-4f ) )
+    || ( std::abs(_Settings._SkyBoxRotation - _LastSkyRot) > 1e-4f )
+    || ( _Settings._TemporalReprojection != _LastTemporalReproj ) )
   {
-    _LastBounces = _Settings._Bounces;
-    _LastSpp     = _Settings._NbSamplesPerPixel;
-    _LastSkyRot  = _Settings._SkyBoxRotation;
-    resetAccum   = true;
+    _LastBounces        = _Settings._Bounces;
+    _LastSpp            = _Settings._NbSamplesPerPixel;
+    _LastSkyRot         = _Settings._SkyBoxRotation;
+    _LastTemporalReproj = _Settings._TemporalReprojection;
+    resetAccum          = true;
   }
 
+  _InstancesMovedThisFrame = false;
   if ( Dirty() )
   {
-    const unsigned long accumResetMask =
-      static_cast<unsigned long>(DirtyState::SceneCamera) |
+    const bool useReproj = _Settings._TemporalReprojection && _Settings._Accumulate;
+    _InstancesMovedThisFrame = ( ( _DirtyStates & static_cast<unsigned long>(DirtyState::SceneInstances) ) != 0ul );
+
+    unsigned long accumResetMask =
       static_cast<unsigned long>(DirtyState::SceneLights) |
       static_cast<unsigned long>(DirtyState::SceneMaterials) |
-      static_cast<unsigned long>(DirtyState::SceneInstances) |
       static_cast<unsigned long>(DirtyState::SceneEnvMap) |
       static_cast<unsigned long>(DirtyState::Textures) |
       static_cast<unsigned long>(DirtyState::SceneMeshData);
+    if ( !useReproj )
+    {
+      accumResetMask |= static_cast<unsigned long>(DirtyState::SceneCamera) |
+                        static_cast<unsigned long>(DirtyState::SceneInstances);
+    }
 
     if ( ( _DirtyStates & accumResetMask ) != 0ul )
       resetAccum = true;
@@ -495,9 +506,13 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
   {
     const PathTracerCameraData camData = BuildCameraData(iWidth, iHeight);
     PathTracerSettings settings;
-    settings._Backend         = _RtBackend;
-    settings._MaxBounces      = static_cast<uint32_t>(std::clamp(_Settings._Bounces, 1, 16));
-    settings._SamplesPerFrame = static_cast<uint32_t>(std::clamp(_Settings._NbSamplesPerPixel, 1, 16));
+    settings._Backend              = _RtBackend;
+    settings._MaxBounces           = static_cast<uint32_t>(std::clamp(_Settings._Bounces, 1, 16));
+    settings._SamplesPerFrame      = static_cast<uint32_t>(std::clamp(_Settings._NbSamplesPerPixel, 1, 16));
+    settings._TemporalReprojection = _Settings._TemporalReprojection && _Settings._Accumulate;
+    settings._TemporalMaxHistory   = static_cast<uint32_t>(std::clamp(_Settings._TemporalMaxHistory, 2, 32));
+    settings._InstancesMoved       = _InstancesMovedThisFrame;
+    _InstancesMovedThisFrame       = false;
 
     _Pipeline.RecordFrame(
       ioGraph,
@@ -507,6 +522,29 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
       settings,
       iWidth,
       iHeight);
+  }
+
+  if ( _Settings._Denoise )
+  {
+    // When paused with an OIDN-denoised film already uploaded, keep displaying it; otherwise run live GPU denoiser
+    if ( !( _PauseAccumulation && _Pipeline.HasDenoisedFilm() && ( _Settings._DenoisingMethod == 3u ) ) )
+    {
+      PathTracerDenoiseParams denoise;
+      denoise._Enable       = true;
+      denoise._Method       = _Settings._DenoisingMethod;
+      denoise._SigmaSpatial = _Settings._DenoiserSigmaSpatial;
+      denoise._SigmaRange   = _Settings._DenoiserSigmaRange;
+      denoise._WaveletScale = _Settings._DenoisingWaveletScale;
+      denoise._Threshold    = _Settings._DenoiserThreshold;
+      denoise._ColorPhi     = _Settings._DenoiserColorPhi;
+      denoise._NormalPhi    = _Settings._DenoiserNormalPhi;
+      denoise._PositionPhi  = _Settings._DenoiserPositionPhi;
+      _Pipeline.RecordDenoise(ioGraph, denoise);
+    }
+  }
+  else
+  {
+    _Pipeline.ClearDenoisedFilm();
   }
 
   const float exposure = ( _Settings._Exposure > 0.0f ) ? _Settings._Exposure : 1.0f;
@@ -536,7 +574,7 @@ int VulkanPathTracerRenderer::RenderToFile( const std::filesystem::path & iFileP
   if ( iFilePath.empty() )
     return 1;
 
-  if ( ( _WantOidnAfterFrame || _Settings._Denoise ) && OidnDenoiser::IsAvailable() && !_Pipeline.HasDenoisedFilm() )
+  if ( _Settings._Denoise && ( _Settings._DenoisingMethod == 3u ) && OidnDenoiser::IsAvailable() )
   {
     _Pipeline.RunOidnDenoiseOnGpuFilm();
     _WantOidnAfterFrame = false;

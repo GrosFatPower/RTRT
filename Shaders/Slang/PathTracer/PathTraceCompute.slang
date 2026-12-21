@@ -55,6 +55,30 @@ struct PathTracerParamsGpu
   float             _OrthoHeight;
   uint              _EnvMapCdfTexIdx;
   uint              _ShowLights;
+
+  float3            _PrevCameraPos;
+  float             _PrevTanHalfFovY;
+  float3            _PrevCameraForward;
+  float             _PrevAspect;
+  float3            _PrevCameraRight;
+  uint              _PrevOrthographic;
+  float3            _PrevCameraUp;
+  float             _PrevOrthoHeight;
+
+  float4 *          _PrevAccumRadiance;
+  float4 *          _PrevNormalAov;
+  float4 *          _PrevWorldPosAov;
+  float4 *          _WorldPosAov;
+
+  uint              _TemporalReprojection;
+  uint              _TemporalMaxHistory;
+  uint              _HasValidHistory;
+  uint              _SceneStatic;
+
+  uint              _RngFrameIndex;
+  uint              _Pad0;
+  uint              _Pad1;
+  uint              _Pad2;
 };
 
 struct PathTracerPush
@@ -144,12 +168,17 @@ float4 SampleEnvMapCdf(
 
 void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel )
 {
-  uint pixelIdx = iPixel.y * iP._Width + iPixel.x;
-  uint rng = PcgHash(pixelIdx ^ PcgHash(iP._FrameIndex * 1664525u + 1013904223u));
+  uint pixelIdx    = iPixel.y * iP._Width + iPixel.x;
+  uint sampleFrame = ( iP._TemporalReprojection != 0u ) ? iP._RngFrameIndex : iP._FrameIndex;
+  uint rng         = PcgHash(pixelIdx ^ PcgHash(sampleFrame * 1664525u + 1013904223u));
 
-  float3 totalRadiance = float3(0.0f);
-  float3 primaryAlbedo = float3(0.0f);
-  float3 primaryNormal = float3(0.0f, 0.0f, 1.0f);
+  float3 totalRadiance     = float3(0.0f);
+  float3 primaryAlbedo     = float3(0.0f);
+  float3 primaryNormal     = float3(0.0f, 0.0f, 1.0f);
+  float  primaryDepth      = 0.0f;
+  float3 primaryWorldPos   = float3(0.0f);
+  uint   primaryInstanceId = 0xFFFFFFFFu;
+  float3 primaryRayDir     = float3(0.0f, 0.0f, -1.0f);
 
   for ( uint s = 0u; s < iP._SamplesPerFrame; ++s )
   {
@@ -176,6 +205,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         + iP._CameraUp    * (ndc.y * iP._TanHalfFovY));
     }
 
+    if ( s == 0u )
+      primaryRayDir = ray._Direction;
+
     float3 throughput          = float3(1.0f);
     float3 radiance            = float3(0.0f);
     float  prevBounceRoughness = 0.0f;
@@ -196,8 +228,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           radiance += throughput * lightCol;
           if ( s == 0u )
           {
-            primaryAlbedo = float3(1.0f);
-            primaryNormal = -ray._Direction;
+            primaryAlbedo     = float3(1.0f);
+            primaryNormal     = -ray._Direction;
+            primaryDepth      = lightDist;
+            primaryWorldPos   = ray._Origin + ray._Direction * lightDist;
+            primaryInstanceId = 0xFFFFFFFEu;
           }
           break;
         }
@@ -243,8 +278,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
         if ( ( bounce == 0u ) && ( s == 0u ) )
         {
-          primaryAlbedo = float3(1.0f);
-          primaryNormal = -ray._Direction;
+          primaryAlbedo     = float3(1.0f);
+          primaryNormal     = -ray._Direction;
+          primaryDepth      = 0.0f;
+          primaryWorldPos   = float3(0.0f);
+          primaryInstanceId = 0xFFFFFFFFu;
         }
         break;
       }
@@ -315,8 +353,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         float3 guideAlbedo = lerp(albedo, float3(1.0f), nonDiffuse * 0.5f);
         if ( dot(emission, emission) > 1e-6f )
           guideAlbedo = float3(1.0f);
-        primaryAlbedo = max(guideAlbedo, float3(0.04f));
-        primaryNormal = N;
+        primaryAlbedo     = max(guideAlbedo, float3(0.04f));
+        primaryNormal     = N;
+        primaryDepth      = hit._T;
+        primaryWorldPos   = surf._WorldPos;
+        primaryInstanceId = hit._InstanceIndex;
       }
 
       radiance += throughput * emission;
@@ -464,7 +505,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             // for fast, low-variance EnvMap CDF convergence across progressive frames.
             uint pSeed = PcgHash(pixelIdx ^ 0x9E3779B9u);
             float2 cpShift = float2(RngNextFloat(pSeed), RngNextFloat(pSeed));
-            float  sampleIdx = float(iP._FrameIndex * max(iP._SamplesPerFrame, 1u) + s);
+            float  sampleIdx = float(sampleFrame * max(iP._SamplesPerFrame, 1u) + s);
             envXi = frac(cpShift + sampleIdx * float2(0.7548776662f, 0.5698402910f));
           }
           float3 envDir;
@@ -500,7 +541,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       if ( bounce == 0u )
       {
         uint lobeSeed  = PcgHash(pixelIdx ^ 0x85EBCA6Bu);
-        float sampleIdx = float(iP._FrameIndex * max(iP._SamplesPerFrame, 1u) + s);
+        float sampleIdx = float(sampleFrame * max(iP._SamplesPerFrame, 1u) + s);
         lobeXi = frac(RngNextFloat(lobeSeed) + sampleIdx * 0.61803398875f);
       }
 
@@ -537,17 +578,165 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
   float3 sampleRad = totalRadiance / float(max(iP._SamplesPerFrame, 1u));
 
-  if ( iP._FrameIndex == 0u )
+  if ( iP._TemporalReprojection != 0u )
   {
-    iP._AccumRadiance[pixelIdx] = float4(sampleRad, 1.0f);
-    iP._AlbedoAov[pixelIdx]     = float4(primaryAlbedo, 1.0f);
-    iP._NormalAov[pixelIdx]     = float4(primaryNormal, 1.0f);
+    iP._AlbedoAov[pixelIdx]   = float4(primaryAlbedo, 1.0f);
+    iP._NormalAov[pixelIdx]   = float4(primaryNormal, primaryDepth);
+    iP._WorldPosAov[pixelIdx] = float4(primaryWorldPos, asfloat(primaryInstanceId));
+
+    if ( iP._HasValidHistory == 0u )
+    {
+      iP._AccumRadiance[pixelIdx] = float4(sampleRad, 1.0f);
+      return;
+    }
+
+    if ( iP._SceneStatic != 0u )
+    {
+      float4 prevAccum  = iP._PrevAccumRadiance[pixelIdx];
+      float  historyLen = prevAccum.w + 1.0f;
+      float  weight     = 1.0f / max(historyLen, 1.0f);
+      iP._AccumRadiance[pixelIdx] = float4(lerp(prevAccum.rgb, sampleRad, weight), historyLen);
+      return;
+    }
+
+    // Reproject into previous frame camera
+    bool   validProj = false;
+    float2 prevUv    = float2(-1.0f, -1.0f);
+    if ( primaryDepth <= 0.0f )
+    {
+      // Skybox: reproject direction at infinity
+      if ( iP._PrevOrthographic == 0u )
+      {
+        float z = dot(primaryRayDir, iP._PrevCameraForward);
+        if ( z > 1e-4f )
+        {
+          float ndcX = dot(primaryRayDir, iP._PrevCameraRight) / (z * iP._PrevAspect * iP._PrevTanHalfFovY);
+          float ndcY = dot(primaryRayDir, iP._PrevCameraUp)    / (z * iP._PrevTanHalfFovY);
+          prevUv    = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+          validProj = true;
+        }
+      }
+    }
+    else
+    {
+      float3 rel = primaryWorldPos - iP._PrevCameraPos;
+      if ( iP._PrevOrthographic != 0u )
+      {
+        float halfH = max(iP._PrevOrthoHeight * 0.5f, 1e-5f);
+        float halfW = max(halfH * iP._PrevAspect, 1e-5f);
+        float ndcX  = dot(rel, iP._PrevCameraRight) / halfW;
+        float ndcY  = dot(rel, iP._PrevCameraUp)    / halfH;
+        prevUv      = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+        validProj   = true;
+      }
+      else
+      {
+        float z = dot(rel, iP._PrevCameraForward);
+        if ( z > 1e-4f )
+        {
+          float ndcX = dot(rel, iP._PrevCameraRight) / (z * iP._PrevAspect * iP._PrevTanHalfFovY);
+          float ndcY = dot(rel, iP._PrevCameraUp)    / (z * iP._PrevTanHalfFovY);
+          prevUv    = float2(ndcX * 0.5f + 0.5f, 0.5f - ndcY * 0.5f);
+          validProj = true;
+        }
+      }
+    }
+
+    float3 accumColor = float3(0.0f);
+    float  accumLen   = 0.0f;
+    float  totalW     = 0.0f;
+
+    if ( validProj && ( prevUv.x >= 0.0f ) && ( prevUv.x <= 1.0f ) && ( prevUv.y >= 0.0f ) && ( prevUv.y <= 1.0f ) )
+    {
+      float2 prevPx = prevUv * float2(float(iP._Width), float(iP._Height)) - 0.5f;
+      int2   basePx = int2(floor(prevPx));
+      float2 f      = frac(prevPx);
+
+      const float maxPlaneDist = 0.02f * max(primaryDepth, 0.5f);
+      const float maxWorldDist = 0.06f * max(primaryDepth, 0.5f);
+
+      for ( int dy = 0; dy <= 1; ++dy )
+      {
+        int ty = basePx.y + dy;
+        if ( ( ty < 0 ) || ( ty >= int(iP._Height) ) )
+          continue;
+        float wy = ( dy == 0 ) ? ( 1.0f - f.y ) : f.y;
+
+        for ( int dx = 0; dx <= 1; ++dx )
+        {
+          int tx = basePx.x + dx;
+          if ( ( tx < 0 ) || ( tx >= int(iP._Width) ) )
+            continue;
+          float wx = ( dx == 0 ) ? ( 1.0f - f.x ) : f.x;
+
+          uint   tIdx      = uint(ty) * iP._Width + uint(tx);
+          float4 prevAccum = iP._PrevAccumRadiance[tIdx];
+          if ( prevAccum.w <= 0.0f )
+            continue;
+
+          float4 prevNrmD = iP._PrevNormalAov[tIdx];
+          bool   consistent = false;
+          if ( primaryDepth <= 0.0f )
+          {
+            consistent = ( prevNrmD.w <= 0.0f );
+          }
+          else if ( prevNrmD.w > 0.0f )
+          {
+            float4 prevPosId = iP._PrevWorldPosAov[tIdx];
+            uint   prevInst  = asuint(prevPosId.w);
+            if ( prevInst == primaryInstanceId )
+            {
+              float3 posDiff   = primaryWorldPos - prevPosId.xyz;
+              float  planeDist = abs(dot(posDiff, primaryNormal));
+              float  worldDist = length(posDiff);
+              if ( ( dot(prevNrmD.xyz, primaryNormal) >= 0.90f )
+                && ( planeDist <= maxPlaneDist )
+                && ( worldDist <= maxWorldDist ) )
+              {
+                consistent = true;
+              }
+            }
+          }
+
+          if ( consistent )
+          {
+            float w = wx * wy;
+            accumColor += prevAccum.rgb * w;
+            accumLen   += prevAccum.w   * w;
+            totalW     += w;
+          }
+        }
+      }
+    }
+
+    if ( totalW > 1e-4f )
+    {
+      float3 histColor  = accumColor / totalW;
+      float  maxHist    = float(max(iP._TemporalMaxHistory, 2u));
+      float  historyLen = min(accumLen / totalW + 1.0f, maxHist);
+      float  alpha      = max(1.0f / historyLen, 1.0f / maxHist);
+      iP._AccumRadiance[pixelIdx] = float4(lerp(histColor, sampleRad, alpha), historyLen);
+    }
+    else
+    {
+      iP._AccumRadiance[pixelIdx] = float4(sampleRad, 1.0f);
+    }
   }
   else
   {
-    float weight = 1.0f / float(iP._FrameIndex + 1u);
-    float3 prev = iP._AccumRadiance[pixelIdx].rgb;
-    iP._AccumRadiance[pixelIdx] = float4(lerp(prev, sampleRad, weight), 1.0f);
+    if ( iP._FrameIndex == 0u )
+    {
+      iP._AccumRadiance[pixelIdx] = float4(sampleRad, 1.0f);
+      iP._AlbedoAov[pixelIdx]     = float4(primaryAlbedo, 1.0f);
+      iP._NormalAov[pixelIdx]     = float4(primaryNormal, primaryDepth);
+      iP._WorldPosAov[pixelIdx]   = float4(primaryWorldPos, asfloat(primaryInstanceId));
+    }
+    else
+    {
+      float weight = 1.0f / float(iP._FrameIndex + 1u);
+      float3 prev = iP._AccumRadiance[pixelIdx].rgb;
+      iP._AccumRadiance[pixelIdx] = float4(lerp(prev, sampleRad, weight), 1.0f);
+    }
   }
 }
 

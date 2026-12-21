@@ -418,15 +418,11 @@ TetrisGameApp::TetrisGameApp( std::shared_ptr<GLFWwindow> iMainWindow, int iScre
 
   // PathTracer initial defaults (preserved across renderer hot-swaps)
   _Settings._Accumulate = true;
+  _Settings._TemporalReprojection = false;
+  _Settings._TemporalMaxHistory = 8;
   _Settings._Denoise = true;
-#if defined(__APPLE__)
-  _Settings._DenoisingMethod = 2; // Edge-Aware GPU shader denoiser (OIDN is slow on macOS CPU)
-#elif defined(RTRT_HAS_OIDN)
-  _Settings._DenoisingMethod = 3; // OIDN (AI)
-#else
-  _Settings._DenoisingMethod = 2; // Edge-Aware GPU shader denoiser
-#endif
-  _Settings._NbSamplesPerPixel = 1;
+  _Settings._DenoisingMethod = 2; // Edge-Aware G-Buffer Guided GPU denoiser (real-time 60+ FPS)
+  _Settings._NbSamplesPerPixel = 5;
   _Settings._Bounces = 2;
   _Settings._LowResRatio = 1.f;
 }
@@ -439,6 +435,7 @@ TetrisGameApp::~TetrisGameApp()
   if ( _Scene )
   {
     _Preferences.CaptureFrom( _Settings, &_Audio );
+    _Preferences._PathTracerSpp = _Settings._NbSamplesPerPixel;
     _Preferences.CaptureFromTetris( _SceneManager, _HandlingConfig, _GameLogic[0], _RendererMode );
     _Preferences.SaveToFile( TetrisPreferences::GetDefaultFilePath() );
   }
@@ -1430,6 +1427,7 @@ int TetrisGameApp::InitializeRenderer()
 
   _Renderer.reset(newRenderer);
   _Renderer->Initialize();
+  _DirtyTrackingValid = false;
 
   return 0;
 }
@@ -1804,8 +1802,8 @@ int TetrisGameApp::UpdateGame( float iDeltaTime )
 
       if ( !_Hud.IsSettingsOpen() && !_GameLogic[0].IsPaused() && !_GameLogic[0].IsGameOver() )
       {
-        const float curTime = static_cast<float>(glfwGetTime());
-        _SceneManager.UpdateBackgroundMotion(_Settings, curTime);
+        _SceneManager.AdvanceCameraMotionTime(iDeltaTime);
+        _SceneManager.UpdateBackgroundMotion(_Settings, _SceneManager.GetCameraMotionTime());
       }
 
       _SceneManager.SyncScene(*_Scene, _GameLogic, 1, iDeltaTime);
@@ -1959,8 +1957,8 @@ int TetrisGameApp::UpdateGame( float iDeltaTime )
 
       if ( !_RoundResolved )
       {
-        const float curTime = static_cast<float>(glfwGetTime());
-        _SceneManager.UpdateBackgroundMotion(_Settings, curTime);
+        _SceneManager.AdvanceCameraMotionTime(iDeltaTime);
+        _SceneManager.UpdateBackgroundMotion(_Settings, _SceneManager.GetCameraMotionTime());
       }
 
       _SceneManager.SyncScene(*_Scene, _GameLogic, 2, iDeltaTime);
@@ -2078,8 +2076,8 @@ int TetrisGameApp::UpdateGame( float iDeltaTime )
 
       if ( !_Hud.IsSettingsOpen() && !_GameLogic[0].IsPaused() && !_RoundResolved )
       {
-        const float curTime = static_cast<float>(glfwGetTime());
-        _SceneManager.UpdateBackgroundMotion(_Settings, curTime);
+        _SceneManager.AdvanceCameraMotionTime(iDeltaTime);
+        _SceneManager.UpdateBackgroundMotion(_Settings, _SceneManager.GetCameraMotionTime());
       }
 
       _SceneManager.SyncScene(*_Scene, _GameLogic, 2, iDeltaTime);
@@ -2102,11 +2100,76 @@ int TetrisGameApp::UpdateGame( float iDeltaTime )
   }
   _KeyInput.ClearLastEvents();
 
-  if ( _Renderer )
+  if ( _Renderer && _Scene )
   {
-    _Renderer->Notify(DirtyState::SceneCamera);
-    _Renderer->Notify(DirtyState::SceneInstances);
-    _Renderer->Notify(DirtyState::SceneLights);
+    auto fnvMixBytes = []( uint64_t & ioHash, const void * iData, size_t iSize )
+    {
+      const uint8_t * bytes = static_cast<const uint8_t *>(iData);
+      for ( size_t i = 0u; i < iSize; ++i )
+      {
+        ioHash ^= static_cast<uint64_t>(bytes[i]);
+        ioHash *= 1099511628211ull;
+      }
+    };
+
+    const Camera & cam = _Scene->GetCamera();
+    const Vec3  curCamPos = cam.GetPos();
+    const Vec3  curCamFwd = cam.GetForward();
+    const Vec3  curCamUp  = cam.GetUp();
+    const float curCamFov = cam.GetFOV();
+
+    const bool cameraChanged = !_DirtyTrackingValid
+      || ( glm::length(curCamPos - _LastCamPos) > 1e-5f )
+      || ( glm::length(curCamFwd - _LastCamForward) > 1e-5f )
+      || ( glm::length(curCamUp  - _LastCamUp) > 1e-5f )
+      || ( std::abs(curCamFov - _LastCamFov) > 1e-5f );
+
+    uint64_t instHash = 14695981039346656037ull;
+    const auto & instances = _Scene->GetMeshInstances();
+    for ( const MeshInstance & inst : instances )
+    {
+      const uint8_t vis = inst._Visible ? 1u : 0u;
+      fnvMixBytes(instHash, &vis, sizeof(vis));
+      fnvMixBytes(instHash, &inst._MaterialID, sizeof(inst._MaterialID));
+      fnvMixBytes(instHash, &inst._Transform[0][0], sizeof(Mat4x4));
+    }
+    const bool instancesChanged = !_DirtyTrackingValid
+      || ( instances.size() != _LastInstancesCount )
+      || ( instHash != _LastInstancesHash );
+
+    uint64_t lightHash = 14695981039346656037ull;
+    const int nbLights = _Scene->GetNbLights();
+    for ( int li = 0; li < nbLights; ++li )
+    {
+      const Light * light = _Scene->GetLight(li);
+      if ( !light )
+        continue;
+      fnvMixBytes(lightHash, &light->_Pos, sizeof(light->_Pos));
+      fnvMixBytes(lightHash, &light->_Emission, sizeof(light->_Emission));
+      fnvMixBytes(lightHash, &light->_Intensity, sizeof(light->_Intensity));
+      fnvMixBytes(lightHash, &light->_Type, sizeof(light->_Type));
+      fnvMixBytes(lightHash, &light->_Radius, sizeof(light->_Radius));
+    }
+    const bool lightsChanged = !_DirtyTrackingValid
+      || ( static_cast<size_t>(nbLights) != _LastLightsCount )
+      || ( lightHash != _LastLightsHash );
+
+    if ( cameraChanged )
+      _Renderer->Notify(DirtyState::SceneCamera);
+    if ( instancesChanged )
+      _Renderer->Notify(DirtyState::SceneInstances);
+    if ( lightsChanged )
+      _Renderer->Notify(DirtyState::SceneLights);
+
+    _LastCamPos         = curCamPos;
+    _LastCamForward     = curCamFwd;
+    _LastCamUp          = curCamUp;
+    _LastCamFov         = curCamFov;
+    _LastInstancesHash  = instHash;
+    _LastInstancesCount = instances.size();
+    _LastLightsHash     = lightHash;
+    _LastLightsCount    = static_cast<size_t>(nbLights);
+    _DirtyTrackingValid = true;
   }
 
   return 0;
@@ -2166,8 +2229,6 @@ int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
 
   if ( 0 != InitializeScene() )
     return 1;
-  if ( 0 != InitializeRenderer() )
-    return 1;
 
   _Audio.Initialize();
   InitializeSoundBank();
@@ -2175,12 +2236,14 @@ int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
   if ( _Preferences.LoadFromFile( TetrisPreferences::GetDefaultFilePath() ) )
   {
     _Preferences.ApplyTo( _Settings, &_Audio );
+    _Settings._NbSamplesPerPixel = std::clamp( _Preferences._PathTracerSpp, 1, 16 );
     _Preferences.ApplyToTetris( _SceneManager, *_Scene, _HandlingConfig, _GameLogic[0], _RendererMode );
-    if ( _Preferences._RendererMode != TetrisRendererMode::Deferred )
-      SetRendererMode( _Preferences._RendererMode );
     if ( _Preferences._FullScreen && _MainWindow && ( _SmokeFrameLimit == 0u ) && _CapturePath.empty() )
       SetFullscreen( true );
   }
+
+  if ( 0 != InitializeRenderer() )
+    return 1;
 
   SyncFramebufferResolution(true);
   _LastTime = glfwGetTime();

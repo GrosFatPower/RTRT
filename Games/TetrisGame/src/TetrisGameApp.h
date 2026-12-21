@@ -191,6 +191,17 @@ protected:
   Render::VulkanDeferredRenderer *       _VkDeferredPtr     = nullptr;
   Render::VulkanPathTracerRenderer *     _VkPathTracerPtr   = nullptr;
   Render::SoftwareBlitPass *             _VkSoftwareBlitPtr = nullptr;
+
+  // Smart dirty tracking for PathTracer temporal accumulation
+  bool     _DirtyTrackingValid = false;
+  Vec3     _LastCamPos         = Vec3(0.0f);
+  Vec3     _LastCamForward     = Vec3(0.0f, 0.0f, -1.0f);
+  Vec3     _LastCamUp          = Vec3(0.0f, 1.0f, 0.0f);
+  float    _LastCamFov         = 0.0f;
+  uint64_t _LastInstancesHash  = 0u;
+  size_t   _LastInstancesCount = 0u;
+  uint64_t _LastLightsHash     = 0u;
+  size_t   _LastLightsCount    = 0u;
 };
 
 }

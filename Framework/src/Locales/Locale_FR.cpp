@@ -181,7 +181,9 @@ static const LocStringEntry s_FrenchEntries[] =
   { LocId::Option_MaxBounces, "Option_MaxBounces", "Nombre max de rebonds" },
   { LocId::Option_SamplesPerPixel, "Option_SamplesPerPixel", "Échantillons par pixel (SPP)" },
   { LocId::Option_Accumulation, "Option_Accumulation", "Accumulation temporelle" },
-  { LocId::Option_Denoiser, "Option_Denoiser", "Débruitage spatial en ondelettes" },
+  { LocId::Option_TemporalReprojection, "Option_TemporalReprojection", "Reprojection temporelle" },
+  { LocId::Option_TemporalHistory, "Option_TemporalHistory", "Images d'historique temporel" },
+  { LocId::Option_Denoiser, "Option_Denoiser", "Débruitage" },
   { LocId::Option_SoftwareFeatures, "Option_SoftwareFeatures", "Rasteriseur logiciel CPU" },
   { LocId::Option_TiledRendering, "Option_TiledRendering", "Rendu par blocs multithreadé" },
 
@@ -284,7 +286,7 @@ static const LocStringEntry s_FrenchEntries[] =
   { LocId::Fps_Key_ToggleFreeLook, "Fps_Key_ToggleFreeLook", "Basculer caméra libre" },
   { LocId::Fps_Key_MapEditor, "Fps_Key_MapEditor", "Éditeur de carte" },
   { LocId::Fps_Key_DevPanels, "Fps_Key_DevPanels", "Panneaux développeur" },
-  { LocId::Fps_Key_SwitchRenderer, "Fps_Key_SwitchRenderer", "Différé / Logiciel" },
+  { LocId::Fps_Key_SwitchRenderer, "Fps_Key_SwitchRenderer", "Différé / Path Tracer / Logiciel" },
   { LocId::Fps_Key_PhotoMode, "Fps_Key_PhotoMode", "Mode Photo (Path Tracer)" },
 
   // FPS Game - Pause Modal
@@ -340,6 +342,7 @@ static const LocStringEntry s_FrenchEntries[] =
   { LocId::Fps_Hud_Hint, "Fps_Hud_Hint", "[ÉCHAP] Pause   [L] Mode Photo   [F1] Options   [F3] Éditeur" },
   { LocId::Fps_Renderer_Software, "Fps_Renderer_Software", "Rasteriseur Logiciel (CPU SIMD)" },
   { LocId::Fps_Renderer_Deferred, "Fps_Renderer_Deferred", "Rendu Différé (PBR Temps Réel)" },
+  { LocId::Fps_Renderer_PathTracer, "Fps_Renderer_PathTracer", "Path Tracer (Ray Tracing GPU)" },
 
   // FPS Game - Menu Bar
   { LocId::Fps_Bar_File, "Fps_Bar_File", "Fichier" },

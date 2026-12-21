@@ -207,6 +207,8 @@ enum class LocId : uint32_t
   Option_MaxBounces,
   Option_SamplesPerPixel,
   Option_Accumulation,
+  Option_TemporalReprojection,
+  Option_TemporalHistory,
   Option_Denoiser,
   Option_SoftwareFeatures,
   Option_TiledRendering,
@@ -366,6 +368,7 @@ enum class LocId : uint32_t
   Fps_Hud_Hint,
   Fps_Renderer_Software,
   Fps_Renderer_Deferred,
+  Fps_Renderer_PathTracer,
 
   // FPS Game - Menu Bar
   Fps_Bar_File,

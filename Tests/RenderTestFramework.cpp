@@ -1544,6 +1544,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("vulkan_pathtracer_oidn_denoise", []() { return TestVulkanPathTracerOidnDenoise(); }) )
     return 1;
 
+  if ( !RunUnitTest("vulkan_pathtracer_temporal_reprojection", []() { return TestVulkanPathTracerTemporalReprojection(); }) )
+    return 1;
+
   if ( !RunUnitTest("vulkan_hybrid_rt_deferred_shadows_and_denoise", []() { return TestVulkanHybridRtDeferredShadowsAndDenoise(); }) )
     return 1;
 

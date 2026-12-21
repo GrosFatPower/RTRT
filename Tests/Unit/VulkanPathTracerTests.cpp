@@ -279,5 +279,123 @@ bool TestVulkanPathTracerOidnDenoise()
   return true;
 }
 
+bool TestVulkanPathTracerTemporalReprojection()
+{
+  Gpu::Device device;
+  Gpu::DeviceCreateInfo ci;
+  ci._AppName  = "RTRT_PathTracerTemporalReprojTest";
+  ci._Headless = true;
+  if ( !device.Initialize(ci) )
+    return false;
+
+  Gpu::SlangCompiler compiler;
+  if ( !compiler.Initialize() )
+    return false;
+
+  Render::GpuScene gpuScene;
+  Render::GpuAccelStruct accel;
+  Render::PathTracerPipeline pt;
+  if ( !gpuScene.Initialize(device, &compiler) || !accel.Initialize(device) || !pt.Initialize(device, &compiler) )
+    return false;
+
+  Assets::Registry registry;
+  World::EntityWorld world;
+  Render::Extractor extractor;
+  if ( !BuildPathTracerTestScene(registry, world, extractor, gpuScene, accel) )
+    return false;
+
+  Render::PathTracerCameraData cam;
+  cam._CameraPos     = Vec3(0.0f, 0.0f, 3.0f);
+  cam._CameraForward = Vec3(0.0f, 0.0f, -1.0f);
+  cam._CameraRight   = Vec3(1.0f, 0.0f, 0.0f);
+  cam._CameraUp      = Vec3(0.0f, 1.0f, 0.0f);
+  cam._FovYDegrees   = 60.0f;
+
+  Render::PathTracerSettings settings;
+  settings._Backend              = Render::RayTraceBackend::Auto;
+  settings._MaxBounces           = 2u;
+  settings._SamplesPerFrame      = 1u;
+  settings._TemporalReprojection = true;
+  settings._TemporalMaxHistory   = 8u;
+
+  constexpr uint32_t kW = 64u;
+  constexpr uint32_t kH = 64u;
+
+  auto runOneFrame = [&]( const Render::PathTracerCameraData & iCam ) -> bool
+  {
+    Gpu::RenderGraph graph;
+    if ( !pt.RecordFrame(graph, gpuScene, accel, iCam, settings, kW, kH) )
+      return false;
+    graph.AddTransferPass(
+      "PrepareReadback",
+      { Gpu::PassResourceAccess::ReadBuffer(pt.GetAccumRadianceBuffer(), Gpu::ResourceState::TransferSrc) },
+      []( Gpu::CommandList & ) {});
+    graph.Compile();
+    return device.ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+      graph.Execute(device, ioCmd, false);
+    });
+  };
+
+  // Frame 0: initial camera
+  if ( !runOneFrame(cam) )
+    return false;
+
+  // Frame 1: translate camera horizontally -> should reproject overlapping pixels
+  cam._CameraPos.x += 0.15f;
+  if ( !runOneFrame(cam) )
+    return false;
+
+  const size_t pixelCount = static_cast<size_t>(kW) * static_cast<size_t>(kH);
+  std::vector<float> buf(pixelCount * 4u, 0.0f);
+  if ( !device.ReadbackBuffer(pt.GetAccumRadianceBuffer(), buf.data(), buf.size() * sizeof(float)) )
+    return false;
+
+  size_t reprojectedCount = 0u;
+  for ( size_t i = 0u; i < pixelCount; ++i )
+  {
+    if ( !std::isfinite(buf[i * 4u + 0u]) || !std::isfinite(buf[i * 4u + 1u]) || !std::isfinite(buf[i * 4u + 2u]) || !std::isfinite(buf[i * 4u + 3u]) )
+    {
+      std::cerr << "Unit test failed: non-finite value in reprojected PathTracer buffer." << std::endl;
+      return false;
+    }
+    if ( buf[i * 4u + 3u] > 1.5f )
+      ++reprojectedCount;
+  }
+
+  if ( reprojectedCount < ( pixelCount / 4u ) )
+  {
+    std::cerr << "Unit test failed: expected >= 25% reprojected pixels after camera shift, got "
+              << reprojectedCount << " / " << pixelCount << std::endl;
+    return false;
+  }
+
+  // Frame 2: static camera -> history should grow further (> 2.5)
+  if ( !runOneFrame(cam) )
+    return false;
+
+  if ( !device.ReadbackBuffer(pt.GetAccumRadianceBuffer(), buf.data(), buf.size() * sizeof(float)) )
+    return false;
+
+  size_t convergedCount = 0u;
+  for ( size_t i = 0u; i < pixelCount; ++i )
+  {
+    if ( buf[i * 4u + 3u] > 2.5f )
+      ++convergedCount;
+  }
+
+  if ( convergedCount < ( pixelCount / 4u ) )
+  {
+    std::cerr << "Unit test failed: expected static history growth (> 2.5), got "
+              << convergedCount << " / " << pixelCount << std::endl;
+    return false;
+  }
+
+  pt.Shutdown();
+  accel.Shutdown();
+  gpuScene.Shutdown();
+  device.Shutdown();
+  return true;
+}
+
 } // namespace Tests
 } // namespace RTRT

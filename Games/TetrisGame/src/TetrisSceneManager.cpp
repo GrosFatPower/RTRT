@@ -1427,7 +1427,7 @@ int TetrisSceneManager::SyncCamera( Scene & ioScene, const TetrisGameLogic * iLo
   const Vec3 lookAtTarget(0.0f, kBoardVisibleHeight * 0.5f, 0.0f);
   const int numPlayers = MathUtil::Clamp(iNumPlayers, 1, 2);
 
-  const float curTime = static_cast<float>(glfwGetTime());
+  const float curTime = _CameraMotionTime;
 
   float shake = iLogics[0].GetScreenShakeImpulse();
   if ( numPlayers >= 2 )

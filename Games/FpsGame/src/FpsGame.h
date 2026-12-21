@@ -30,6 +30,7 @@ struct FpsMapPropCollider;
 enum class FpsRendererMode
 {
   Deferred = 0,
+  PathTracer,
   Software
 };
 

@@ -130,9 +130,11 @@ struct PathTracerSettings
   bool               _AutoScale             = false;
   bool               _RussianRoulette       = true;
   bool               _Accumulate            = true;
+  bool               _TemporalReprojection  = false;
   bool               _Denoise               = false;
   int                _Bounces               = 1;
   int                _NbSamplesPerPixel     = 1;
+  int                _TemporalMaxHistory    = 8;
   float              _LowResRatio           = 0.1f;
   PathTracerDenoiser _Denoiser              = PathTracerDenoiser::Bilateral;
   float              _DenoiserThreshold     = 0.05f;
@@ -236,9 +238,11 @@ struct RenderConfig
     cfg._PathTracer._AutoScale             = iLegacy._AutoScale;
     cfg._PathTracer._RussianRoulette       = iLegacy._RussianRoulette;
     cfg._PathTracer._Accumulate            = iLegacy._Accumulate;
+    cfg._PathTracer._TemporalReprojection  = iLegacy._TemporalReprojection;
     cfg._PathTracer._Denoise               = iLegacy._Denoise;
     cfg._PathTracer._Bounces               = iLegacy._Bounces;
     cfg._PathTracer._NbSamplesPerPixel     = iLegacy._NbSamplesPerPixel;
+    cfg._PathTracer._TemporalMaxHistory    = iLegacy._TemporalMaxHistory;
     cfg._PathTracer._LowResRatio           = iLegacy._LowResRatio;
     cfg._PathTracer._Denoiser              = static_cast<PathTracerDenoiser>(iLegacy._DenoisingMethod);
     cfg._PathTracer._DenoiserThreshold     = iLegacy._DenoiserThreshold;
@@ -325,9 +329,11 @@ struct RenderConfig
     oLegacy._AutoScale               = _PathTracer._AutoScale;
     oLegacy._RussianRoulette         = _PathTracer._RussianRoulette;
     oLegacy._Accumulate              = _PathTracer._Accumulate;
+    oLegacy._TemporalReprojection    = _PathTracer._TemporalReprojection;
     oLegacy._Denoise                 = _PathTracer._Denoise;
     oLegacy._Bounces                 = _PathTracer._Bounces;
     oLegacy._NbSamplesPerPixel       = _PathTracer._NbSamplesPerPixel;
+    oLegacy._TemporalMaxHistory      = _PathTracer._TemporalMaxHistory;
     oLegacy._LowResRatio             = _PathTracer._LowResRatio;
     oLegacy._DenoisingMethod         = static_cast<unsigned int>(_PathTracer._Denoiser);
     oLegacy._DenoiserThreshold       = _PathTracer._DenoiserThreshold;

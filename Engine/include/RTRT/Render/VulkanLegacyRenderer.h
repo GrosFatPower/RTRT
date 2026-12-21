@@ -180,11 +180,13 @@ private:
   VulkanSceneBridge & _Bridge;
   PathTracerPipeline  _Pipeline;
   RayTraceBackend     _RtBackend          = RayTraceBackend::Auto;
-  bool                _PauseAccumulation  = false;
-  bool                _WantOidnAfterFrame = false;
-  int                 _LastBounces        = -1;
-  int                 _LastSpp            = -1;
-  float               _LastSkyRot         = 0.0f;
+  bool                _PauseAccumulation        = false;
+  bool                _WantOidnAfterFrame       = false;
+  int                 _LastBounces              = -1;
+  int                 _LastSpp                  = -1;
+  float               _LastSkyRot               = 0.0f;
+  bool                _LastTemporalReproj       = false;
+  bool                _InstancesMovedThisFrame  = false;
 };
 
 } // namespace RTRT::Render

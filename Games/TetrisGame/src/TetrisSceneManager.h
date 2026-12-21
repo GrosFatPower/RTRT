@@ -72,6 +72,8 @@ public:
   float GetBoardSwayAmplitude() const { return _BoardSwayAmplitude; }
 
   void UpdateBackgroundMotion( RenderSettings & ioSettings, float iTime );
+  void AdvanceCameraMotionTime( float iDeltaTime ) { _CameraMotionTime += iDeltaTime; }
+  float GetCameraMotionTime() const { return _CameraMotionTime; }
 
   // Background / HDR Environment management
   void ApplyTitleBackground( Scene & ioScene, RenderSettings & ioSettings, Renderer * ioRenderer );
@@ -146,6 +148,7 @@ protected:
   bool                 _InGameCameraMotion   = true;
   float                _BgMotionSpeed        = 1.0f;
   float                _BoardSwayAmplitude   = 0.0f;
+  float                _CameraMotionTime     = 0.0f;
   float                _BaseSkyBoxRotation   = 0.0f;
   bool                 _RotateBgOnLevelUp    = true;
 

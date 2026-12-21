@@ -3184,7 +3184,12 @@ void FpsGameEditor::DrawSettingsPanel( FpsGameEditorContext & ioContext )
   }
 
   ImGui::Text("Mode: editor");
-  ImGui::Text("Renderer: %s", FpsRendererMode::Deferred == ioContext._GameSettings._RendererMode ? "Deferred" : "Software");
+  const char * rendererLabel = "Deferred";
+  if ( FpsRendererMode::PathTracer == ioContext._GameSettings._RendererMode )
+    rendererLabel = "Path Tracer";
+  else if ( FpsRendererMode::Software == ioContext._GameSettings._RendererMode )
+    rendererLabel = "Software";
+  ImGui::Text("Renderer: %s", rendererLabel);
   if ( !_StatusMessage.empty() )
     ImGui::TextWrapped("Status: %s", _StatusMessage.c_str());
 
@@ -3499,6 +3504,83 @@ int FpsGameEditor::DrawRenderSettingsUI( FpsGameEditorContext & ioContext )
     if ( ioContext._DeferredShowWires )
       ioContext._DebugMode |= (int)DeferredDebugModes::Wires;
     ioContext._Renderer -> SetDebugMode(ioContext._DebugMode);
+  }
+  else if ( FpsRendererMode::PathTracer == ioContext._GameSettings._RendererMode )
+  {
+    if ( ImGui::CollapsingHeader("Path Tracer", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      if ( ImGui::SliderInt("Max bounces", &ioContext._Settings._Bounces, 1, 8) )
+        notifyPersistedRenderSettingsChanged();
+      if ( ImGui::SliderInt("Samples / pixel (SPP)", &ioContext._Settings._NbSamplesPerPixel, 1, 16) )
+        notifyPersistedRenderSettingsChanged();
+      if ( ImGui::Checkbox("Temporal accumulation", &ioContext._Settings._Accumulate) )
+        ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      if ( ImGui::Checkbox("Temporal reprojection", &ioContext._Settings._TemporalReprojection) )
+        ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      if ( ioContext._Settings._Accumulate && ioContext._Settings._TemporalReprojection )
+      {
+        if ( ImGui::SliderInt("Temporal history frames", &ioContext._Settings._TemporalMaxHistory, 2, 32) )
+          ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      }
+      if ( ImGui::Checkbox("Denoiser", &ioContext._Settings._Denoise) )
+        notifyPersistedRenderSettingsChanged();
+
+      if ( ioContext._Settings._Denoise )
+      {
+#if defined(RTRT_HAS_OIDN)
+        static const char * DENOISING_METHODS[] =
+        {
+          "Bilateral (Fast Shader)",
+          "Wavelet (A-Trous)",
+          "Edge-Aware (G-Buffer Guided)",
+          "OIDN (Intel AI - Static / Export)"
+        };
+        const int methodCount = 4;
+#else
+        static const char * DENOISING_METHODS[] =
+        {
+          "Bilateral (Fast Shader)",
+          "Wavelet (A-Trous)",
+          "Edge-Aware (G-Buffer Guided)"
+        };
+        const int methodCount = 3;
+#endif
+        int denoisingMethod = MathUtil::Clamp(static_cast<int>(ioContext._Settings._DenoisingMethod), 0, methodCount - 1);
+        if ( ImGui::Combo("Denoising method", &denoisingMethod, DENOISING_METHODS, methodCount) )
+        {
+          ioContext._Settings._DenoisingMethod = static_cast<unsigned int>(denoisingMethod);
+          notifyPersistedRenderSettingsChanged();
+        }
+
+        if ( 0 == ioContext._Settings._DenoisingMethod )
+        {
+          if ( ImGui::SliderFloat("Sigma spatial", &ioContext._Settings._DenoiserSigmaSpatial, 0.1f, 10.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Sigma range", &ioContext._Settings._DenoiserSigmaRange, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+        else if ( 1 == ioContext._Settings._DenoisingMethod )
+        {
+          int waveletScale = static_cast<int>(ioContext._Settings._DenoisingWaveletScale);
+          if ( ImGui::SliderInt("Wavelet scale", &waveletScale, 1, 5) )
+          {
+            ioContext._Settings._DenoisingWaveletScale = static_cast<unsigned int>(waveletScale);
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          }
+          if ( ImGui::SliderFloat("Threshold", &ioContext._Settings._DenoiserThreshold, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+        else if ( 2 == ioContext._Settings._DenoisingMethod )
+        {
+          if ( ImGui::SliderFloat("Color phi", &ioContext._Settings._DenoiserColorPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Normal phi", &ioContext._Settings._DenoiserNormalPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Position phi", &ioContext._Settings._DenoiserPositionPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+      }
+    }
   }
   else if ( FpsRendererMode::Software == ioContext._GameSettings._RendererMode )
   {

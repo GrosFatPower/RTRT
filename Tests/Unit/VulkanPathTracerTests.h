@@ -8,6 +8,7 @@ namespace Tests
 
 bool TestVulkanPathTracerDualRtParity();
 bool TestVulkanPathTracerOidnDenoise();
+bool TestVulkanPathTracerTemporalReprojection();
 
 } // namespace Tests
 } // namespace RTRT

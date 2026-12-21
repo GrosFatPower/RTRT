@@ -40,6 +40,7 @@ struct RenderSettings
   bool         _VSync                  = true;
   bool         _FullScreen             = false;
   bool         _Accumulate            = true;                   // PathTracer
+  bool         _TemporalReprojection  = false;                  // PathTracer: SVGF-style camera-reprojected accumulation
   bool         _Denoise               = false;                  // PathTracer
   bool         _TiledRendering        = false;
   bool         _ShadowMapping         = true;                   // Deferred renderer
@@ -57,6 +58,7 @@ struct RenderSettings
   ShadingType  _ShadingType           = ShadingType::PBR;       // Raster
   int          _Bounces               = 1;                      // PathTracer
   int          _NbSamplesPerPixel     = 1;                      // PathTracer
+  int          _TemporalMaxHistory    = 8;                      // PathTracer: max reprojected history frames (2..32)
   int          _RenderScale           = 100;
   int          _ShadowMapResolution   = 1024;                   // Deferred renderer
   int          _MaxShadowCastingLights = 4;                     // Deferred renderer

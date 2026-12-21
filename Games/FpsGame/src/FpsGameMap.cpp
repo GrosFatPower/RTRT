@@ -319,6 +319,11 @@ static bool ParseRendererMode( const std::string & iToken, FpsRendererMode & oMo
     oMode = FpsRendererMode::Deferred;
     return true;
   }
+  if ( IsEqual(iToken, "pathtracer") || IsEqual(iToken, "path_tracer") )
+  {
+    oMode = FpsRendererMode::PathTracer;
+    return true;
+  }
   if ( IsEqual(iToken, "software") )
   {
     oMode = FpsRendererMode::Software;
@@ -334,6 +339,8 @@ static bool ParseRendererMode( const std::string & iToken, FpsRendererMode & oMo
 
 static const char * RendererModeName( FpsRendererMode iMode )
 {
+  if ( FpsRendererMode::PathTracer == iMode )
+    return "pathtracer";
   if ( FpsRendererMode::Software == iMode )
     return "software";
   return "deferred";

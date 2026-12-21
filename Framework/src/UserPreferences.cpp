@@ -1,6 +1,7 @@
 #include "UserPreferences.h"
 #include "PathUtils.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -24,6 +25,8 @@ void UserPreferences::ApplyTo( RenderSettings & ioSettings, AudioEngine * ioAudi
   ioSettings._Exposure               = _Exposure;
   ioSettings._Gamma                  = _Gamma;
   ioSettings._EnableSkybox           = _EnableSkybox;
+  ioSettings._TemporalReprojection   = _TemporalReprojection;
+  ioSettings._TemporalMaxHistory     = std::clamp( _TemporalMaxHistory, 2, 32 );
 
   if ( ioAudio )
   {
@@ -49,6 +52,8 @@ void UserPreferences::CaptureFrom( const RenderSettings & iSettings, const Audio
   _Exposure               = iSettings._Exposure;
   _Gamma                  = iSettings._Gamma;
   _EnableSkybox           = iSettings._EnableSkybox;
+  _TemporalReprojection   = iSettings._TemporalReprojection;
+  _TemporalMaxHistory     = std::clamp( iSettings._TemporalMaxHistory, 2, 32 );
 
   if ( iAudio )
   {
@@ -129,6 +134,10 @@ bool UserPreferences::LoadFromFile( const std::string & iFilePath )
         _Gamma = g["gamma"].get<float>();
       if ( g.contains( "enable_skybox" ) && g["enable_skybox"].is_boolean() )
         _EnableSkybox = g["enable_skybox"].get<bool>();
+      if ( g.contains( "temporal_reprojection" ) && g["temporal_reprojection"].is_boolean() )
+        _TemporalReprojection = g["temporal_reprojection"].get<bool>();
+      if ( g.contains( "temporal_max_history" ) && g["temporal_max_history"].is_number_integer() )
+        _TemporalMaxHistory = std::clamp( g["temporal_max_history"].get<int>(), 2, 32 );
     }
 
     return true;
@@ -167,8 +176,10 @@ bool UserPreferences::SaveToFile( const std::string & iFilePath ) const
     graphics["tone_mapping"]         = _ToneMapping;
     graphics["fxaa"]                 = _FXAA;
     graphics["exposure"]             = _Exposure;
-    graphics["gamma"]                = _Gamma;
-    graphics["enable_skybox"]        = _EnableSkybox;
+    graphics["gamma"]                 = _Gamma;
+    graphics["enable_skybox"]         = _EnableSkybox;
+    graphics["temporal_reprojection"] = _TemporalReprojection;
+    graphics["temporal_max_history"]  = _TemporalMaxHistory;
     root["graphics"]                 = graphics;
 
     std::ofstream file( iFilePath );

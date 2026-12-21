@@ -241,6 +241,7 @@ protected:
   uint32_t                                          _SmokeFrameLimit      = 0u;
   Render::VulkanSceneBridge                         _VkBridge;
   Render::VulkanDeferredRenderer *                  _VkDeferredPtr        = nullptr;
+  Render::VulkanPathTracerRenderer *                _VkPathTracerPtr      = nullptr;
   Render::SoftwareBlitPass *                        _VkSoftwareBlitPtr    = nullptr;
   std::unique_ptr<Render::VulkanPathTracerRenderer> _VkPhotoRenderer;
 };

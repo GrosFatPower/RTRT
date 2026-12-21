@@ -371,6 +371,16 @@ FpsGameApp::FpsGameApp( std::shared_ptr<GLFWwindow> iMainWindow, int iScreenWidt
   _Settings._ShadowMapping = true;
   _Settings._ShadowBias = 0.002f;
   _Settings._MaxShadowCastingLights = 4;
+
+  // PathTracer initial defaults (preserved across renderer hot-swaps)
+  _Settings._Accumulate = true;
+  _Settings._TemporalReprojection = false;
+  _Settings._TemporalMaxHistory = 8;
+  _Settings._Denoise = true;
+  _Settings._DenoisingMethod = 2; // Edge-Aware G-Buffer Guided GPU denoiser (real-time)
+  _Settings._NbSamplesPerPixel = 1;
+  _Settings._Bounces = 2;
+  _Settings._LowResRatio = 1.f;
 }
 
 // ----------------------------------------------------------------------------
@@ -514,7 +524,15 @@ void FpsGameApp::HandleDroppedFiles( int iCount, const char ** iPaths )
 // ----------------------------------------------------------------------------
 void FpsGameApp::ApplyRendererDefaults()
 {
-  if ( FpsRendererMode::Software == _GameSettings._RendererMode )
+  if ( FpsRendererMode::PathTracer == _GameSettings._RendererMode )
+  {
+    _Settings._LowResRatio = 1.f;
+    _Settings._TiledRendering = false;
+    _Settings._Accumulate = true;
+    if ( _Settings._DenoisingMethod >= 3u )
+      _Settings._DenoisingMethod = 2u; // Edge-Aware GPU denoiser for interactive real-time PathTracer
+  }
+  else if ( FpsRendererMode::Software == _GameSettings._RendererMode )
   {
     _Settings._NbThreads = std::max(1u, std::thread::hardware_concurrency());
     _Settings._ShadingType = ShadingType::PBR;
@@ -1283,6 +1301,7 @@ void FpsGameApp::StartPhotoCapture()
   _PhotoRenderSettings._LowResRatio = 1.f;
   _PhotoRenderSettings._TiledRendering = false;
   _PhotoRenderSettings._Accumulate = true;
+  _PhotoRenderSettings._TemporalReprojection = false;
   _PhotoRenderSettings._NbSamplesPerPixel = std::max(1, _PhotoSettings._SamplesPerPixel);
   _PhotoRenderSettings._Bounces = std::max(1, _PhotoSettings._Bounces);
   _PhotoRenderSettings._DenoisingMethod = _PhotoSettings._DenoisingMethod;
@@ -1657,9 +1676,16 @@ int FpsGameApp::InitializeRenderer()
 
   Renderer * newRenderer = nullptr;
   _VkDeferredPtr     = nullptr;
+  _VkPathTracerPtr   = nullptr;
   _VkSoftwareBlitPtr = nullptr;
 
-  if ( FpsRendererMode::Software == _GameSettings._RendererMode )
+  if ( FpsRendererMode::PathTracer == _GameSettings._RendererMode )
+  {
+    auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
+    _VkPathTracerPtr = vkPt;
+    newRenderer      = vkPt;
+  }
+  else if ( FpsRendererMode::Software == _GameSettings._RendererMode )
   {
     auto * sw = new SoftwareRasterizer(*_Scene, _Settings);
     auto blit = std::make_unique<Render::SoftwareBlitPass>();
@@ -1920,6 +1946,8 @@ int FpsGameApp::ProcessInput()
       FpsRendererMode requestedRendererMode = _GameSettings._RendererMode;
       if ( _KeyInput.IsKeyDown(GLFW_KEY_J) )
         requestedRendererMode = FpsRendererMode::Deferred;
+      else if ( _KeyInput.IsKeyDown(GLFW_KEY_I) )
+        requestedRendererMode = FpsRendererMode::PathTracer;
       else if ( _KeyInput.IsKeyDown(GLFW_KEY_K) )
         requestedRendererMode = FpsRendererMode::Software;
 
@@ -2080,6 +2108,8 @@ int FpsGameApp::ProcessInput()
     FpsRendererMode requestedRendererMode = _GameSettings._RendererMode;
     if ( _KeyInput.IsKeyDown(GLFW_KEY_J) )
       requestedRendererMode = FpsRendererMode::Deferred;
+    else if ( _KeyInput.IsKeyDown(GLFW_KEY_I) )
+      requestedRendererMode = FpsRendererMode::PathTracer;
     else if ( _KeyInput.IsKeyDown(GLFW_KEY_K) )
       requestedRendererMode = FpsRendererMode::Software;
 
@@ -2439,6 +2469,11 @@ int FpsGameApp::DrawMainMenuBar()
       && ( FpsRendererMode::Deferred != _GameSettings._RendererMode ) )
     {
       SetRendererMode(FpsRendererMode::Deferred);
+    }
+    if ( ImGui::MenuItem(Loc::Tr(LocId::Fps_Renderer_PathTracer), nullptr, FpsRendererMode::PathTracer == _GameSettings._RendererMode)
+      && ( FpsRendererMode::PathTracer != _GameSettings._RendererMode ) )
+    {
+      SetRendererMode(FpsRendererMode::PathTracer);
     }
     if ( ImGui::MenuItem(Loc::Tr(LocId::Fps_Renderer_Software), nullptr, FpsRendererMode::Software == _GameSettings._RendererMode)
       && ( FpsRendererMode::Software != _GameSettings._RendererMode ) )
@@ -3153,6 +3188,10 @@ void FpsGameApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderG
   {
     _VkPhotoRenderer->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
   }
+  else if ( ( FpsRendererMode::PathTracer == _GameSettings._RendererMode ) && _VkPathTracerPtr )
+  {
+    _VkPathTracerPtr->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
+  }
   else if ( ( FpsRendererMode::Software == _GameSettings._RendererMode ) && _VkSoftwareBlitPtr )
   {
     _VkSoftwareBlitPtr->RecordBlit(ioGraph, ioContext._SwapchainImage, w, h, true);
@@ -3190,6 +3229,7 @@ void FpsGameApp::OnShutdownVulkan( Framework::AppContext & ioContext )
 
   _VkPhotoRenderer.reset();
   _VkDeferredPtr     = nullptr;
+  _VkPathTracerPtr   = nullptr;
   _VkSoftwareBlitPtr = nullptr;
   _Renderer.reset();
   _VkBridge.Shutdown();

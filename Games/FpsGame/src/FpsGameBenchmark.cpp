@@ -560,8 +560,9 @@ const char * FpsGameBenchmark::GetRendererName( FpsRendererMode iRendererMode )
 {
   switch ( iRendererMode )
   {
-  case FpsRendererMode::Deferred: return "Deferred";
-  case FpsRendererMode::Software: return "Software";
+  case FpsRendererMode::Deferred:   return "Deferred";
+  case FpsRendererMode::PathTracer: return "PathTracer";
+  case FpsRendererMode::Software:   return "Software";
   }
   return "Unknown";
 }

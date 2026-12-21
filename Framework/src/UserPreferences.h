@@ -40,6 +40,8 @@ struct UserPreferences
   float            _Exposure               = 1.5f;
   float            _Gamma                  = 2.0f;
   bool             _EnableSkybox           = true;
+  bool             _TemporalReprojection   = false;
+  int              _TemporalMaxHistory     = 8;
 
   // Sync to/from runtime systems
   void ApplyTo( RenderSettings & ioSettings, AudioEngine * ioAudio = nullptr ) const;

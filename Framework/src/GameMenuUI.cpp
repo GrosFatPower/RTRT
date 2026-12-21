@@ -1198,10 +1198,17 @@ void DrawSharedRendererSettings( Scene & ioScene,
     ImGui::Separator();
     ImGui::TextDisabled("%s", Loc::Tr(LocId::Option_PathTracerFeatures));
     settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_MaxBounces), &ioSettings._Bounces, 1, 8);
-    settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_SamplesPerPixel), &ioSettings._NbSamplesPerPixel, 1, 8);
+    settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_SamplesPerPixel), &ioSettings._NbSamplesPerPixel, 1, 16);
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Accumulation), &ioSettings._Accumulate);
     ImGui::SameLine();
+    settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_TemporalReprojection), &ioSettings._TemporalReprojection);
+    ImGui::SameLine();
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Denoiser), &ioSettings._Denoise);
+
+    if ( ioSettings._Accumulate && ioSettings._TemporalReprojection )
+    {
+      settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_TemporalHistory), &ioSettings._TemporalMaxHistory, 2, 32);
+    }
 
     if ( ioSettings._Denoise )
     {
@@ -1211,7 +1218,7 @@ void DrawSharedRendererSettings( Scene & ioScene,
         "Bilateral (Fast Shader)",
         "Wavelet (A-Trous)",
         "Edge-Aware (G-Buffer Guided)",
-        "OIDN (Intel AI Denoiser)"
+        "OIDN (Intel AI - Static / Export)"
       };
       const int methodCount = 4;
 #else
