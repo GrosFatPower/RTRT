@@ -86,8 +86,32 @@ struct alignas(16) PathTracerParamsGpu
   float    _CameraFar             = 500.0f;
   uint32_t _Pad0                  = 0u;
   uint32_t _Pad1                  = 0u;
+
+  uint32_t _OceanHasWater         = 0u;
+  uint32_t _OceanNormFoamTexIdx0  = 0xFFFFFFFFu;
+  uint32_t _OceanNormFoamTexIdx1  = 0xFFFFFFFFu;
+  uint32_t _OceanRepeatSamplerIdx = 0u;
+
+  float    _OceanPatchSize0       = 64.0f;
+  float    _OceanPatchSize1       = 17.28f;
+  float    _OceanTime             = 0.0f;
+  float    _OceanRoughness        = 0.06f;
+
+  float    _OceanShallowColor[3]  = { 0.14f, 0.48f, 0.52f };
+  float    _OceanIOR              = 1.333f;
+
+  float    _OceanDeepColor[3]     = { 0.02f, 0.10f, 0.18f };
+  float    _OceanFoamThreshold    = 0.25f;
+
+  float    _OceanAbsorption[3]    = { 0.45f, 0.12f, 0.08f };
+  float    _OceanFoamShoreDepth   = 1.20f;
+
+  float    _OceanDepthFade        = 1.50f;
+  float    _OceanPad0             = 0.0f;
+  float    _OceanPad1             = 0.0f;
+  float    _OceanPad2             = 0.0f;
 };
-static_assert(sizeof(PathTracerParamsGpu) == 352u, "PathTracerParamsGpu layout check");
+static_assert(sizeof(PathTracerParamsGpu) == 448u, "PathTracerParamsGpu layout check");
 
 struct PackDlssPush
 {
@@ -579,7 +603,8 @@ bool PathTracerPipeline::RecordFrame(
   const PathTracerCameraData & iCamera,
   const PathTracerSettings &   iSettings,
   uint32_t                     iWidth,
-  uint32_t                     iHeight )
+  uint32_t                     iHeight,
+  OceanSimulation *            iOcean )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -687,6 +712,46 @@ bool PathTracerPipeline::RecordFrame(
   params._CameraNear             = std::max(0.001f, iSettings._CameraNear);
   params._CameraFar              = std::max(params._CameraNear + 1.0f, iSettings._CameraFar);
 
+  OceanSurfaceGpuInfo oceanInfo;
+  const RTRT::WaterSurface * activeWater = nullptr;
+  for ( const RTRT::WaterSurface & ws : iScene.GetWaterSurfaces() )
+  {
+    if ( ws._Enabled )
+    {
+      activeWater = &ws;
+      break;
+    }
+  }
+  if ( activeWater && iOcean && iOcean->IsInitialized() && iOcean->RecordUpdate(ioGraph, *activeWater) )
+  {
+    oceanInfo = iOcean->GetGpuInfo();
+    if ( oceanInfo._Valid )
+    {
+      const RTRT::WaterSettings & ws = activeWater->_Settings;
+      params._OceanHasWater         = 1u;
+      params._OceanNormFoamTexIdx0  = oceanInfo._NormalFoamTexIdx[0];
+      params._OceanNormFoamTexIdx1  = oceanInfo._NormalFoamTexIdx[1];
+      params._OceanRepeatSamplerIdx = oceanInfo._RepeatSamplerIdx;
+      params._OceanPatchSize0       = oceanInfo._PatchSize[0];
+      params._OceanPatchSize1       = oceanInfo._PatchSize[1];
+      params._OceanTime             = activeWater->_SimulationTime;
+      params._OceanRoughness        = ws._Roughness;
+      params._OceanShallowColor[0]  = ws._ShallowColor.x;
+      params._OceanShallowColor[1]  = ws._ShallowColor.y;
+      params._OceanShallowColor[2]  = ws._ShallowColor.z;
+      params._OceanIOR              = ws._IOR;
+      params._OceanDeepColor[0]     = ws._DeepColor.x;
+      params._OceanDeepColor[1]     = ws._DeepColor.y;
+      params._OceanDeepColor[2]     = ws._DeepColor.z;
+      params._OceanFoamThreshold    = ws._FoamThreshold;
+      params._OceanAbsorption[0]    = ws._Absorption.x;
+      params._OceanAbsorption[1]    = ws._Absorption.y;
+      params._OceanAbsorption[2]    = ws._Absorption.z;
+      params._OceanFoamShoreDepth   = ws._FoamShoreDepth;
+      params._OceanDepthFade        = ws._DepthFade;
+    }
+  }
+
   _Device->UploadBuffer(paramsBuf, &params, sizeof(params));
 
   PathTracerPush push;
@@ -712,6 +777,11 @@ bool PathTracerPipeline::RecordFrame(
     accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(_AccumRadianceBuf[prevIdx], Gpu::ResourceState::ShaderRead));
     accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(_NormalAovBuf[prevIdx],     Gpu::ResourceState::ShaderRead));
     accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(_WorldPosAovBuf[prevIdx],   Gpu::ResourceState::ShaderRead));
+  }
+  if ( oceanInfo._Valid )
+  {
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(oceanInfo._NormalFoamTex[0], Gpu::ResourceState::ShaderRead));
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(oceanInfo._NormalFoamTex[1], Gpu::ResourceState::ShaderRead));
   }
 
   ioGraph.AddComputePass(
@@ -1146,7 +1216,8 @@ bool PathTracerPipeline::RenderToCpuImage(
   uint32_t                     iHeight,
   uint32_t                     iFrameCount,
   std::vector<float> &         oLinearRgba32f,
-  std::vector<uint8_t> *       oSrgbRgba8 )
+  std::vector<uint8_t> *       oSrgbRgba8,
+  OceanSimulation *            iOcean )
 {
   if ( !_Initialized || !_Device || ( iFrameCount == 0u ) )
     return false;
@@ -1156,7 +1227,7 @@ bool PathTracerPipeline::RenderToCpuImage(
   for ( uint32_t f = 0u; f < iFrameCount; ++f )
   {
     Gpu::RenderGraph graph;
-    if ( !RecordFrame(graph, iScene, iAccel, iCamera, iSettings, iWidth, iHeight) )
+    if ( !RecordFrame(graph, iScene, iAccel, iCamera, iSettings, iWidth, iHeight, iOcean) )
       return false;
 
     if ( f + 1u == iFrameCount )

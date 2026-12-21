@@ -151,6 +151,63 @@ struct ParamsAddrPush
   uint64_t _ParamsAddr = 0u;
 };
 
+struct OceanWaterPushParams
+{
+  uint64_t _ParamsAddr     = 0u;
+  uint32_t _CopySrcTexIdx  = 0u;
+  uint32_t _CopySamplerIdx = 0u;
+};
+static_assert(sizeof(OceanWaterPushParams) == 16u, "OceanWaterPushParams layout check");
+
+struct alignas(16) OceanWaterParamsGpu
+{
+  uint64_t _GridUvsAddr        = 0u;
+  uint64_t _LightsAddr         = 0u;
+  uint64_t _CameraAddr         = 0u;
+  uint32_t _LightCount         = 0u;
+  uint32_t _DispTexIdx0        = 0xFFFFFFFFu;
+
+  uint32_t _DispTexIdx1        = 0xFFFFFFFFu;
+  uint32_t _NormFoamTexIdx0    = 0xFFFFFFFFu;
+  uint32_t _NormFoamTexIdx1    = 0xFFFFFFFFu;
+  uint32_t _RepeatSamplerIdx   = 0u;
+
+  uint32_t _SceneColorTexIdx   = 0xFFFFFFFFu;
+  uint32_t _DepthTexIdx        = 0xFFFFFFFFu;
+  uint32_t _PointSamplerIdx    = 0u;
+  uint32_t _EnableRefraction   = 1u;
+
+  float    _WaterCenter[3]     = { 0.0f, 0.0f, 0.0f };
+  float    _WaterLevel         = 0.0f;
+
+  float    _WaterSize[2]       = { 100.0f, 100.0f };
+  float    _PatchSize0         = 64.0f;
+  float    _PatchSize1         = 17.28f;
+
+  float    _ShallowColor[3]    = { 0.14f, 0.48f, 0.52f };
+  float    _Choppiness         = 1.1f;
+
+  float    _DeepColor[3]       = { 0.02f, 0.10f, 0.18f };
+  float    _Time               = 0.0f;
+
+  float    _Absorption[3]      = { 0.45f, 0.12f, 0.08f };
+  float    _Roughness          = 0.06f;
+
+  float    _ScatterColor[3]    = { 0.04f, 0.34f, 0.36f };
+  float    _ScatterIntensity   = 0.35f;
+
+  float    _IOR                = 1.333f;
+  float    _FoamThreshold      = 0.25f;
+  float    _FoamShoreDepth     = 1.20f;
+  float    _DepthFade          = 1.50f;
+
+  float    _RefractionStrength = 0.35f;
+  float    _Pad0               = 0.0f;
+  float    _Pad1               = 0.0f;
+  float    _Pad2               = 0.0f;
+};
+static_assert(sizeof(OceanWaterParamsGpu) == 192u, "OceanWaterParamsGpu layout check");
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -397,6 +454,48 @@ bool DeferredPipeline::Initialize(
   _GiReflParamsBuffer      = makeCpuBuffer(sizeof(HybridGiReflParamsGpu));
   _TransparentParamsBuffer = makeCpuBuffer(sizeof(TransparentParamsGpu));
 
+  // 5b. Ocean Water Copy + Displaced Grid Pipelines
+  {
+    const auto copyVs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "CopyVSMain", Gpu::ShaderStage::Vertex, searchPaths);
+    const auto copyFs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "CopyFSMain", Gpu::ShaderStage::Fragment, searchPaths);
+    const auto oceanVs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
+    const auto oceanFs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
+    if ( copyVs._Success && copyFs._Success && oceanVs._Success && oceanFs._Success )
+    {
+      Gpu::GraphicsPipelineDesc copyDesc;
+      copyDesc._VertexSpirv      = copyVs._Spirv;
+      copyDesc._FragmentSpirv    = copyFs._Spirv;
+      copyDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
+      copyDesc._CullMode         = Gpu::CullMode::None;
+      copyDesc._DepthTestEnable  = false;
+      copyDesc._DepthWriteEnable = false;
+      copyDesc._PushConstantSize = sizeof(OceanWaterPushParams);
+      copyDesc._UseBindlessSet   = true;
+      copyDesc._DebugName        = "Deferred_OceanCopy";
+      _OceanCopyPipeline = _Device->CreateGraphicsPipeline(copyDesc, oError);
+
+      Gpu::GraphicsPipelineDesc oceanDesc;
+      oceanDesc._VertexSpirv      = oceanVs._Spirv;
+      oceanDesc._FragmentSpirv    = oceanFs._Spirv;
+      oceanDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
+      oceanDesc._CullMode         = Gpu::CullMode::None;
+      oceanDesc._DepthTestEnable  = false;
+      oceanDesc._DepthWriteEnable = false;
+      oceanDesc._BlendMode        = Gpu::BlendMode::PremultipliedAlpha;
+      oceanDesc._PushConstantSize = sizeof(OceanWaterPushParams);
+      oceanDesc._UseBindlessSet   = true;
+      oceanDesc._DebugName        = "Deferred_OceanWater";
+      _OceanWaterPipeline = _Device->CreateGraphicsPipeline(oceanDesc, oError);
+    }
+
+    Gpu::BufferDesc obd;
+    obd._Size        = sizeof(OceanWaterParamsGpu);
+    obd._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
+    obd._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
+    obd._DebugName   = "Deferred_OceanParams";
+    _OceanParamsBuffer = _Device->CreateBuffer(obd);
+  }
+
   Gpu::SamplerDesc sampDesc;
   sampDesc._MinFilter = Gpu::FilterMode::Nearest;
   sampDesc._MagFilter = Gpu::FilterMode::Nearest;
@@ -427,6 +526,8 @@ void DeferredPipeline::Shutdown()
     if ( _LightingPipeline.IsValid() )           _Device->DestroyPipeline(_LightingPipeline);
     if ( _TransparentComputePipe.IsValid() )     _Device->DestroyPipeline(_TransparentComputePipe);
     if ( _TransparentHwPipe.IsValid() )          _Device->DestroyPipeline(_TransparentHwPipe);
+    if ( _OceanCopyPipeline.IsValid() )          _Device->DestroyPipeline(_OceanCopyPipeline);
+    if ( _OceanWaterPipeline.IsValid() )         _Device->DestroyPipeline(_OceanWaterPipeline);
     if ( _PostProcessPipeline.IsValid() )        _Device->DestroyPipeline(_PostProcessPipeline);
     if ( _RtShadowComputePipe.IsValid() )        _Device->DestroyPipeline(_RtShadowComputePipe);
     if ( _RtShadowHwPipe.IsValid() )             _Device->DestroyPipeline(_RtShadowHwPipe);
@@ -437,6 +538,7 @@ void DeferredPipeline::Shutdown()
     if ( _ShadowParamsBuffer.IsValid() )         _Device->DestroyBuffer(_ShadowParamsBuffer);
     if ( _GiReflParamsBuffer.IsValid() )         _Device->DestroyBuffer(_GiReflParamsBuffer);
     if ( _TransparentParamsBuffer.IsValid() )    _Device->DestroyBuffer(_TransparentParamsBuffer);
+    if ( _OceanParamsBuffer.IsValid() )          _Device->DestroyBuffer(_OceanParamsBuffer);
     if ( _ShadowRawBuffer.IsValid() )            _Device->DestroyBuffer(_ShadowRawBuffer);
     if ( _ShadowDenoisedBuffer.IsValid() )       _Device->DestroyBuffer(_ShadowDenoisedBuffer);
     if ( _DiffuseGiRawBuffer.IsValid() )         _Device->DestroyBuffer(_DiffuseGiRawBuffer);
@@ -450,6 +552,8 @@ void DeferredPipeline::Shutdown()
   _LightingPipeline           = Gpu::PipelineHandle::Invalid();
   _TransparentComputePipe     = Gpu::PipelineHandle::Invalid();
   _TransparentHwPipe          = Gpu::PipelineHandle::Invalid();
+  _OceanCopyPipeline          = Gpu::PipelineHandle::Invalid();
+  _OceanWaterPipeline         = Gpu::PipelineHandle::Invalid();
   _PostProcessPipeline        = Gpu::PipelineHandle::Invalid();
   _RtShadowComputePipe        = Gpu::PipelineHandle::Invalid();
   _RtShadowHwPipe             = Gpu::PipelineHandle::Invalid();
@@ -460,6 +564,7 @@ void DeferredPipeline::Shutdown()
   _ShadowParamsBuffer         = Gpu::BufferHandle::Invalid();
   _GiReflParamsBuffer         = Gpu::BufferHandle::Invalid();
   _TransparentParamsBuffer    = Gpu::BufferHandle::Invalid();
+  _OceanParamsBuffer          = Gpu::BufferHandle::Invalid();
   _ShadowRawBuffer            = Gpu::BufferHandle::Invalid();
   _ShadowDenoisedBuffer       = Gpu::BufferHandle::Invalid();
   _DiffuseGiRawBuffer         = Gpu::BufferHandle::Invalid();
@@ -530,7 +635,8 @@ void DeferredPipeline::RecordFrame(
   uint32_t                       iOutputHeight,
   DlssUpscaler *                 iDlss,
   DlssMode                       iDlssMode,
-  bool                           iDlssReset )
+  bool                           iDlssReset,
+  OceanSimulation *              iOcean )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
@@ -563,6 +669,24 @@ void DeferredPipeline::RecordFrame(
 
   iScene.RecordSkinningPasses(ioGraph);
 
+  // Locate active ocean surface & record GPU FFT update when available
+  const RTRT::WaterSurface * activeWater = nullptr;
+  for ( const RTRT::WaterSurface & ws : iScene.GetWaterSurfaces() )
+  {
+    if ( ws._Enabled )
+    {
+      activeWater = &ws;
+      break;
+    }
+  }
+  const bool useOceanPass = ( activeWater != nullptr )
+    && ( iOcean != nullptr )
+    && iOcean->IsInitialized()
+    && _OceanCopyPipeline.IsValid()
+    && _OceanWaterPipeline.IsValid()
+    && _OceanParamsBuffer.IsValid()
+    && iOcean->RecordUpdate(ioGraph, *activeWater);
+
   auto makeTargetDesc = [&]( Gpu::Format iFmt, Gpu::TextureUsage iUsage, const char * iName ) {
     Gpu::TextureDesc d;
     d._Width     = iWidth;
@@ -594,6 +718,8 @@ void DeferredPipeline::RecordFrame(
     {
       const GpuInstanceData & inst = cpuInstances[idx];
       if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) || ( ( inst._Flags & 4u ) == 0u ) )
+        continue;
+      if ( useOceanPass && ( ( inst._Flags & 8u ) != 0u ) )
         continue;
 
       Vec3 localCenter(0.0f);
@@ -632,7 +758,7 @@ void DeferredPipeline::RecordFrame(
         Gpu::PassResourceAccess::WriteTexture(rtMotion,        Gpu::ResourceState::ColorAttachment),
         Gpu::PassResourceAccess::WriteTexture(rtDepth,         Gpu::ResourceState::DepthStencilWrite)
       },
-      [pipe, addr, cameraAddr, indexBuffer, instances, iWidth, iHeight,
+      [pipe, addr, cameraAddr, indexBuffer, instances, useOceanPass, iWidth, iHeight,
        rtAlbedoMetal, rtNormalRough, rtEmissionViewZ, rtMotion, rtDepth]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0; c0._Texture = rtAlbedoMetal;   c0._LoadOp = Gpu::LoadOp::Clear;
         Gpu::RenderPassColorAttachment c1; c1._Texture = rtNormalRough;   c1._LoadOp = Gpu::LoadOp::Clear;
@@ -657,6 +783,8 @@ void DeferredPipeline::RecordFrame(
           {
             const GpuInstanceData & inst = instances[idx];
             if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) || ( ( inst._Flags & 4u ) != 0u ) )
+              continue;
+            if ( useOceanPass && ( ( inst._Flags & 8u ) != 0u ) )
               continue;
 
             GBufferPushParams push;
@@ -888,6 +1016,124 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
+  // Pass 2a: Tessendorf FFT Ocean Water Pass (Displaced Grid + Beer-Lambert Refraction + Foam)
+  if ( useOceanPass )
+  {
+    const OceanSurfaceGpuInfo oceanInfo = iOcean->GetGpuInfo();
+    if ( oceanInfo._Valid && oceanInfo._GridIndexBuffer.IsValid() && ( oceanInfo._GridIndexCount > 0u ) )
+    {
+      const Gpu::TextureHandle rtOpaqueColor = ioGraph.CreateTransientTexture(
+        *_Device, "DeferredOpaqueCopy",
+        makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment, "DeferredOpaqueCopy"));
+
+      const RTRT::WaterSettings & ws = activeWater->_Settings;
+
+      OceanWaterParamsGpu op;
+      op._GridUvsAddr        = oceanInfo._GridUvBufAddr;
+      op._LightsAddr         = addr._LightsAddr;
+      op._CameraAddr         = cameraAddr;
+      op._LightCount         = addr._LightCount;
+      op._DispTexIdx0        = oceanInfo._DispTexIdx[0];
+      op._DispTexIdx1        = oceanInfo._DispTexIdx[1];
+      op._NormFoamTexIdx0    = oceanInfo._NormalFoamTexIdx[0];
+      op._NormFoamTexIdx1    = oceanInfo._NormalFoamTexIdx[1];
+      op._RepeatSamplerIdx   = oceanInfo._RepeatSamplerIdx;
+      op._SceneColorTexIdx   = _Device->GetBindlessTextureIndex(rtHdr);
+      op._DepthTexIdx        = _Device->GetBindlessTextureIndex(rtDepth);
+      op._PointSamplerIdx    = pointSamplerIdx;
+      op._EnableRefraction   = 1u;
+      op._WaterCenter[0]     = activeWater->_Center.x;
+      op._WaterCenter[1]     = activeWater->_Center.y;
+      op._WaterCenter[2]     = activeWater->_Center.z;
+      op._WaterLevel         = activeWater->_WaterLevel;
+      op._WaterSize[0]       = activeWater->_Size.x;
+      op._WaterSize[1]       = activeWater->_Size.y;
+      op._PatchSize0         = oceanInfo._PatchSize[0];
+      op._PatchSize1         = oceanInfo._PatchSize[1];
+      op._ShallowColor[0]    = ws._ShallowColor.x;
+      op._ShallowColor[1]    = ws._ShallowColor.y;
+      op._ShallowColor[2]    = ws._ShallowColor.z;
+      op._Choppiness         = ws._Choppiness;
+      op._DeepColor[0]       = ws._DeepColor.x;
+      op._DeepColor[1]       = ws._DeepColor.y;
+      op._DeepColor[2]       = ws._DeepColor.z;
+      op._Time               = activeWater->_SimulationTime;
+      op._Absorption[0]      = ws._Absorption.x;
+      op._Absorption[1]      = ws._Absorption.y;
+      op._Absorption[2]      = ws._Absorption.z;
+      op._Roughness          = ws._Roughness;
+      op._ScatterColor[0]    = ws._ScatterColor.x;
+      op._ScatterColor[1]    = ws._ScatterColor.y;
+      op._ScatterColor[2]    = ws._ScatterColor.z;
+      op._ScatterIntensity   = ws._ScatterIntensity;
+      op._IOR                = ws._IOR;
+      op._FoamThreshold      = ws._FoamThreshold;
+      op._FoamShoreDepth     = ws._FoamShoreDepth;
+      op._DepthFade          = ws._DepthFade;
+      op._RefractionStrength = ws._RefractionStrength;
+
+      op._SceneColorTexIdx = _Device->GetBindlessTextureIndex(rtOpaqueColor);
+      _Device->UploadBuffer(_OceanParamsBuffer, &op, sizeof(op));
+
+      const uint64_t opAddr = _Device->GetBufferDeviceAddress(_OceanParamsBuffer);
+      const uint32_t hdrTexIdx = _Device->GetBindlessTextureIndex(rtHdr);
+      const Gpu::PipelineHandle copyPipe   = _OceanCopyPipeline;
+      const Gpu::PipelineHandle oceanPipe  = _OceanWaterPipeline;
+      const Gpu::BufferHandle   gridIdxBuf = oceanInfo._GridIndexBuffer;
+      const uint32_t            gridIdxCnt = oceanInfo._GridIndexCount;
+
+      OceanWaterPushParams oceanPush { opAddr, hdrTexIdx, pointSamplerIdx };
+
+      ioGraph.AddGraphicsPass(
+        "Deferred_OceanCopy",
+        {
+          Gpu::PassResourceAccess::ReadTexture(rtHdr,          Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::WriteTexture(rtOpaqueColor, Gpu::ResourceState::ColorAttachment)
+        },
+        [copyPipe, oceanPush, iWidth, iHeight, rtOpaqueColor]( Gpu::CommandList & ioCmd ) {
+          Gpu::RenderPassColorAttachment c0;
+          c0._Texture = rtOpaqueColor;
+          c0._LoadOp  = Gpu::LoadOp::DontCare;
+          ioCmd.BeginRendering(iWidth, iHeight, { c0 });
+          ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
+          ioCmd.SetScissor(0, 0, iWidth, iHeight);
+          ioCmd.BindPipeline(copyPipe);
+          ioCmd.BindBindlessSet(copyPipe, 0u);
+          ioCmd.PushConstants(copyPipe, &oceanPush, sizeof(oceanPush));
+          ioCmd.Draw(3u);
+          ioCmd.EndRendering();
+        });
+
+      ioGraph.AddGraphicsPass(
+        "Deferred_OceanWater",
+        {
+          Gpu::PassResourceAccess::ReadTexture(rtOpaqueColor,             Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(rtDepth,                   Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(oceanInfo._DispTex[0],     Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(oceanInfo._DispTex[1],     Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(oceanInfo._NormalFoamTex[0], Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::ReadTexture(oceanInfo._NormalFoamTex[1], Gpu::ResourceState::ShaderRead),
+          Gpu::PassResourceAccess::WriteTexture(rtHdr,                    Gpu::ResourceState::ColorAttachment)
+        },
+        [oceanPipe, oceanPush, gridIdxBuf, gridIdxCnt, iWidth, iHeight, rtHdr]( Gpu::CommandList & ioCmd ) {
+          Gpu::RenderPassColorAttachment c0;
+          c0._Texture = rtHdr;
+          c0._LoadOp  = Gpu::LoadOp::Load;
+          c0._StoreOp = Gpu::StoreOp::Store;
+
+          ioCmd.BeginRendering(iWidth, iHeight, { c0 });
+          ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
+          ioCmd.SetScissor(0, 0, iWidth, iHeight);
+          ioCmd.BindPipeline(oceanPipe);
+          ioCmd.BindBindlessSet(oceanPipe, 0u);
+          ioCmd.BindIndexBuffer(gridIdxBuf, false, 0u);
+          ioCmd.PushConstants(oceanPipe, &oceanPush, sizeof(oceanPush));
+          ioCmd.DrawIndexed(gridIdxCnt, 1u, 0u, 0, 0u);
+          ioCmd.EndRendering();
+        });
+    }
+  }
+
   // Pass 2b: Forward Transparency & Dielectric Glass Reflection Pass (back-to-front over rtHdr)
   if ( !transparentOrder.empty() && _TransparentParamsBuffer.IsValid() )
   {
@@ -1060,7 +1306,8 @@ bool DeferredPipeline::RenderToCpuImage(
   uint32_t                       iHeight,
   std::vector<uint8_t> &         oRgba8,
   const GpuAccelStruct *         iAccel,
-  const DeferredHybridSettings * iHybrid )
+  const DeferredHybridSettings * iHybrid,
+  OceanSimulation *              iOcean )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1089,7 +1336,7 @@ bool DeferredPipeline::RenderToCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean);
   graph.AddTransferPass(
     "ReadbackCopy",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },
@@ -1124,7 +1371,8 @@ bool DeferredPipeline::RenderToLinearCpuImage(
   uint32_t                       iHeight,
   std::vector<float> &           oLinearRgba32f,
   const GpuAccelStruct *         iAccel,
-  const DeferredHybridSettings * iHybrid )
+  const DeferredHybridSettings * iHybrid,
+  OceanSimulation *              iOcean )
 {
   if ( !_Initialized || !_Device || ( _OutputFormat != Gpu::Format::RGBA32Float ) || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1154,7 +1402,7 @@ bool DeferredPipeline::RenderToLinearCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean);
   graph.AddTransferPass(
     "ReadbackCopyLinear",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },

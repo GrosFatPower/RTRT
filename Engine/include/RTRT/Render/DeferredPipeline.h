@@ -9,6 +9,7 @@
 #include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/NrdDenoiser.h"
+#include "RTRT/Render/OceanSimulation.h"
 #include "RTRT/Render/PathTracerPipeline.h"
 
 #include "MathUtil.h"
@@ -93,7 +94,8 @@ public:
     uint32_t                       iOutputHeight = 0u,
     DlssUpscaler *                 iDlss         = nullptr,
     DlssMode                       iDlssMode     = DlssMode::Off,
-    bool                           iDlssReset    = false );
+    bool                           iDlssReset    = false,
+    OceanSimulation *              iOcean        = nullptr );
 
   // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(
@@ -103,7 +105,8 @@ public:
     uint32_t                       iHeight,
     std::vector<uint8_t> &         oRgba8,
     const GpuAccelStruct *         iAccel  = nullptr,
-    const DeferredHybridSettings * iHybrid = nullptr );
+    const DeferredHybridSettings * iHybrid = nullptr,
+    OceanSimulation *              iOcean  = nullptr );
 
   // Headless linear HDR float32 readback (requires pipeline initialized with Format::RGBA32Float)
   bool RenderToLinearCpuImage(
@@ -113,7 +116,8 @@ public:
     uint32_t                       iHeight,
     std::vector<float> &           oLinearRgba32f,
     const GpuAccelStruct *         iAccel  = nullptr,
-    const DeferredHybridSettings * iHybrid = nullptr );
+    const DeferredHybridSettings * iHybrid = nullptr,
+    OceanSimulation *              iOcean  = nullptr );
 
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
 
@@ -129,6 +133,8 @@ private:
   Gpu::PipelineHandle          _LightingPipeline;
   Gpu::PipelineHandle          _TransparentComputePipe;
   Gpu::PipelineHandle          _TransparentHwPipe;
+  Gpu::PipelineHandle          _OceanCopyPipeline;
+  Gpu::PipelineHandle          _OceanWaterPipeline;
   Gpu::PipelineHandle          _PostProcessPipeline;
 
   // Dual-RT Hybrid Deferred compute pipelines
@@ -142,6 +148,7 @@ private:
   Gpu::BufferHandle            _ShadowParamsBuffer;
   Gpu::BufferHandle            _GiReflParamsBuffer;
   Gpu::BufferHandle            _TransparentParamsBuffer;
+  Gpu::BufferHandle            _OceanParamsBuffer;
 
   Gpu::BufferHandle            _ShadowRawBuffer;
   Gpu::BufferHandle            _ShadowDenoisedBuffer;

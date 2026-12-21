@@ -9,6 +9,7 @@
 #include "RTRT/Render/DlssUpscaler.h"
 #include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
+#include "RTRT/Render/OceanSimulation.h"
 #include "RTRT/Render/PathTracerPipeline.h"
 
 #include "Renderer.h"
@@ -61,6 +62,8 @@ public:
   const GpuScene &     GetGpuScene()        const { return _GpuScene; }
   GpuAccelStruct &     GetAccelStruct()           { return _Accel; }
   const GpuAccelStruct & GetAccelStruct()   const { return _Accel; }
+  OceanSimulation &    GetOceanSimulation()       { return _Ocean; }
+  const OceanSimulation & GetOceanSimulation() const { return _Ocean; }
 
 private:
 
@@ -74,6 +77,7 @@ private:
 
   GpuScene             _GpuScene;
   GpuAccelStruct       _Accel;
+  OceanSimulation      _Ocean;
 };
 
 // ----------------------------------------------------------------------------

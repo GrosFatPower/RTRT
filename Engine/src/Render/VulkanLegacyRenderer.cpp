@@ -57,6 +57,10 @@ bool VulkanSceneBridge::Initialize(
     return false;
   }
 
+  std::string oceanErr;
+  if ( !_Ocean.Initialize(iDevice, iCompiler, &oceanErr) )
+    std::cerr << "VulkanSceneBridge: OceanSimulation initialization failed (falling back to flat water): " << oceanErr << std::endl;
+
   _Initialized       = true;
   _SceneBoundOnce    = false;
   _SkinnedDirtyForRt = false;
@@ -75,6 +79,7 @@ void VulkanSceneBridge::ResetScene()
 
 void VulkanSceneBridge::Shutdown()
 {
+  _Ocean.Shutdown();
   _Accel.Shutdown();
   _GpuScene.Shutdown();
   _Device            = nullptr;
@@ -311,6 +316,8 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
   hybrid._RtBackend             = _RtBackend;
   hybrid._FrameIndex            = _FrameCounter;
 
+  _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
+
   _Pipeline.RecordFrame(
     ioGraph,
     _Bridge.GetGpuScene(),
@@ -324,7 +331,8 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
     iHeight,
     useDlss ? &_Dlss : nullptr,
     useDlss ? _Settings._DlssMode : DlssMode::Off,
-    dlssReset);
+    dlssReset,
+    &_Bridge.GetOceanSimulation());
 }
 
 int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )
@@ -347,8 +355,10 @@ int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )
   hybrid._RtBackend             = _RtBackend;
   hybrid._FrameIndex            = _FrameCounter;
 
+  _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
+
   std::vector<uint8_t> rgba8;
-  if ( !offscreenPipe.RenderToCpuImage(_Bridge.GetGpuScene(), camData, w, h, rgba8, &_Bridge.GetAccelStruct(), &hybrid) )
+  if ( !offscreenPipe.RenderToCpuImage(_Bridge.GetGpuScene(), camData, w, h, rgba8, &_Bridge.GetAccelStruct(), &hybrid, &_Bridge.GetOceanSimulation()) )
     return 1;
 
   oImage._Width  = static_cast<int>(w);
@@ -380,8 +390,10 @@ int VulkanDeferredRenderer::RenderToFile( const std::filesystem::path & iFilePat
   hybrid._RtBackend             = _RtBackend;
   hybrid._FrameIndex            = _FrameCounter;
 
+  _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
+
   std::vector<uint8_t> rgba8;
-  if ( !offscreenPipe.RenderToCpuImage(_Bridge.GetGpuScene(), camData, w, h, rgba8, &_Bridge.GetAccelStruct(), &hybrid) )
+  if ( !offscreenPipe.RenderToCpuImage(_Bridge.GetGpuScene(), camData, w, h, rgba8, &_Bridge.GetAccelStruct(), &hybrid, &_Bridge.GetOceanSimulation()) )
     return 1;
 
   stbi_flip_vertically_on_write(false);
@@ -592,6 +604,8 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
 
   const PathTracerCameraData camData = BuildCameraData(renderW, renderH);
 
+  _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
+
   if ( !_PauseAccumulation )
   {
     PathTracerSettings settings;
@@ -617,7 +631,8 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
       camData,
       settings,
       renderW,
-      renderH);
+      renderH,
+      &_Bridge.GetOceanSimulation());
   }
 
   if ( _Settings._Denoise && !useRr )

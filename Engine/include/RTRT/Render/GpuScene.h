@@ -9,6 +9,7 @@
 #include "RTRT/Render/FramePacket.h"
 #include "RTRT/Render/GpuSceneTypes.h"
 #include "RTRT/World/EntityWorld.h"
+#include "WaterSettings.h"
 
 #include <cstdint>
 #include <string>
@@ -58,6 +59,8 @@ public:
     bool &        oOutNeedFullAccelBuild,
     bool &        oOutNeedTlasUpdate );
 
+  void SyncWaterSurfaces( const RTRT::Scene & iScene );
+
   // Enqueues GPU compute skinning for active skinned instances this frame
   void RecordSkinningPasses( Gpu::RenderGraph & ioGraph );
 
@@ -79,10 +82,11 @@ public:
   uint32_t GetTextureCount()       const { return static_cast<uint32_t>(_TextureMap.size()); }
   uint32_t GetActiveSkinJobCount() const { return static_cast<uint32_t>(_PendingSkinJobs.size()); }
 
-  const std::vector<GpuInstanceData> & GetCpuInstances()   const { return _CpuInstances; }
-  const std::vector<GpuVertex>       & GetCpuVertices()    const { return _CpuVertices; }
-  const std::vector<uint32_t>        & GetCpuIndices()     const { return _CpuIndices; }
-  const std::vector<GpuMeshHeader>   & GetCpuMeshHeaders() const { return _CpuMeshHeaders; }
+  const std::vector<GpuInstanceData> &   GetCpuInstances()   const { return _CpuInstances; }
+  const std::vector<GpuVertex>       &   GetCpuVertices()    const { return _CpuVertices; }
+  const std::vector<uint32_t>        &   GetCpuIndices()     const { return _CpuIndices; }
+  const std::vector<GpuMeshHeader>   &   GetCpuMeshHeaders() const { return _CpuMeshHeaders; }
+  const std::vector<RTRT::WaterSurface> & GetWaterSurfaces() const { return _WaterSurfaces; }
 
   uint32_t GetBindlessTextureIndex( Core::TextureHandle iHandle ) const;
   uint32_t GetMeshIndex( Core::MeshHandle iHandle ) const;
@@ -153,9 +157,10 @@ private:
   std::vector<GpuMeshHeader>   _CpuMeshHeaders;
   std::vector<GpuMaterialData> _CpuMaterials;
   std::vector<GpuInstanceData> _CpuInstances;
-  std::vector<GpuLightData>    _CpuLights;
-  std::vector<Mat4x4>          _CpuBoneMatrices;
-  std::vector<SkinJob>         _PendingSkinJobs;
+  std::vector<GpuLightData>      _CpuLights;
+  std::vector<Mat4x4>            _CpuBoneMatrices;
+  std::vector<SkinJob>           _PendingSkinJobs;
+  std::vector<RTRT::WaterSurface> _WaterSurfaces;
 
   // Handle -> slot mappings
   std::unordered_map<uint64_t, uint32_t> _MeshToIndex;

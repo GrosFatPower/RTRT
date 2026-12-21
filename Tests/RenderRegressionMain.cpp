@@ -307,7 +307,8 @@ RenderCaseOutcome RunRenderCase(
              h,
              linearRgba,
              &ioVulkanCtx->_Bridge.GetAccelStruct(),
-             &hybrid) )
+             &hybrid,
+             &ioVulkanCtx->_Bridge.GetOceanSimulation()) )
       {
         std::cerr << "Vulkan Deferred render failed for " << iTestCase._Name << std::endl;
         outcome._Reason = "vulkan deferred render failed";
@@ -352,7 +353,8 @@ RenderCaseOutcome RunRenderCase(
              h,
              frameCount,
              linearRgba,
-             nullptr) )
+             nullptr,
+             &ioVulkanCtx->_Bridge.GetOceanSimulation()) )
       {
         std::cerr << "Vulkan PathTracer render failed for " << iTestCase._Name << std::endl;
         outcome._Reason = "vulkan pathtracer render failed";

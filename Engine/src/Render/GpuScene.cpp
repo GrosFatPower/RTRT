@@ -240,6 +240,7 @@ void GpuScene::ClearScene()
   _CpuLights.clear();
   _CpuBoneMatrices.clear();
   _PendingSkinJobs.clear();
+  _WaterSurfaces.clear();
 
   _MeshToIndex.clear();
   _MaterialToIndex.clear();
@@ -317,6 +318,7 @@ void GpuScene::Shutdown()
   _CpuLights.clear();
   _CpuBoneMatrices.clear();
   _PendingSkinJobs.clear();
+  _WaterSurfaces.clear();
 
   _MeshToIndex.clear();
   _MaterialToIndex.clear();
@@ -951,6 +953,9 @@ bool GpuScene::SyncFromLegacyScene(
     oOutNeedTlasUpdate = !oOutNeedFullAccelBuild;
   }
 
+  // 5b. Water surfaces & fallback instance flags (bit 3 = WaterFallbackInstance)
+  SyncWaterSurfaces(iScene);
+
   // 6. Lights
   if ( dirtyLights || ( _CpuLights.size() != static_cast<size_t>(std::max(0, srcLightCnt)) ) )
   {
@@ -992,6 +997,38 @@ bool GpuScene::SyncFromLegacyScene(
 // ----------------------------------------------------------------------------
 // GPU Compute Skinning Pass Recording
 // ----------------------------------------------------------------------------
+
+void GpuScene::SyncWaterSurfaces( const RTRT::Scene & iScene )
+{
+  _WaterSurfaces = iScene.GetWaterSurfaces();
+  bool waterFlagChanged = false;
+  for ( size_t i = 0u; i < _CpuInstances.size(); ++i )
+  {
+    const bool hadFlag = ( (_CpuInstances[i]._Flags & 8u) != 0u );
+    bool isWaterFallback = false;
+    for ( const RTRT::WaterSurface & ws : _WaterSurfaces )
+    {
+      if ( ws._Enabled && ( ws._FallbackInstanceID == static_cast<int>(i) ) )
+      {
+        isWaterFallback = true;
+        break;
+      }
+    }
+    if ( hadFlag != isWaterFallback )
+    {
+      if ( isWaterFallback )
+        _CpuInstances[i]._Flags |= 8u;
+      else
+        _CpuInstances[i]._Flags &= ~8u;
+      waterFlagChanged = true;
+    }
+  }
+  if ( waterFlagChanged )
+  {
+    _InstancesDirty = true;
+    FlushGpuBuffers();
+  }
+}
 
 void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
 {

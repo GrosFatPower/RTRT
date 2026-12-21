@@ -87,6 +87,30 @@ struct PathTracerParamsGpu
   float             _CameraFar;
   uint              _Pad0;
   uint              _Pad1;
+
+  uint              _OceanHasWater;
+  uint              _OceanNormFoamTexIdx0;
+  uint              _OceanNormFoamTexIdx1;
+  uint              _OceanRepeatSamplerIdx;
+
+  float             _OceanPatchSize0;
+  float             _OceanPatchSize1;
+  float             _OceanTime;
+  float             _OceanRoughness;
+
+  float3            _OceanShallowColor;
+  float             _OceanIOR;
+
+  float3            _OceanDeepColor;
+  float             _OceanFoamThreshold;
+
+  float3            _OceanAbsorption;
+  float             _OceanFoamShoreDepth;
+
+  float             _OceanDepthFade;
+  float             _OceanPad0;
+  float             _OceanPad1;
+  float             _OceanPad2;
 };
 
 struct PathTracerPush
@@ -101,6 +125,32 @@ float PowerHeuristic( float iPdfA, float iPdfB )
 {
   float a2 = iPdfA * iPdfA;
   return a2 / max(a2 + iPdfB * iPdfB, 1e-8f);
+}
+
+float OceanHash21( float2 p )
+{
+  p = frac(p * float2(123.34f, 456.21f));
+  p += dot(p, p + 45.32f);
+  return frac(p.x * p.y);
+}
+
+float OceanValueNoise( float2 p )
+{
+  float2 i = floor(p);
+  float2 f = frac(p);
+  float2 u = f * f * (3.0f - 2.0f * f);
+  float a = OceanHash21(i + float2(0.0f, 0.0f));
+  float b = OceanHash21(i + float2(1.0f, 0.0f));
+  float c = OceanHash21(i + float2(0.0f, 1.0f));
+  float d = OceanHash21(i + float2(1.0f, 1.0f));
+  return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float OceanFoamNoise( float2 iWorldXZ, float iTime )
+{
+  float2 p1 = iWorldXZ * 0.45f + float2(iTime * 0.18f, -iTime * 0.12f);
+  float2 p2 = iWorldXZ * 1.15f - float2(iTime * 0.25f,  iTime * 0.21f);
+  return 0.65f * OceanValueNoise(p1) + 0.35f * OceanValueNoise(p2);
 }
 
 float EnvMapTexelPdf( float2 iUv, Texture2D iEnvTex, uint iEnvW, uint iEnvH, float iTotalWeight )
@@ -364,6 +414,78 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       {
         float3 geomN = frontFace ? surf._GeomNormal : -surf._GeomNormal;
         N = normalize(lerp(N, geomN, 0.5f));
+      }
+
+      // Tessendorf FFT Ocean Water shading on fallback quad (zero BVH rebuilds)
+      bool isOceanWater = ( iP._OceanHasWater != 0u )
+        && ( ( iP._Instances[hit._InstanceIndex]._Flags & 8u ) != 0u );
+      if ( isOceanWater )
+      {
+        SamplerState oceanSamp = gBindlessSamplers[NonUniformResourceIndex(iP._OceanRepeatSamplerIdx)];
+        float2 uv0 = surf._WorldPos.xz / max(iP._OceanPatchSize0, 1.0f);
+        float2 uv1 = surf._WorldPos.xz / max(iP._OceanPatchSize1, 1.0f);
+        float4 nf0 = gBindlessTextures[NonUniformResourceIndex(iP._OceanNormFoamTexIdx0)].SampleLevel(oceanSamp, uv0, 0.0f);
+        float4 nf1 = gBindlessTextures[NonUniformResourceIndex(iP._OceanNormFoamTexIdx1)].SampleLevel(oceanSamp, uv1, 0.0f);
+
+        float  waterDepth   = 12.0f;
+        float3 seabedAlbedo = iP._OceanDeepColor;
+        if ( bounce == 0u )
+        {
+          Ray depthRay;
+          depthRay._Origin    = surf._WorldPos - float3(0.0f, 0.005f, 0.0f);
+          depthRay._Direction = float3(0.0f, -1.0f, 0.0f);
+          depthRay._TMin      = 1e-4f;
+          depthRay._TMax      = 500.0f;
+          RayHit bedHit = iTracer.TraceClosest(depthRay, 0xFFu);
+          if ( bedHit._Hit )
+          {
+            waterDepth = max(0.0f, bedHit._T);
+            HitSurface bedSurf = EvaluateHitSurface(bedHit, iP._Vertices, iP._Indices, iP._Instances);
+            GpuMaterialData bedMat = iP._Materials[bedSurf._MaterialIndex];
+            seabedAlbedo = bedMat._Albedo;
+            if ( bedMat._BaseColorTexIdx != 0xFFFFFFFFu )
+            {
+              float3 bedTex = gBindlessTextures[NonUniformResourceIndex(bedMat._BaseColorTexIdx)]
+                .SampleLevel(defSamp, bedSurf._Uv, 0.0f).rgb;
+              seabedAlbedo *= SrgbToLinear(bedTex);
+            }
+          }
+        }
+
+        float detailFade    = 1.0f - smoothstep(35.0f, 260.0f, hit._T);
+        float shoreWaveFade = smoothstep(0.0f, max(iP._OceanDepthFade, 0.05f), waterDepth);
+
+        float3 n0 = ( length(nf0.xyz) > 0.001f ) ? normalize(nf0.xyz) : float3(0.0f, 1.0f, 0.0f);
+        float3 n1 = ( length(nf1.xyz) > 0.001f ) ? normalize(nf1.xyz) : float3(0.0f, 1.0f, 0.0f);
+        // Slightly amplify XZ wave slope in PathTracer to compensate for flat quad (no vertex displacement)
+        const float ptNormalScale = 1.45f;
+        float3 combinedN = normalize(float3(
+          (n0.x + n1.x * 0.65f * detailFade) * ptNormalScale,
+          max(0.05f, n0.y * n1.y),
+          (n0.z + n1.z * 0.65f * detailFade) * ptNormalScale
+        ));
+        N = normalize(lerp(float3(0.0f, 1.0f, 0.0f), combinedN, lerp(0.18f, 1.0f, shoreWaveFade)));
+        if ( dot(N, -ray._Direction) < 0.02f )
+          N = normalize(N - (-ray._Direction) * (dot(N, -ray._Direction) - 0.02f));
+
+        float jacobian  = ( length(nf0.xyz) > 0.001f ) ? min(nf0.a, 0.65f * nf0.a + 0.35f * nf1.a) : 1.0f;
+        float fNoise    = OceanFoamNoise(surf._WorldPos.xz, iP._OceanTime);
+        float crestFoam = (1.0f - smoothstep(iP._OceanFoamThreshold - 0.38f, iP._OceanFoamThreshold, jacobian))
+                        * smoothstep(0.25f, 0.75f, fNoise) * shoreWaveFade;
+        float shoreBand   = 1.0f - smoothstep(0.0f, max(iP._OceanFoamShoreDepth, 0.05f), waterDepth);
+        float shoreRipple = 0.5f + 0.5f * sin(waterDepth * 5.5f - iP._OceanTime * 2.4f + fNoise * 3.0f);
+        float shoreFoam   = shoreBand * smoothstep(0.22f, 0.72f, fNoise * 0.75f + shoreRipple * 0.35f);
+        float foam        = saturate(max(crestFoam, shoreFoam));
+
+        float3 transmittance  = exp(-max(iP._OceanAbsorption, float3(0.001f)) * waterDepth);
+        float3 waterBodyColor = lerp(iP._OceanDeepColor, iP._OceanShallowColor, exp(-waterDepth * 0.22f));
+        float3 waterBase      = lerp(waterBodyColor, seabedAlbedo * lerp(float3(1.0f), iP._OceanShallowColor + float3(0.5f), 0.25f), transmittance);
+
+        albedo    = lerp(waterBase, float3(0.92f, 0.95f, 0.98f), foam);
+        roughness = lerp(clamp(iP._OceanRoughness, 0.02f, 0.5f), 0.80f, foam);
+        metallic  = 0.0f;
+        alpha     = 1.0f;
+        specTrans = 0.0f;
       }
 
       if ( ( bounce == 1u ) && ( s == 0u ) && !prevWasDiffuse && hit._Hit )
