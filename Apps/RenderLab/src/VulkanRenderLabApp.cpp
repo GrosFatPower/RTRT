@@ -1662,8 +1662,18 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     if ( useDlss )
     {
       jitterPx = Render::DlssUpscaler::ComputeHaltonJitter(_PresentedFrames, defRenderW, w);
-      jitteredProj[2][0] += ( 2.0f * jitterPx.x ) / static_cast<float>(defRenderW);
-      jitteredProj[2][1] += ( 2.0f * jitterPx.y ) / static_cast<float>(defRenderH);
+      const float jNdcX = ( 2.0f * jitterPx.x ) / static_cast<float>(defRenderW);
+      const float jNdcY = ( 2.0f * jitterPx.y ) / static_cast<float>(defRenderH);
+      if ( _Camera.IsOrthographic() )
+      {
+        jitteredProj[3][0] += jNdcX;
+        jitteredProj[3][1] += jNdcY;
+      }
+      else
+      {
+        jitteredProj[2][0] -= jNdcX;
+        jitteredProj[2][1] -= jNdcY;
+      }
     }
 
     const Mat4x4 viewProj = jitteredProj * view;

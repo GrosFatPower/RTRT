@@ -8,6 +8,8 @@
   "graphics": {
     "custom_render_height": 1080,
     "custom_render_width": 1920,
+    "dlss_mode": 1,
+    "dlss_ray_reconstruction": true,
     "enable_skybox": true,
     "exposure": 1.5,
     "fullscreen": false,

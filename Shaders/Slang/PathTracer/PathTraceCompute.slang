@@ -184,8 +184,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
   float3 primaryAlbedo      = float3(0.0f);
   float3 primaryNormal      = float3(0.0f, 0.0f, 1.0f);
   float  primaryDepth       = 0.0f;
-  float3 primaryWorldPos    = float3(0.0f);
-  uint   primaryInstanceId  = 0xFFFFFFFFu;
+  float3 primaryWorldPos     = float3(0.0f);
+  float3 primaryPrevWorldPos = float3(0.0f);
+  uint   primaryInstanceId   = 0xFFFFFFFFu;
   float3 primaryRayDir      = float3(0.0f, 0.0f, -1.0f);
   float3 primaryDiffAlbedo  = float3(0.0f);
   float3 primarySpecAlbedo  = float3(0.0f);
@@ -196,10 +197,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
   {
     float jx = RngNextFloat(rng);
     float jy = RngNextFloat(rng);
-    if ( ( iP._DlssActive != 0u ) && ( s == 0u ) )
+    if ( iP._DlssActive != 0u )
     {
-      jx = 0.5f + iP._DlssJitterX;
-      jy = 0.5f + iP._DlssJitterY;
+      // All primary samples share the exact DLSS sub-pixel offset (0.5 - jitter shifts rendered image by +jitter)
+      jx = 0.5f - iP._DlssJitterX;
+      jy = 0.5f - iP._DlssJitterY;
     }
     float2 uv = (float2(iPixel) + float2(jx, jy)) / float2(iP._Width, iP._Height);
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
@@ -248,8 +250,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             primaryAlbedo     = float3(1.0f);
             primaryNormal     = -ray._Direction;
             primaryDepth      = lightDist;
-            primaryWorldPos   = ray._Origin + ray._Direction * lightDist;
-            primaryInstanceId = 0xFFFFFFFEu;
+            primaryWorldPos     = ray._Origin + ray._Direction * lightDist;
+            primaryPrevWorldPos = primaryWorldPos;
+            primaryInstanceId   = 0xFFFFFFFEu;
           }
           break;
         }
@@ -298,8 +301,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           primaryAlbedo     = float3(1.0f);
           primaryNormal     = -ray._Direction;
           primaryDepth      = 0.0f;
-          primaryWorldPos   = float3(0.0f);
-          primaryInstanceId = 0xFFFFFFFFu;
+          primaryWorldPos     = float3(0.0f);
+          primaryPrevWorldPos = float3(0.0f);
+          primaryInstanceId   = 0xFFFFFFFFu;
         }
         break;
       }
@@ -376,8 +380,9 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         primaryAlbedo     = max(guideAlbedo, float3(0.04f));
         primaryNormal     = N;
         primaryDepth      = hit._T;
-        primaryWorldPos   = surf._WorldPos;
-        primaryInstanceId = hit._InstanceIndex;
+        primaryWorldPos     = surf._WorldPos;
+        primaryPrevWorldPos = surf._PrevWorldPos;
+        primaryInstanceId   = hit._InstanceIndex;
         primaryDiffAlbedo = albedo * (1.0f - metallic);
         primarySpecAlbedo = lerp(float3(0.04f), albedo, metallic);
         primaryRoughness  = roughness;
@@ -603,8 +608,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
   if ( iP._DlssActive != 0u )
   {
-    // Compute unjittered screen-space motion vector (prevUV - curUV) and NDC depth [0, 1] for DLSS
-    float2 curUv    = (float2(iPixel) + 0.5f) / float2(float(iP._Width), float(iP._Height));
+    // Compute unjittered screen-space motion vector (prevUV - curUV) and NDC depth [0, 1] for DLSS.
+    // Because primaryWorldPos / primaryRayDir were traced at rayUv = (iPixel + 0.5 - jitter) / size,
+    // rayUv is their exact unjittered current-frame UV (so static pixels produce exact 0.0 motion).
+    float2 curUv    = (float2(iPixel) + float2(0.5f - iP._DlssJitterX, 0.5f - iP._DlssJitterY))
+                    / float2(float(iP._Width), float(iP._Height));
     float2 motionUv = float2(0.0f, 0.0f);
     float  ndcDepth = 1.0f;
 
@@ -631,7 +639,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         ? saturate((zCur - zN) / (zF - zN))
         : saturate((zF * (zCur - zN)) / (zCur * (zF - zN)));
 
-      float3 rel = primaryWorldPos - iP._PrevCameraPos;
+      float3 rel = primaryPrevWorldPos - iP._PrevCameraPos;
       if ( iP._PrevOrthographic != 0u )
       {
         float halfH = max(iP._PrevOrthoHeight * 0.5f, 1e-5f);
@@ -704,7 +712,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
     }
     else
     {
-      float3 rel = primaryWorldPos - iP._PrevCameraPos;
+      float3 rel = primaryPrevWorldPos - iP._PrevCameraPos;
       if ( iP._PrevOrthographic != 0u )
       {
         float halfH = max(iP._PrevOrthoHeight * 0.5f, 1e-5f);

@@ -41,6 +41,7 @@ public interface IRayTracer
 public struct HitSurface
 {
   public float3 _WorldPos;
+  public float3 _PrevWorldPos;
   public float3 _WorldNormal;
   public float3 _GeomNormal;
   public float3 _WorldTangent;
@@ -75,8 +76,9 @@ public HitSurface EvaluateHitSurface(
 
   float3 localGeomN = cross(v1._Position - v0._Position, v2._Position - v0._Position);
 
-  float3 worldPos   = mul(inst._WorldMatrix, float4(localPos, 1.0f)).xyz;
-  float3 worldNrm   = mul((float3x3)inst._WorldMatrix, localNrm);
+  float3 worldPos     = mul(inst._WorldMatrix, float4(localPos, 1.0f)).xyz;
+  float3 prevWorldPos = mul(inst._PrevWorldMatrix, float4(localPos, 1.0f)).xyz;
+  float3 worldNrm     = mul((float3x3)inst._WorldMatrix, localNrm);
   float3 worldGeomN = mul((float3x3)inst._WorldMatrix, localGeomN);
 
   float nLen = length(worldNrm);
@@ -116,6 +118,7 @@ public HitSurface EvaluateHitSurface(
 
   HitSurface s;
   s._WorldPos       = worldPos;
+  s._PrevWorldPos   = prevWorldPos;
   s._GeomNormal     = ( gLen > 1e-6f ) ? ( worldGeomN / gLen ) : float3(0.0f, 1.0f, 0.0f);
   s._WorldNormal    = N;
   s._WorldTangent   = T;

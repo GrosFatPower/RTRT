@@ -237,8 +237,18 @@ DeferredCameraData VulkanDeferredRenderer::BuildCameraData(
     jitterPx = DlssUpscaler::ComputeHaltonJitter(_FrameCounter, iRenderWidth, iDisplayWidth);
     const float jNdcX = ( 2.0f * jitterPx.x ) / static_cast<float>(iRenderWidth);
     const float jNdcY = ( 2.0f * jitterPx.y ) / static_cast<float>(iRenderHeight);
-    jitteredProj[2][0] += jNdcX;
-    jitteredProj[2][1] += jNdcY;
+    // Streamline jitterOffset = (+jx, +jy) expects the projected image shifted right by +jx and down by +jy.
+    // In RH Vulkan NDC (Y-down, clip.w = -view.z for perspective, clip.w = +1 for ortho):
+    if ( cam.IsOrthographic() )
+    {
+      jitteredProj[3][0] += jNdcX;
+      jitteredProj[3][1] += jNdcY;
+    }
+    else
+    {
+      jitteredProj[2][0] -= jNdcX;
+      jitteredProj[2][1] -= jNdcY;
+    }
   }
 
   const Mat4x4 viewProj = jitteredProj * view;
