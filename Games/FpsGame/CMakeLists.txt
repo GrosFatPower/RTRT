@@ -74,6 +74,13 @@ if(WIN32)
   )
 endif()
 
+if(APPLE)
+  set_target_properties(FpsGame PROPERTIES
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "@executable_path"
+  )
+endif()
+
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   add_custom_command(TARGET FpsGame POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -81,12 +88,6 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
       $<TARGET_FILE_DIR:FpsGame>
     COMMENT "Copying Intel OIDN runtime libraries to $<TARGET_FILE_DIR:FpsGame>"
   )
-  if(APPLE)
-    set_target_properties(FpsGame PROPERTIES
-      BUILD_WITH_INSTALL_RPATH TRUE
-      INSTALL_RPATH "@executable_path"
-    )
-  endif()
 endif()
 
 if(RTRT_HAS_DLSS AND DLSS_RUNTIME_FILES)

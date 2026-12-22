@@ -35,36 +35,42 @@ if(MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /arch:AVX2")
   endif()
     
-elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-unused-parameter -Wpedantic -Wshadow -Wconversion -fcolor-diagnostics")
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} --O3 -flto -march=native -mtune=native -fvectorize -fstack-protector-strong -DNDEBUG")
-  set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g -g3 -fsanitize=address -fsanitize=undefined")
-    
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-unused-parameter")
+  if(APPLE AND ARCH_ARM64)
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG")
+  else()
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -flto -march=native -mtune=native -fstack-protector-strong -DNDEBUG")
+  endif()
+  set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g -g3")
+
   # SIMD Support based on architecture
   if(ARCH_ARM64)
-    # Support ARM NEON
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a")
+    # Support ARM NEON (AppleClang arm64 enables NEON by default)
+    if(NOT APPLE)
+      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a")
+    endif()
     add_compile_definitions(SIMD_ARM_NEON)
     message(STATUS "Enabling ARM NEON support")
-    
+
     # Check if the compiler supports NEON intrinsics
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("
         #include <arm_neon.h>
-        int main() { 
-            float32x4_t v = vdupq_n_f32(1.0f); 
-            return 0; 
+        int main() {
+            float32x4_t v = vdupq_n_f32(1.0f);
+            return 0;
         }" HAVE_NEON)
-    
+
     if(NOT HAVE_NEON)
         message(WARNING "ARM NEON intrinsics not supported by compiler")
     endif()
-      
+
   elseif(ARCH_X64)
       # Support AVX2 on x64
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx2 -mfma")
       add_compile_definitions(SIMD_AVX2)
-      message(STATUS "Enabling AVX2 support")	
+      message(STATUS "Enabling AVX2 support")
 
   endif()
 endif()
