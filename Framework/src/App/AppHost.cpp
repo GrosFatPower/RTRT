@@ -6,6 +6,9 @@
 #include <RTRT/Gpu/SlangCompiler.h>
 #include <RTRT/Gpu/Swapchain.h>
 
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#include <volk.h>
+#endif
 #include <GLFW/glfw3.h>
 
 #include "imgui.h"
@@ -52,6 +55,10 @@ AppHost::~AppHost()
 bool AppHost::InitializeWindowAndContext()
 {
   glfwSetErrorCallback(GlfwErrorCallback);
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( volkInitialize() == VK_SUCCESS )
+    glfwInitVulkanLoader(vkGetInstanceProcAddr);
+#endif
   if ( !glfwInit() )
   {
     std::cerr << "AppHost : Failed to initialize GLFW!" << std::endl;

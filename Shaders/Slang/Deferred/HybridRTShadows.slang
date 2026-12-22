@@ -37,11 +37,16 @@ struct HybridShadowParamsGpu
   float3            _CameraPos;
   float             _Pad1;
 
-  GpuVertex *       _Vertices;
-  uint *            _Indices;
-  GpuLightData *    _Lights;
+  uint64_t          _VerticesAddr;
+  uint64_t          _IndicesAddr;
+  uint64_t          _LightsAddr;
   uint64_t          _BvhAddr;
-  float *           _ShadowOut;
+  uint64_t          _ShadowOutAddr;
+
+  property GpuVertex *    _Vertices  { get { return (GpuVertex *)_VerticesAddr; } }
+  property uint *         _Indices   { get { return (uint *)_IndicesAddr; } }
+  property GpuLightData * _Lights    { get { return (GpuLightData *)_LightsAddr; } }
+  property float *        _ShadowOut { get { return (float *)_ShadowOutAddr; } }
 };
 
 struct HybridShadowPush

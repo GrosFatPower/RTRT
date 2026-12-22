@@ -18,12 +18,19 @@ struct HybridDenoiserParamsGpu
   uint     _FilterShadow;
   uint     _FilterGiRefl;
 
-  float *  _ShadowIn;
-  float *  _ShadowOut;
-  float4 * _DiffuseGiIn;
-  float4 * _DiffuseGiOut;
-  float4 * _SpecularReflIn;
-  float4 * _SpecularReflOut;
+  uint64_t _ShadowInAddr;
+  uint64_t _ShadowOutAddr;
+  uint64_t _DiffuseGiInAddr;
+  uint64_t _DiffuseGiOutAddr;
+  uint64_t _SpecularReflInAddr;
+  uint64_t _SpecularReflOutAddr;
+
+  property float *  _ShadowIn        { get { return (float *)_ShadowInAddr; } }
+  property float *  _ShadowOut       { get { return (float *)_ShadowOutAddr; } }
+  property float4 * _DiffuseGiIn     { get { return (float4 *)_DiffuseGiInAddr; } }
+  property float4 * _DiffuseGiOut    { get { return (float4 *)_DiffuseGiOutAddr; } }
+  property float4 * _SpecularReflIn  { get { return (float4 *)_SpecularReflInAddr; } }
+  property float4 * _SpecularReflOut { get { return (float4 *)_SpecularReflOutAddr; } }
 };
 
 struct HybridDenoiserPush

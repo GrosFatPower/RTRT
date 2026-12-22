@@ -43,15 +43,22 @@ struct DeferredCameraGpu
 
 struct TransparentParamsGpu
 {
-  GpuVertex *         _Vertices;
-  uint *              _Indices;
-  GpuInstanceData *   _Instances;
-  GpuMaterialData *   _Materials;
-  GpuLightData *      _Lights;
-  DeferredCameraGpu * _Camera;
-  uint64_t            _BvhAddr;
-  uint                _LightCount;
-  uint                _DefaultSamplerIdx;
+  uint64_t _VerticesAddr;
+  uint64_t _IndicesAddr;
+  uint64_t _InstancesAddr;
+  uint64_t _MaterialsAddr;
+  uint64_t _LightsAddr;
+  uint64_t _CameraAddr;
+  uint64_t _BvhAddr;
+  uint     _LightCount;
+  uint     _DefaultSamplerIdx;
+
+  property GpuVertex *         _Vertices  { get { return (GpuVertex *)_VerticesAddr; } }
+  property uint *              _Indices   { get { return (uint *)_IndicesAddr; } }
+  property GpuInstanceData *   _Instances { get { return (GpuInstanceData *)_InstancesAddr; } }
+  property GpuMaterialData *   _Materials { get { return (GpuMaterialData *)_MaterialsAddr; } }
+  property GpuLightData *      _Lights    { get { return (GpuLightData *)_LightsAddr; } }
+  property DeferredCameraGpu * _Camera    { get { return (DeferredCameraGpu *)_CameraAddr; } }
 };
 
 struct TransparentPushParams

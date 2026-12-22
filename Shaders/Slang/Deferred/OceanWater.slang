@@ -31,9 +31,9 @@ struct DeferredCameraGpu
 
 struct OceanWaterParamsGpu
 {
-  float2 *            _GridUvs;
-  GpuLightData *      _Lights;
-  DeferredCameraGpu * _Camera;
+  uint64_t            _GridUvsAddr;
+  uint64_t            _LightsAddr;
+  uint64_t            _CameraAddr;
   uint                _LightCount;
   uint                _DispTexIdx0;
 
@@ -75,6 +75,10 @@ struct OceanWaterParamsGpu
   float               _Pad0;
   float               _Pad1;
   float               _Pad2;
+
+  property float2 *            _GridUvs { get { return (float2 *)_GridUvsAddr; } }
+  property GpuLightData *      _Lights  { get { return (GpuLightData *)_LightsAddr; } }
+  property DeferredCameraGpu * _Camera  { get { return (DeferredCameraGpu *)_CameraAddr; } }
 };
 
 struct OceanWaterPush

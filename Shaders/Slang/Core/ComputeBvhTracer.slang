@@ -31,13 +31,19 @@ public struct GpuBvhInstance
 
 public struct GpuComputeBvhAddresses
 {
-  public GpuBvhNode *     _TlasNodes;
-  public uint *           _TlasInstIndices;
-  public GpuBvhInstance * _BvhInstances;
-  public GpuBvhNode *     _BlasNodes;
-  public uint *           _BlasTriIndices;
-  public uint             _TlasNodeCount;
-  public uint             _BvhInstanceCount;
+  public uint64_t _TlasNodesAddr;
+  public uint64_t _TlasInstIndicesAddr;
+  public uint64_t _BvhInstancesAddr;
+  public uint64_t _BlasNodesAddr;
+  public uint64_t _BlasTriIndicesAddr;
+  public uint     _TlasNodeCount;
+  public uint     _BvhInstanceCount;
+
+  public property GpuBvhNode *     _TlasNodes       { get { return (GpuBvhNode *)_TlasNodesAddr; } }
+  public property uint *           _TlasInstIndices { get { return (uint *)_TlasInstIndicesAddr; } }
+  public property GpuBvhInstance * _BvhInstances    { get { return (GpuBvhInstance *)_BvhInstancesAddr; } }
+  public property GpuBvhNode *     _BlasNodes       { get { return (GpuBvhNode *)_BlasNodesAddr; } }
+  public property uint *           _BlasTriIndices  { get { return (uint *)_BlasTriIndicesAddr; } }
 };
 
 float3 SafeInvDir( float3 iDir )

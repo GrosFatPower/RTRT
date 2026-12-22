@@ -38,14 +38,22 @@ struct HybridGiReflParamsGpu
   uint              _EnvMapSamplerIdx;
   float             _SkyRotationRad;
 
-  GpuVertex *       _Vertices;
-  uint *            _Indices;
-  GpuInstanceData * _Instances;
-  GpuMaterialData * _Materials;
-  GpuLightData *    _Lights;
+  uint64_t          _VerticesAddr;
+  uint64_t          _IndicesAddr;
+  uint64_t          _InstancesAddr;
+  uint64_t          _MaterialsAddr;
+  uint64_t          _LightsAddr;
   uint64_t          _BvhAddr;
-  float4 *          _DiffuseGiOut;
-  float4 *          _SpecularReflOut;
+  uint64_t          _DiffuseGiOutAddr;
+  uint64_t          _SpecularReflOutAddr;
+
+  property GpuVertex *       _Vertices        { get { return (GpuVertex *)_VerticesAddr; } }
+  property uint *            _Indices         { get { return (uint *)_IndicesAddr; } }
+  property GpuInstanceData * _Instances       { get { return (GpuInstanceData *)_InstancesAddr; } }
+  property GpuMaterialData * _Materials       { get { return (GpuMaterialData *)_MaterialsAddr; } }
+  property GpuLightData *    _Lights          { get { return (GpuLightData *)_LightsAddr; } }
+  property float4 *          _DiffuseGiOut    { get { return (float4 *)_DiffuseGiOutAddr; } }
+  property float4 *          _SpecularReflOut { get { return (float4 *)_SpecularReflOutAddr; } }
 };
 
 struct HybridGiReflPush

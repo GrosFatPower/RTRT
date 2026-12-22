@@ -390,8 +390,19 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   _Impl->_PhysicalDevice = bestGpu;
   _Impl->_GraphicsQueueFamily = bestQueueFamily;
 
-  VkPhysicalDeviceProperties gpuProps = {};
-  vkGetPhysicalDeviceProperties(_Impl->_PhysicalDevice, &gpuProps);
+  VkPhysicalDeviceVulkan12Properties gpuProps12 = {};
+  gpuProps12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
+
+  VkPhysicalDeviceVulkan11Properties gpuProps11 = {};
+  gpuProps11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES;
+  gpuProps11.pNext = &gpuProps12;
+
+  VkPhysicalDeviceProperties2 gpuProps2 = {};
+  gpuProps2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  gpuProps2.pNext = &gpuProps11;
+  vkGetPhysicalDeviceProperties2(_Impl->_PhysicalDevice, &gpuProps2);
+
+  const VkPhysicalDeviceProperties & gpuProps = gpuProps2.properties;
   _Impl->_Features._DeviceName = gpuProps.deviceName;
   _Impl->_Features._ApiVersionMajor = VK_API_VERSION_MAJOR(gpuProps.apiVersion);
   _Impl->_Features._ApiVersionMinor = VK_API_VERSION_MINOR(gpuProps.apiVersion);
@@ -553,8 +564,6 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   _Impl->_Features._HasDescriptorIndexing    = ( enable12.descriptorIndexing == VK_TRUE );
   _Impl->_Features._HasAccelerationStructure = ( enableAccelStructFeat.accelerationStructure == VK_TRUE );
   _Impl->_Features._HasHardwareRayQuery      = ( enableRayQueryFeat.rayQuery == VK_TRUE );
-  _Impl->_Features._MaxBindlessTextures      = Impl::kMaxBindlessTextures;
-  _Impl->_Features._MaxBindlessSamplers      = Impl::kMaxBindlessSamplers;
 
   // Initialize VMA
   VmaVulkanFunctions vmaFuncs = {};
@@ -616,15 +625,40 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
 
   // Global Bindless Descriptor Set (Set 0: Binding 0 = Sampled Textures, Binding 1 = Samplers, Binding 2 = TLAS if HW RT)
   const uint32_t bindingCount = _Impl->_Features._HasAccelerationStructure ? 3u : 2u;
+  const uint32_t tlasDescriptors = _Impl->_Features._HasAccelerationStructure ? 1u : 0u;
+
+  uint32_t maxBindlessTextures = Impl::kMaxBindlessTextures;
+  if ( gpuProps12.maxDescriptorSetUpdateAfterBindSampledImages > 0u )
+    maxBindlessTextures = std::min(maxBindlessTextures, gpuProps12.maxDescriptorSetUpdateAfterBindSampledImages);
+  if ( gpuProps12.maxPerStageDescriptorUpdateAfterBindSampledImages > 0u )
+    maxBindlessTextures = std::min(maxBindlessTextures, gpuProps12.maxPerStageDescriptorUpdateAfterBindSampledImages);
+
+  uint32_t maxBindlessSamplers = Impl::kMaxBindlessSamplers;
+  if ( gpuProps12.maxDescriptorSetUpdateAfterBindSamplers > 0u )
+    maxBindlessSamplers = std::min(maxBindlessSamplers, gpuProps12.maxDescriptorSetUpdateAfterBindSamplers);
+  if ( gpuProps12.maxPerStageDescriptorUpdateAfterBindSamplers > 0u )
+    maxBindlessSamplers = std::min(maxBindlessSamplers, gpuProps12.maxPerStageDescriptorUpdateAfterBindSamplers);
+
+  if ( ( gpuProps11.maxPerSetDescriptors > 0u )
+    && ( gpuProps11.maxPerSetDescriptors < ( maxBindlessTextures + maxBindlessSamplers + tlasDescriptors ) ) )
+  {
+    const uint32_t samplerCap = std::max(1u, gpuProps11.maxPerSetDescriptors / 8u);
+    maxBindlessSamplers = std::min(maxBindlessSamplers, samplerCap);
+    const uint32_t reserved = maxBindlessSamplers + tlasDescriptors;
+    maxBindlessTextures = ( gpuProps11.maxPerSetDescriptors > reserved )
+      ? ( gpuProps11.maxPerSetDescriptors - reserved )
+      : 1u;
+  }
+
   VkDescriptorSetLayoutBinding bindings[3] = {};
   bindings[0].binding = 0;
   bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  bindings[0].descriptorCount = Impl::kMaxBindlessTextures;
+  bindings[0].descriptorCount = maxBindlessTextures;
   bindings[0].stageFlags = VK_SHADER_STAGE_ALL;
 
   bindings[1].binding = 1;
   bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-  bindings[1].descriptorCount = Impl::kMaxBindlessSamplers;
+  bindings[1].descriptorCount = maxBindlessSamplers;
   bindings[1].stageFlags = VK_SHADER_STAGE_ALL;
 
   bindings[2].binding = 2;
@@ -650,6 +684,27 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   setLayoutCI.bindingCount = bindingCount;
   setLayoutCI.pBindings = bindings;
 
+  VkDescriptorSetLayoutSupport layoutSupport = {};
+  layoutSupport.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_SUPPORT;
+  vkGetDescriptorSetLayoutSupport(_Impl->_Device, &setLayoutCI, &layoutSupport);
+  while ( ( layoutSupport.supported == VK_FALSE ) && ( ( maxBindlessTextures > 16u ) || ( maxBindlessSamplers > 8u ) ) )
+  {
+    if ( maxBindlessTextures > 16u )
+    {
+      maxBindlessTextures = std::max(16u, maxBindlessTextures / 2u);
+      bindings[0].descriptorCount = maxBindlessTextures;
+    }
+    else
+    {
+      maxBindlessSamplers = std::max(8u, maxBindlessSamplers / 2u);
+      bindings[1].descriptorCount = maxBindlessSamplers;
+    }
+    vkGetDescriptorSetLayoutSupport(_Impl->_Device, &setLayoutCI, &layoutSupport);
+  }
+
+  _Impl->_Features._MaxBindlessTextures = maxBindlessTextures;
+  _Impl->_Features._MaxBindlessSamplers = maxBindlessSamplers;
+
   if ( vkCreateDescriptorSetLayout(_Impl->_Device, &setLayoutCI, nullptr, &_Impl->_BindlessSetLayout) != VK_SUCCESS )
   {
     if ( oError )
@@ -660,9 +715,9 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
 
   VkDescriptorPoolSize poolSizes[3] = {};
   poolSizes[0].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-  poolSizes[0].descriptorCount = Impl::kMaxBindlessTextures;
+  poolSizes[0].descriptorCount = maxBindlessTextures;
   poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLER;
-  poolSizes[1].descriptorCount = Impl::kMaxBindlessSamplers;
+  poolSizes[1].descriptorCount = maxBindlessSamplers;
   poolSizes[2].type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
   poolSizes[2].descriptorCount = 1;
 
@@ -1206,7 +1261,7 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
       slot = _Impl->_FreeBindlessTextureSlots.back();
       _Impl->_FreeBindlessTextureSlots.pop_back();
     }
-    else if ( _Impl->_NextBindlessTextureSlot < Impl::kMaxBindlessTextures )
+    else if ( _Impl->_NextBindlessTextureSlot < _Impl->_Features._MaxBindlessTextures )
     {
       slot = _Impl->_NextBindlessTextureSlot++;
     }
@@ -1427,7 +1482,7 @@ SamplerHandle Device::CreateSampler( const SamplerDesc & iDesc )
     slot = _Impl->_FreeBindlessSamplerSlots.back();
     _Impl->_FreeBindlessSamplerSlots.pop_back();
   }
-  else if ( _Impl->_NextBindlessSamplerSlot < Impl::kMaxBindlessSamplers )
+  else if ( _Impl->_NextBindlessSamplerSlot < _Impl->_Features._MaxBindlessSamplers )
   {
     slot = _Impl->_NextBindlessSamplerSlot++;
   }

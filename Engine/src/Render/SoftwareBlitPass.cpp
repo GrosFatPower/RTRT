@@ -131,10 +131,8 @@ void SoftwareBlitPass::Shutdown()
   if ( _Device && _Device->IsInitialized() )
   {
     _Device->WaitIdle();
-    if ( _StagingBuffers[0].IsValid() || _StagingBuffers[1].IsValid() || _ColorTexture.IsValid() )
-    _Device->WaitIdle();
 
-  for ( int i = 0; i < 2; ++i )
+    for ( int i = 0; i < 2; ++i )
     {
       if ( _StagingBuffers[i].IsValid() )
         _Device->DestroyBuffer(_StagingBuffers[i]);
@@ -152,6 +150,8 @@ void SoftwareBlitPass::Shutdown()
   _Width             = 0u;
   _Height            = 0u;
   _StagingIndex      = 0u;
+  _Device            = nullptr;
+  _Compiler          = nullptr;
   _Initialized       = false;
 }
 
