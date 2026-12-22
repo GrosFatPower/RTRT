@@ -622,7 +622,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           float3 L;
           float3 lightRad;
           float  maxShadowT;
-          EvaluateLightSample(light, surf._WorldPos, lightXi, L, lightRad, maxShadowT);
+          EvaluateLightSample(light, surf._WorldPos, lightXi, L, lightRad, maxShadowT, true);
 
           float NdotL = dot(N, L);
           if ( NdotL > 0.0f )

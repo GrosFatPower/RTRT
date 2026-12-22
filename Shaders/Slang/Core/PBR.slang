@@ -154,7 +154,8 @@ public void EvaluateLightSample(
   float2       iAreaUv,
   out float3   oLightDir,
   out float3   oRadiance,
-  out float    oMaxShadowT )
+  out float    oMaxShadowT,
+  bool         iSampleSphereCone = false )
 {
   if ( iLight._Type == 2u ) // DistantLight
   {
@@ -185,17 +186,37 @@ public void EvaluateLightSample(
   }
 
   // SphereLight: radiance integrated over subtended solid angle (matches Shaders/DeferredPBRLighting.glsl)
-  float3 toLight    = iLight._Position - iWorldPos;
-  float  distSq     = max(dot(toLight, toLight), 1e-6f);
-  float  dist       = sqrt(distSq);
-  float  radius     = max(iLight._Radius, 0.001f);
-  float  radiusSq   = radius * radius;
-  float  safeDistSq = max(distSq, radiusSq);
+  float3 toLight     = iLight._Position - iWorldPos;
+  float  distSq      = max(dot(toLight, toLight), 1e-6f);
+  float  dist        = sqrt(distSq);
+  float  radius      = max(iLight._Radius, 0.001f);
+  float  radiusSq    = radius * radius;
+  float  safeDistSq  = max(distSq, radiusSq);
   float  cosThetaMax = sqrt(max(1.0f - radiusSq / safeDistSq, 0.0f));
-  float  solidAngle = 2.0f * kPi * (1.0f - cosThetaMax);
-  oLightDir         = toLight / dist;
-  oRadiance         = iLight._Emission * iLight._Intensity * solidAngle;
-  oMaxShadowT       = max(dist - radius - 4e-3f, 1e-4f);
+  float  solidAngle  = 2.0f * kPi * (1.0f - cosThetaMax);
+  float3 centerDir   = toLight / dist;
+  oRadiance          = iLight._Emission * iLight._Intensity * solidAngle;
+
+  if ( iSampleSphereCone && ( cosThetaMax < 0.999999f ) )
+  {
+    // Uniform solid-angle cone sampling over the visible sphere cap for physically accurate soft penumbras
+    float  cosTheta = 1.0f - iAreaUv.x * (1.0f - cosThetaMax);
+    float  sinTheta = sqrt(max(0.0f, 1.0f - cosTheta * cosTheta));
+    float  phi      = 2.0f * kPi * iAreaUv.y;
+    float3 up       = ( abs(centerDir.y) < 0.999f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    float3 tangent  = normalize(cross(up, centerDir));
+    float3 bitan    = cross(centerDir, tangent);
+    oLightDir       = normalize(tangent * (cos(phi) * sinTheta) + bitan * (sin(phi) * sinTheta) + centerDir * cosTheta);
+
+    float  disc     = max(0.0f, radiusSq - distSq * (sinTheta * sinTheta));
+    float  tHit     = dist * cosTheta - sqrt(disc);
+    oMaxShadowT     = max(tHit - 4e-3f, 1e-4f);
+  }
+  else
+  {
+    oLightDir   = centerDir;
+    oMaxShadowT = max(dist - radius - 4e-3f, 1e-4f);
+  }
 }
 
 public bool IntersectSphereLight(
