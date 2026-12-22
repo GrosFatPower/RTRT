@@ -224,6 +224,71 @@ float4 SampleEnvMapCdf(
   return float4(col, pdf);
 }
 
+float TraceShadowTransmittance<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, Ray iShadowRay )
+{
+  Ray          shadowRay     = iShadowRay;
+  float        transmittance = 1.0f;
+  SamplerState defSamp       = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+
+  const uint kMaxShadowSteps = 16u;
+  for ( uint step = 0u; step < kMaxShadowSteps; ++step )
+  {
+    RayHit hit = iTracer.TraceClosest(shadowRay, 0xFFu);
+    if ( !hit._Hit )
+      return transmittance;
+
+    GpuInstanceData inst = iP._Instances[hit._InstanceIndex];
+    if ( ( inst._Flags & 1u ) == 0u )
+    {
+      shadowRay._TMin = hit._T + max(1e-4f, hit._T * 1e-5f);
+      if ( shadowRay._TMin >= shadowRay._TMax )
+        return transmittance;
+      continue;
+    }
+
+    GpuMaterialData mat = iP._Materials[inst._MaterialIndex];
+    float specTrans     = saturate(mat._SpecTrans);
+
+    // Fast path: opaque non-transmissive geometry blocks shadow completely
+    if ( ( mat._AlphaMode == 0u ) && ( mat._Opacity >= 0.995f ) && ( specTrans <= 0.01f ) )
+      return 0.0f;
+
+    float alpha = saturate(mat._Opacity);
+    if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
+    {
+      HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
+      alpha *= saturate(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
+        .SampleLevel(defSamp, surf._Uv, 0.0f).a);
+    }
+
+    if ( mat._AlphaMode == 2u )
+    {
+      // Alpha-masked cutout shadow
+      if ( alpha >= max(mat._AlphaCutoff, 0.05f) )
+        return 0.0f;
+    }
+    else if ( specTrans > 0.01f )
+    {
+      // Dielectric glass / water: let direct lighting pass through cleanly
+      transmittance *= saturate(lerp(1.0f - alpha, 1.0f, specTrans));
+    }
+    else
+    {
+      // Alpha-blended surface (e.g. foliage, decals, translucent panels)
+      transmittance *= (1.0f - alpha);
+    }
+
+    if ( transmittance <= 1e-3f )
+      return 0.0f;
+
+    shadowRay._TMin = hit._T + max(1e-4f, hit._T * 1e-5f);
+    if ( shadowRay._TMin >= shadowRay._TMax )
+      return transmittance;
+  }
+
+  return transmittance;
+}
+
 void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel )
 {
   uint pixelIdx    = iPixel.y * iP._Width + iPixel.x;
@@ -283,7 +348,10 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
     float  prevDiffusePdf      = 0.0f;
     bool   prevWasDiffuse      = false;
 
-    for ( uint bounce = 0u; bounce <= iP._MaxBounces; ++bounce )
+    uint bounce       = 0u;
+    uint passThroughs = 0u;
+    const uint kMaxPassThroughs = 16u;
+    while ( bounce <= iP._MaxBounces )
     {
       RayHit hit = iTracer.TraceClosest(ray, 0xFFu);
 
@@ -377,13 +445,16 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         alpha  *= saturate(tc.a);
       }
 
-      // Alpha-masked cutout pass-through
+      // Alpha-masked cutout pass-through (does not consume a bounce or overwrite primary AOVs)
       if ( ( mat._AlphaMode == 2u ) && ( alpha < max(mat._AlphaCutoff, 0.05f) ) )
       {
-        ray._Origin = surf._WorldPos + ray._Direction * 2e-3f;
-        ray._TMin   = 1e-4f;
-        ray._TMax   = 1e30f;
-        continue;
+        if ( passThroughs < kMaxPassThroughs )
+        {
+          ++passThroughs;
+          ray._TMin = hit._T + max(1e-4f, hit._T * 1e-5f);
+          continue;
+        }
+        break;
       }
 
       if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
@@ -488,6 +559,33 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         specTrans = 0.0f;
       }
 
+      // Stochastic alpha-blend transparency pass-through (e.g. decals, translucent board)
+      // Runs before primary AOV capture and without consuming a bounce so fully transparent
+      // texels (alpha == 0) never leave quad boundaries in radiance, denoiser guides, or history.
+      if ( ( specTrans <= 0.01f ) && ( alpha < 0.995f ) )
+      {
+        bool passThrough = ( alpha <= 1e-3f );
+        if ( !passThrough )
+        {
+          float ior             = max(mat._IOR, 1.0f);
+          float dielF0          = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+          float fRefl           = dielF0 + (1.0f - dielF0) * pow(saturate(1.0f - max(dot(N, -ray._Direction), 0.0f)), 5.0f);
+          float effectiveAlpha  = saturate(lerp(alpha, 1.0f, fRefl * alpha));
+          float passThroughProb = 1.0f - effectiveAlpha;
+          passThrough = ( RngNextFloat(rng) < passThroughProb );
+        }
+        if ( passThrough )
+        {
+          if ( passThroughs < kMaxPassThroughs )
+          {
+            ++passThroughs;
+            ray._TMin = hit._T + max(1e-4f, hit._T * 1e-5f);
+            continue;
+          }
+          break;
+        }
+      }
+
       if ( ( bounce == 1u ) && ( s == 0u ) && !prevWasDiffuse && hit._Hit )
         primarySpecHitDist = hit._T;
 
@@ -512,23 +610,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       radiance += throughput * emission;
 
-      // Stochastic alpha-blend transparency pass-through (e.g. translucent board, decals, water)
-      if ( ( specTrans <= 0.01f ) && ( alpha < 0.995f ) )
-      {
-        float ior    = max(mat._IOR, 1.0f);
-        float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
-        float fRefl  = dielF0 + (1.0f - dielF0) * pow(saturate(1.0f - max(dot(N, -ray._Direction), 0.0f)), 5.0f);
-        float passThroughProb = saturate((1.0f - alpha) * (1.0f - fRefl));
-        if ( RngNextFloat(rng) < passThroughProb )
-        {
-          ray._Origin = surf._WorldPos + ray._Direction * 2e-3f;
-          ray._TMin   = 1e-4f;
-          ray._TMax   = 1e30f;
-          continue;
-        }
-      }
-
-      // Next Event Estimation (direct lighting with opaque-mask 0x01u shadow ray + soft area light sampling)
+      // Next Event Estimation (direct lighting with alpha-aware shadow transmittance + soft area light sampling)
       float3 V = -ray._Direction;
       if ( specTrans < 0.98f )
       {
@@ -551,10 +633,10 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             shadowRay._Direction = L;
             shadowRay._TMax      = maxShadowT;
 
-            // Mask 0x01u lets sunlight / window quad lights pass cleanly through glass panes (0x02u)
-            if ( !iTracer.TraceAnyHit(shadowRay, 0x01u) )
+            float shadowTrans = TraceShadowTransmittance(iTracer, iP, shadowRay);
+            if ( shadowTrans > 1e-3f )
             {
-              float3 directContrib = throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * directWeight;
+              float3 directContrib = throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * (directWeight * shadowTrans);
               if ( bounce > 0u )
               {
                 float dirLum = dot(directContrib, float3(0.2126f, 0.7152f, 0.0722f));
@@ -619,6 +701,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         prevDiffusePdf      = 0.0f;
         ray._TMin           = 1e-4f;
         ray._TMax           = 1e30f;
+        ++bounce;
+        passThroughs        = 0u;
         continue;
       }
 
@@ -669,11 +753,12 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             envShadowRay._Direction = envDir;
             envShadowRay._TMax      = 1e30f;
 
-            if ( !iTracer.TraceAnyHit(envShadowRay, 0x01u) )
+            float envShadowTrans = TraceShadowTransmittance(iTracer, iP, envShadowRay);
+            if ( envShadowTrans > 1e-3f )
             {
               float diffPdf   = max((1.0f - specProb) * (NdotL / kPi), 1e-6f);
               float misWeight = PowerHeuristic(envColPdf.w, diffPdf);
-              float3 envContrib = throughput * (diffAlbedo / kPi) * NdotL * envColPdf.rgb * (misWeight / envColPdf.w);
+              float3 envContrib = throughput * (diffAlbedo / kPi) * NdotL * envColPdf.rgb * ((misWeight * envShadowTrans) / envColPdf.w);
               if ( bounce > 0u )
               {
                 float lum = dot(envContrib, float3(0.2126f, 0.7152f, 0.0722f));
@@ -721,6 +806,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       }
       ray._TMin = 1e-4f;
       ray._TMax = 1e30f;
+      ++bounce;
+      passThroughs = 0u;
     }
 
     totalRadiance += radiance;
