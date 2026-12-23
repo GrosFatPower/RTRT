@@ -1103,6 +1103,14 @@ uint32_t GpuScene::GetMaterialIndex( Core::MaterialHandle iHandle ) const
   return ( it != _MaterialToIndex.end() ) ? it->second : 0xFFFFFFFFu;
 }
 
+uint32_t GpuScene::GetInstanceIndex( Core::EntityHandle iEntity ) const
+{
+  auto it = _EntityToInstanceSlot.find(iEntity.ToU64());
+  if ( ( it == _EntityToInstanceSlot.end() ) || ( it->second >= _CpuInstances.size() ) )
+    return 0xFFFFFFFFu;
+  return it->second;
+}
+
 uint32_t GpuScene::GetInstanceVertexOffset( Core::EntityHandle iEntity ) const
 {
   auto it = _EntityToInstanceSlot.find(iEntity.ToU64());

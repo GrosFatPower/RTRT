@@ -109,7 +109,7 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
 
   if ( ( mat._AlphaMode == 2u ) && ( alpha < max(mat._AlphaCutoff, 0.05f) ) )
     discard;
-  if ( ( mat._AlphaMode == 1u ) && ( mat._BaseColorTexIdx != 0xFFFFFFFFu ) && ( alpha < 0.15f ) )
+  if ( ( mat._AlphaMode == 1u ) && ( alpha < 0.99f ) )
     discard;
 
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )

@@ -187,6 +187,9 @@ float4 FSMain( VSOut iIn ) : SV_Target0
 
   if ( ( baseAlpha <= 1e-3f ) && ( specTrans <= 1e-3f ) )
     discard;
+  // Opaque texels of non-transmissive AlphaMode::Blend materials are already shaded & depth-written in Deferred_GBuffer
+  if ( ( mat._AlphaMode == 1u ) && ( specTrans <= 0.01f ) && ( mat._Opacity >= 0.99f ) && ( baseAlpha >= 0.99f ) )
+    discard;
 
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {

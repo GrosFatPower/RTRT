@@ -98,6 +98,12 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     return 1;
   }
 
+  if ( !_SelectionOutline.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, swapchainFmt, &err) )
+  {
+    std::cerr << "VulkanRenderLabApp: SelectionOutlinePass::Initialize failed: " << err << std::endl;
+    return 1;
+  }
+
   _Dlss.Initialize(*ioContext._GpuDevice, 0u);
 
   _HybridSettings._EnableRtShadows       = true;
@@ -159,6 +165,7 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
   _SoftBlit.Shutdown();
 
   _Dlss.Shutdown();
+  _SelectionOutline.Shutdown();
   _PathTracer.Shutdown();
   _Deferred.Shutdown();
   _Accel.Shutdown();
@@ -1025,6 +1032,32 @@ void VulkanRenderLabApp::ProcessViewportPicking(
   }
 }
 
+void VulkanRenderLabApp::CollectSelectedGpuInstances( std::vector<uint32_t> & oInstances ) const
+{
+  oInstances.clear();
+  const Core::EntityHandle root = _SceneEditor.GetSelectedEntity();
+  if ( !root.IsValid() || !_World.IsAlive(root) )
+    return;
+
+  std::vector<Core::EntityHandle> stack;
+  stack.push_back(root);
+  while ( !stack.empty() )
+  {
+    const Core::EntityHandle cur = stack.back();
+    stack.pop_back();
+    if ( !cur.IsValid() || !_World.IsAlive(cur) )
+      continue;
+
+    const uint32_t instIdx = _GpuScene.GetInstanceIndex(cur);
+    if ( instIdx != 0xFFFFFFFFu )
+      oInstances.push_back(instIdx);
+
+    const std::vector<Core::EntityHandle> children = _World.GetChildren(cur);
+    for ( Core::EntityHandle child : children )
+      stack.push_back(child);
+  }
+}
+
 void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDeltaTime )
 {
   _LastDeltaTime = std::max(iDeltaTime, 1e-5f);
@@ -1324,6 +1357,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         _PathTracer.ResetAccumulation();
         _OidnTriggeredAtCap = false;
       }
+      ImGui::Checkbox("Selection Outline", &_OutlineSettings._Enabled);
       if ( ioContext._GpuSwapchain )
       {
         bool vsync = ioContext._GpuSwapchain->IsVSyncEnabled();
@@ -1920,6 +1954,49 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
           }
         }
       }
+    }
+  }
+
+  // Selection silhouette overlay (always-visible orange outline across all 3 pipelines)
+  if ( _OutlineSettings._Enabled && _SelectionOutline.IsInitialized() )
+  {
+    std::vector<uint32_t> selectedInstances;
+    CollectSelectedGpuInstances(selectedInstances);
+    if ( !selectedInstances.empty() )
+    {
+      if ( ( _ActivePipeline == ActivePipeline::SoftwareRasterizer ) && ( _GpuScene.GetActiveSkinJobCount() > 0u ) )
+        _GpuScene.RecordSkinningPasses(ioGraph);
+
+      Mat4x4 outlineView(1.0f);
+      _Camera.ComputeLookAtMatrix(outlineView);
+      float zNear = 0.1f;
+      float zFar  = 200.0f;
+      _Camera.GetZNearFar(zNear, zFar);
+      zNear = std::max(0.005f, zNear);
+      zFar  = std::max(zNear + 1.0f, zFar);
+
+      Mat4x4 outlineProj(1.0f);
+      if ( _Camera.IsOrthographic() )
+      {
+        const float halfH = _Camera.GetOrthographicHeight() * 0.5f;
+        const float halfW = halfH * aspect;
+        outlineProj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, zNear, zFar);
+      }
+      else
+      {
+        outlineProj = glm::perspectiveRH_ZO(vFovRad, aspect, zNear, zFar);
+      }
+      outlineProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+
+      _SelectionOutline.RecordPass(
+        ioGraph,
+        _GpuScene,
+        outlineProj * outlineView,
+        selectedInstances,
+        ioContext._SwapchainImage,
+        w,
+        h,
+        _OutlineSettings);
     }
   }
 

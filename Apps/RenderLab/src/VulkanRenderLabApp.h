@@ -11,6 +11,7 @@
 #include <RTRT/Render/GpuAccelStruct.h>
 #include <RTRT/Render/GpuScene.h>
 #include <RTRT/Render/PathTracerPipeline.h>
+#include <RTRT/Render/SelectionOutlinePass.h>
 #include <RTRT/Render/SoftwareBlitPass.h>
 #include <RTRT/World/EntityWorld.h>
 
@@ -72,6 +73,7 @@ private:
   bool BuildPickingRay( const Vec2 & iScreenPos, const Vec2 & iViewportPos, const Vec2 & iViewportSize, Vec3 & oRayOrigin, Vec3 & oRayDir ) const;
   Core::EntityHandle PickEntityAtScreenPos( const Vec2 & iScreenPos, const Vec2 & iViewportPos, const Vec2 & iViewportSize ) const;
   void ProcessViewportPicking( Framework::AppContext & ioContext, const Vec2 & iViewportPos, const Vec2 & iViewportSize );
+  void CollectSelectedGpuInstances( std::vector<uint32_t> & oInstances ) const;
   void EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint32_t iRenderH );
   void DrawRenderStatsPanel( const Framework::AppContext & iContext );
   void FinalizePendingScreenshot( Framework::AppContext & ioContext );
@@ -110,6 +112,7 @@ private:
   Render::GpuAccelStruct        _Accel;
   Render::DeferredPipeline      _Deferred;
   Render::PathTracerPipeline    _PathTracer;
+  Render::SelectionOutlinePass  _SelectionOutline;
   Render::DlssUpscaler          _Dlss;
 
   // Decoupled CPU SoftwareRasterizer + Vulkan SoftwareBlitPass
@@ -131,9 +134,10 @@ private:
   Vec2                          _LmbPickPressPos     = Vec2(0.0f);
   bool                          _GizmoModifierActive = false;
 
-  ActivePipeline                 _ActivePipeline     = ActivePipeline::HybridDeferred;
-  Render::DeferredHybridSettings _HybridSettings;
-  Render::PathTracerSettings     _PtSettings;
+  ActivePipeline                   _ActivePipeline     = ActivePipeline::HybridDeferred;
+  Render::DeferredHybridSettings   _HybridSettings;
+  Render::PathTracerSettings       _PtSettings;
+  Render::SelectionOutlineSettings _OutlineSettings;
   uint32_t                       _PtMaxSamples       = 512u;
   bool                           _PtAutoOidn         = false;
   bool                           _OidnTriggeredAtCap = false;

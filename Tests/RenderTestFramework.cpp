@@ -1530,6 +1530,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("vulkan_software_blit_pass", []() { return TestVulkanSoftwareBlitPass(); }) )
     return 1;
 
+  if ( !RunUnitTest("vulkan_selection_outline_pass", []() { return TestVulkanSelectionOutlinePass(); }) )
+    return 1;
+
   if ( !RunUnitTest("gpu_accel_struct_dual_build", []() { return TestGpuAccelStructDualBuild(); }) )
     return 1;
 

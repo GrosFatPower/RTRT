@@ -707,19 +707,41 @@ void DeferredPipeline::RecordFrame(
   const uint32_t pointSamplerIdx = _Device->GetBindlessSamplerIndex(_PointSampler);
 
   const std::vector<GpuInstanceData> & cpuInstances = iScene.GetCpuInstances();
+  const std::vector<GpuMaterialData> & cpuMaterials = iScene.GetCpuMaterials();
   const std::vector<GpuMeshHeader> &   cpuHeaders   = iScene.GetCpuMeshHeaders();
 
-  // Partition transparent / transmissive instances (inst._Flags & 4u) and sort back-to-front
+  // Partition G-Buffer instances (opaque + alpha-mask + opaque texels of non-transmissive BLEND)
+  // and back-to-front sorted transparent / transmissive instances (inst._Flags & 4u).
+  std::vector<uint32_t> gbufferInstances;
   std::vector<uint32_t> transparentOrder;
   {
+    gbufferInstances.reserve(cpuInstances.size());
     std::vector<std::pair<float, uint32_t>> transparentDistIdx;
     for ( uint32_t idx = 0u; idx < static_cast<uint32_t>(cpuInstances.size()); ++idx )
     {
       const GpuInstanceData & inst = cpuInstances[idx];
-      if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) || ( ( inst._Flags & 4u ) == 0u ) )
+      if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) )
         continue;
       if ( useOceanPass && ( ( inst._Flags & 8u ) != 0u ) )
         continue;
+
+      const bool isTransparent = ( ( inst._Flags & 4u ) != 0u );
+      if ( !isTransparent )
+      {
+        gbufferInstances.push_back(idx);
+        continue;
+      }
+
+      // Non-transmissive AlphaMode::Blend materials with opaque factor (e.g. glTF atlases
+      // tagged BLEND that are mostly opaque) write their opaque texels (alpha >= 0.99) to
+      // the G-Buffer + Z-buffer for exact per-pixel depth ordering, while TransparentForward
+      // blends only the remaining semi-transparent texels (alpha < 0.99).
+      if ( inst._MaterialIndex < cpuMaterials.size() )
+      {
+        const GpuMaterialData & mat = cpuMaterials[inst._MaterialIndex];
+        if ( ( mat._AlphaMode == 1u ) && ( mat._Opacity >= 0.99f ) && ( mat._SpecTrans <= 0.01f ) )
+          gbufferInstances.push_back(idx);
+      }
 
       Vec3 localCenter(0.0f);
       if ( inst._MeshIndex < cpuHeaders.size() )
@@ -742,7 +764,7 @@ void DeferredPipeline::RecordFrame(
       transparentOrder.push_back(item.second);
   }
 
-  // Pass 1: Opaque G-Buffer MRT (skips transparent/transmissive instances)
+  // Pass 1: Opaque G-Buffer MRT (+ opaque texels of non-transmissive AlphaMode::Blend)
   {
     const std::vector<GpuInstanceData> instances = cpuInstances;
     const Gpu::BufferHandle indexBuffer          = iScene.GetIndexBuffer();
@@ -757,7 +779,7 @@ void DeferredPipeline::RecordFrame(
         Gpu::PassResourceAccess::WriteTexture(rtMotion,        Gpu::ResourceState::ColorAttachment),
         Gpu::PassResourceAccess::WriteTexture(rtDepth,         Gpu::ResourceState::DepthStencilWrite)
       },
-      [pipe, addr, cameraAddr, indexBuffer, instances, useOceanPass, iWidth, iHeight,
+      [pipe, addr, cameraAddr, indexBuffer, instances, gbufferInstances, iWidth, iHeight,
        rtAlbedoMetal, rtNormalRough, rtEmissionViewZ, rtMotion, rtDepth]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0; c0._Texture = rtAlbedoMetal;   c0._LoadOp = Gpu::LoadOp::Clear;
         Gpu::RenderPassColorAttachment c1; c1._Texture = rtNormalRough;   c1._LoadOp = Gpu::LoadOp::Clear;
@@ -772,19 +794,15 @@ void DeferredPipeline::RecordFrame(
         ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
         ioCmd.SetScissor(0, 0, iWidth, iHeight);
 
-        if ( indexBuffer.IsValid() && !instances.empty() )
+        if ( indexBuffer.IsValid() && !gbufferInstances.empty() )
         {
           ioCmd.BindPipeline(pipe);
           ioCmd.BindBindlessSet(pipe, 0u);
           ioCmd.BindIndexBuffer(indexBuffer, false, 0u);
 
-          for ( uint32_t idx = 0u; idx < static_cast<uint32_t>(instances.size()); ++idx )
+          for ( uint32_t idx : gbufferInstances )
           {
             const GpuInstanceData & inst = instances[idx];
-            if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) || ( ( inst._Flags & 4u ) != 0u ) )
-              continue;
-            if ( useOceanPass && ( ( inst._Flags & 8u ) != 0u ) )
-              continue;
 
             GBufferPushParams push;
             push._VerticesAddr      = addr._VerticesAddr;
