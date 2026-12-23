@@ -1324,6 +1324,12 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         _PathTracer.ResetAccumulation();
         _OidnTriggeredAtCap = false;
       }
+      if ( ioContext._GpuSwapchain )
+      {
+        bool vsync = ioContext._GpuSwapchain->IsVSyncEnabled();
+        if ( ImGui::Checkbox("VSync", &vsync) )
+          ioContext._GpuSwapchain->SetVSync(vsync);
+      }
       if ( ImGui::SliderFloat("Render Scale", &_RenderScale, 0.25f, 2.0f, "%.2fx") )
       {
         _PathTracer.ResetAccumulation();

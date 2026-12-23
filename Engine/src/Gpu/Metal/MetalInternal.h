@@ -106,9 +106,11 @@ struct MetalCommandContext
   MTL::Buffer *                _IndexBuffer      = nullptr;
   uint64_t                     _IndexOffset      = 0u;
   MTL::IndexType               _IndexType        = MTL::IndexTypeUInt32;
-  bool                         _NeedsBarrier     = false;
-  bool                         _ResidencyApplied = false;
-  uint8_t                      _PushStaging[256] = {};
+  bool                         _NeedsBarrier          = false;
+  bool                         _ResidencyApplied      = false;
+  uint32_t                     _PendingStartTimestamp = 0xFFFFFFFFu;
+  uint32_t                     _PendingEndTimestamp   = 0xFFFFFFFFu;
+  uint8_t                      _PushStaging[256]      = {};
 
   void EndActiveEncoder()
   {

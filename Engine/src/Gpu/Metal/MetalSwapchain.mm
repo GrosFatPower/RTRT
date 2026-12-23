@@ -108,14 +108,18 @@ bool Swapchain::Initialize(
     id<MTLDevice> mtlDevice = reinterpret_cast<id<MTLDevice>>(dev->_Device);
 
     CAMetalLayer * layer = [CAMetalLayer layer];
-    layer.device              = mtlDevice;
-    layer.pixelFormat         = MTLPixelFormatBGRA8Unorm;
-    layer.framebufferOnly     = NO;
-    layer.displaySyncEnabled  = iVsync ? YES : NO;
-    layer.drawableSize        = CGSizeMake(_Impl->_Width, _Impl->_Height);
+    layer.device               = mtlDevice;
+    layer.pixelFormat          = MTLPixelFormatBGRA8Unorm;
+    layer.framebufferOnly      = YES;
+    layer.maximumDrawableCount = 3;
+    layer.displaySyncEnabled   = iVsync ? YES : NO;
+    layer.contentsScale        = nsWindow.backingScaleFactor;
+    layer.drawableSize         = CGSizeMake(_Impl->_Width, _Impl->_Height);
 
-    nsWindow.contentView.wantsLayer = YES;
+    // Assign layer BEFORE wantsLayer = YES so AppKit creates a layer-hosting view
+    // and does not override CAMetalLayer properties (e.g. displaySyncEnabled / contentsScale).
     nsWindow.contentView.layer      = layer;
+    nsWindow.contentView.wantsLayer = YES;
 
     _Impl->_MetalLayer        = [layer retain];
     _Impl->_MtlFormat         = MTLPixelFormatBGRA8Unorm;
@@ -145,8 +149,29 @@ bool Swapchain::Resize( uint32_t iWidth, uint32_t iHeight, std::string * oError 
 
   _Impl->_Width  = iWidth;
   _Impl->_Height = iHeight;
-  _Impl->_MetalLayer.drawableSize = CGSizeMake(_Impl->_Width, _Impl->_Height);
+  @autoreleasepool
+  {
+    NSWindow * nsWindow = glfwGetCocoaWindow(_Impl->_Window);
+    if ( nsWindow )
+      _Impl->_MetalLayer.contentsScale = nsWindow.backingScaleFactor;
+    _Impl->_MetalLayer.displaySyncEnabled = _Impl->_Vsync ? YES : NO;
+    _Impl->_MetalLayer.drawableSize = CGSizeMake(_Impl->_Width, _Impl->_Height);
+  }
   return true;
+}
+
+void Swapchain::SetVSync( bool iVsync )
+{
+  if ( !_Impl )
+    return;
+  _Impl->_Vsync = iVsync;
+  if ( _Impl->_MetalLayer != nil )
+    _Impl->_MetalLayer.displaySyncEnabled = iVsync ? YES : NO;
+}
+
+bool Swapchain::IsVSyncEnabled() const
+{
+  return _Impl ? _Impl->_Vsync : false;
 }
 
 void Swapchain::Shutdown()
@@ -229,7 +254,7 @@ bool Swapchain::AcquireNextImage( uint32_t & oImageIndex, bool * oOutNeedsResize
     desc._Width  = static_cast<uint32_t>(drawable.texture.width);
     desc._Height = static_cast<uint32_t>(drawable.texture.height);
     desc._Format = _Impl->_Format;
-    desc._Usage  = TextureUsage::ColorAttachment | TextureUsage::TransferDst | TextureUsage::TransferSrc;
+    desc._Usage  = TextureUsage::ColorAttachment;
 
     _Impl->_CurrentTextureHandle = _Impl->_Device->GetImpl()->RegisterExternalTexture(
       reinterpret_cast<MTL::Texture *>(drawable.texture),

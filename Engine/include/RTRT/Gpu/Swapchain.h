@@ -42,6 +42,8 @@ public:
     std::string * oError = nullptr );
 
   bool Resize( uint32_t iWidth, uint32_t iHeight, std::string * oError = nullptr );
+  void SetVSync( bool iVsync );
+  bool IsVSyncEnabled() const;
   void Shutdown();
   bool IsValid() const;
 

@@ -71,10 +71,30 @@ MTL::ComputeCommandEncoder * EnsureComputeEncoder( MetalCommandContext * ioCtx, 
 
   CloseEncoderWithFence(ioCtx, iImpl);
 
-  ioCtx->_ComputeEncoder = ioCtx->_CmdBuf->computeCommandEncoder();
+  if ( iImpl->_TimestampSampleBuffer
+    && ( ioCtx->_PendingStartTimestamp != 0xFFFFFFFFu )
+    && iImpl->_Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) )
+  {
+    NS::AutoreleasePool * pool = NS::AutoreleasePool::alloc()->init();
+    MTL::ComputePassDescriptor * cpd = MTL::ComputePassDescriptor::computePassDescriptor();
+    MTL::ComputePassSampleBufferAttachmentDescriptor * sb = cpd->sampleBufferAttachments()->object(0);
+    sb->setSampleBuffer(iImpl->_TimestampSampleBuffer);
+    sb->setStartOfEncoderSampleIndex(ioCtx->_PendingStartTimestamp);
+    sb->setEndOfEncoderSampleIndex(ioCtx->_PendingEndTimestamp);
+    ioCtx->_ComputeEncoder = ioCtx->_CmdBuf->computeCommandEncoder(cpd);
+    if ( ioCtx->_ComputeEncoder )
+      ioCtx->_ComputeEncoder->retain();
+    pool->release();
+  }
+  else
+  {
+    ioCtx->_ComputeEncoder = ioCtx->_CmdBuf->computeCommandEncoder();
+    if ( ioCtx->_ComputeEncoder )
+      ioCtx->_ComputeEncoder->retain();
+  }
+
   if ( !ioCtx->_ComputeEncoder )
     return nullptr;
-  ioCtx->_ComputeEncoder->retain();
 
   ioCtx->_ActiveKind = ActiveEncoderKind::Compute;
   if ( iImpl->_PassFence )
@@ -95,10 +115,30 @@ MTL::BlitCommandEncoder * EnsureBlitEncoder( MetalCommandContext * ioCtx, Device
 
   CloseEncoderWithFence(ioCtx, iImpl);
 
-  ioCtx->_BlitEncoder = ioCtx->_CmdBuf->blitCommandEncoder();
+  if ( iImpl->_TimestampSampleBuffer
+    && ( ioCtx->_PendingStartTimestamp != 0xFFFFFFFFu )
+    && iImpl->_Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) )
+  {
+    NS::AutoreleasePool * pool = NS::AutoreleasePool::alloc()->init();
+    MTL::BlitPassDescriptor * bpd = MTL::BlitPassDescriptor::blitPassDescriptor();
+    MTL::BlitPassSampleBufferAttachmentDescriptor * sb = bpd->sampleBufferAttachments()->object(0);
+    sb->setSampleBuffer(iImpl->_TimestampSampleBuffer);
+    sb->setStartOfEncoderSampleIndex(ioCtx->_PendingStartTimestamp);
+    sb->setEndOfEncoderSampleIndex(ioCtx->_PendingEndTimestamp);
+    ioCtx->_BlitEncoder = ioCtx->_CmdBuf->blitCommandEncoder(bpd);
+    if ( ioCtx->_BlitEncoder )
+      ioCtx->_BlitEncoder->retain();
+    pool->release();
+  }
+  else
+  {
+    ioCtx->_BlitEncoder = ioCtx->_CmdBuf->blitCommandEncoder();
+    if ( ioCtx->_BlitEncoder )
+      ioCtx->_BlitEncoder->retain();
+  }
+
   if ( !ioCtx->_BlitEncoder )
     return nullptr;
-  ioCtx->_BlitEncoder->retain();
 
   ioCtx->_ActiveKind = ActiveEncoderKind::Blit;
   if ( iImpl->_PassFence )
@@ -190,6 +230,16 @@ void CommandList::BeginRendering(
         sa->setClearStencil(iDepthAttachment->_ClearStencil);
       }
     }
+  }
+
+  if ( impl->_TimestampSampleBuffer
+    && ( ctx->_PendingStartTimestamp != 0xFFFFFFFFu )
+    && impl->_Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) )
+  {
+    MTL::RenderPassSampleBufferAttachmentDescriptor * sb = rpd->sampleBufferAttachments()->object(0);
+    sb->setSampleBuffer(impl->_TimestampSampleBuffer);
+    sb->setStartOfVertexSampleIndex(ctx->_PendingStartTimestamp);
+    sb->setEndOfFragmentSampleIndex(ctx->_PendingEndTimestamp);
   }
 
   ctx->_RenderEncoder = ctx->_CmdBuf->renderCommandEncoder(rpd);
@@ -622,7 +672,6 @@ void CommandList::ResetTimestampQueries( uint32_t iFirstQuery, uint32_t iQueryCo
 
 void CommandList::WriteTimestamp( uint32_t iQueryIndex, bool iBottomOfPipe )
 {
-  (void)iBottomOfPipe;
   if ( !IsValid() )
     return;
 
@@ -630,6 +679,27 @@ void CommandList::WriteTimestamp( uint32_t iQueryIndex, bool iBottomOfPipe )
   auto * ctx = static_cast<MetalCommandContext *>(_NativeCmd);
   if ( !impl || !ctx || !impl->_TimestampSampleBuffer || ( iQueryIndex >= Device::Impl::kMaxTimestampQueries ) )
     return;
+
+  // Apple Silicon GPUs are TBDR and support stage-boundary counter sampling on pass descriptors
+  // rather than mid-encoder sampleCountersInBuffer calls.
+  if ( impl->_Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary) )
+  {
+    if ( !iBottomOfPipe )
+    {
+      if ( ( ctx->_ActiveKind == ActiveEncoderKind::Compute ) || ( ctx->_ActiveKind == ActiveEncoderKind::Blit ) )
+        CloseEncoderWithFence(ctx, impl);
+      ctx->_PendingStartTimestamp = iQueryIndex;
+      ctx->_PendingEndTimestamp   = std::min(iQueryIndex + 1u, Device::Impl::kMaxTimestampQueries - 1u);
+    }
+    else
+    {
+      if ( ( ctx->_ActiveKind == ActiveEncoderKind::Compute ) || ( ctx->_ActiveKind == ActiveEncoderKind::Blit ) )
+        CloseEncoderWithFence(ctx, impl);
+      ctx->_PendingStartTimestamp = 0xFFFFFFFFu;
+      ctx->_PendingEndTimestamp   = 0xFFFFFFFFu;
+    }
+    return;
+  }
 
   if ( !impl->_Device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary) )
     return;

@@ -350,6 +350,22 @@ bool Swapchain::Resize( uint32_t iWidth, uint32_t iHeight, std::string * oError 
 #endif
 }
 
+void Swapchain::SetVSync( bool iVsync )
+{
+  if ( !_Impl || ( _Impl->_Vsync == iVsync ) )
+    return;
+  _Impl->_Vsync = iVsync;
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( _Impl->_Device && ( _Impl->_Surface != VK_NULL_HANDLE ) && ( _Impl->_Width > 0u ) && ( _Impl->_Height > 0u ) )
+    Resize(_Impl->_Width, _Impl->_Height);
+#endif
+}
+
+bool Swapchain::IsVSyncEnabled() const
+{
+  return _Impl ? _Impl->_Vsync : false;
+}
+
 void Swapchain::Shutdown()
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
