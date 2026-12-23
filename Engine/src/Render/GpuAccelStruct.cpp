@@ -1,6 +1,8 @@
 #include "RTRT/Render/GpuAccelStruct.h"
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
 #include "Gpu/Vulkan/VulkanInternal.h"
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+#include "Gpu/Metal/MetalInternal.h"
 #endif
 
 #include <algorithm>
@@ -194,6 +196,56 @@ struct GpuAccelStruct::HwImpl
     DestroyTlas(iDevice);
     DestroyBlas(iDevice);
   }
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  std::vector<MTL::AccelerationStructure *> _BlasEntries;
+  MTL::AccelerationStructure *              _Tlas                      = nullptr;
+  uint64_t                                  _TlasCapacityBytes         = 0u;
+  MTL::Buffer *                             _TlasInstanceBuffer        = nullptr;
+  uint64_t                                  _TlasInstanceCapacityBytes = 0u;
+  MTL::Buffer *                             _TlasScratchBuffer         = nullptr;
+  uint64_t                                  _TlasScratchCapacityBytes  = 0u;
+
+  void DestroyTlas( Gpu::Device & iDevice )
+  {
+    if ( iDevice.IsInitialized() && iDevice.GetImpl() )
+      iDevice.GetImpl()->UpdateBindlessTlas(nullptr, {});
+
+    if ( _Tlas )
+    {
+      _Tlas->release();
+      _Tlas = nullptr;
+    }
+    if ( _TlasInstanceBuffer )
+    {
+      _TlasInstanceBuffer->release();
+      _TlasInstanceBuffer = nullptr;
+    }
+    if ( _TlasScratchBuffer )
+    {
+      _TlasScratchBuffer->release();
+      _TlasScratchBuffer = nullptr;
+    }
+    _TlasCapacityBytes         = 0u;
+    _TlasInstanceCapacityBytes = 0u;
+    _TlasScratchCapacityBytes  = 0u;
+  }
+
+  void DestroyBlas( Gpu::Device & iDevice )
+  {
+    (void)iDevice;
+    for ( MTL::AccelerationStructure * blas : _BlasEntries )
+    {
+      if ( blas )
+        blas->release();
+    }
+    _BlasEntries.clear();
+  }
+
+  void DestroyAll( Gpu::Device & iDevice )
+  {
+    DestroyTlas(iDevice);
+    DestroyBlas(iDevice);
+  }
 #endif
 };
 
@@ -232,7 +284,7 @@ void GpuAccelStruct::Shutdown()
   {
     _Device->WaitIdle();
 
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
     if ( _Hw )
       _Hw->DestroyAll(*_Device);
 #endif
@@ -675,6 +727,119 @@ bool GpuAccelStruct::BuildHwBlas( const GpuScene & iScene, std::string * oError 
   }
 
   return true;
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  _Hw->DestroyBlas(*_Device);
+
+  const auto & headers = iScene.GetCpuMeshHeaders();
+  if ( headers.empty() )
+    return true;
+
+  Gpu::Device::Impl * devImpl = _Device->GetImpl();
+  if ( !devImpl || !devImpl->_Device || !devImpl->_CommandQueue )
+    return false;
+
+  const Gpu::GpuBufferRecord * vertRec = devImpl->_Buffers.TryGet(iScene.GetVertexBuffer());
+  const Gpu::GpuBufferRecord * idxRec  = devImpl->_Buffers.TryGet(iScene.GetIndexBuffer());
+  if ( !vertRec || !idxRec || !vertRec->_Buffer || !idxRec->_Buffer )
+    return true;
+
+  NS::AutoreleasePool * pool = NS::AutoreleasePool::alloc()->init();
+  MTL::Device * mtlDev = devImpl->_Device;
+  _Hw->_BlasEntries.assign(headers.size(), nullptr);
+
+  struct PendingMtlBlas
+  {
+    size_t                                          _MeshIdx = 0u;
+    MTL::PrimitiveAccelerationStructureDescriptor * _Desc    = nullptr;
+    MTL::AccelerationStructure *                    _Blas    = nullptr;
+    uint64_t                                        _Scratch = 0u;
+  };
+
+  std::vector<PendingMtlBlas> pending;
+  pending.reserve(headers.size());
+  uint64_t maxScratchSize = 0u;
+
+  for ( size_t m = 0u; m < headers.size(); ++m )
+  {
+    const GpuMeshHeader & h = headers[m];
+    const uint32_t triCount = h._IndexCount / 3u;
+    if ( ( triCount == 0u ) || ( h._VertexCount == 0u ) )
+      continue;
+
+    MTL::AccelerationStructureTriangleGeometryDescriptor * triDesc =
+      MTL::AccelerationStructureTriangleGeometryDescriptor::descriptor();
+    triDesc->setVertexBuffer(vertRec->_Buffer);
+    triDesc->setVertexBufferOffset(static_cast<NS::UInteger>(h._VertexOffset) * sizeof(GpuVertex));
+    triDesc->setVertexStride(sizeof(GpuVertex));
+    triDesc->setVertexFormat(MTL::AttributeFormatFloat3);
+    triDesc->setIndexBuffer(idxRec->_Buffer);
+    triDesc->setIndexBufferOffset(static_cast<NS::UInteger>(h._IndexOffset) * sizeof(uint32_t));
+    triDesc->setIndexType(MTL::IndexTypeUInt32);
+    triDesc->setTriangleCount(triCount);
+    triDesc->setOpaque(true);
+
+    NS::Object * geomArrObj = triDesc;
+    NS::Array * geomArr = NS::Array::array(&geomArrObj, 1u);
+
+    MTL::PrimitiveAccelerationStructureDescriptor * primDesc =
+      MTL::PrimitiveAccelerationStructureDescriptor::descriptor();
+    primDesc->setGeometryDescriptors(geomArr);
+
+    const MTL::AccelerationStructureSizes sizes = mtlDev->accelerationStructureSizes(primDesc);
+    MTL::AccelerationStructure * blas = mtlDev->newAccelerationStructure(sizes.accelerationStructureSize);
+    if ( !blas )
+    {
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas (Metal): newAccelerationStructure failed.";
+      return false;
+    }
+
+    _Hw->_BlasEntries[m] = blas;
+    maxScratchSize = std::max<uint64_t>(maxScratchSize, sizes.buildScratchBufferSize);
+    pending.push_back({ m, primDesc, blas, sizes.buildScratchBufferSize });
+  }
+
+  if ( !pending.empty() )
+  {
+    MTL::Buffer * scratchBuf = mtlDev->newBuffer(
+      static_cast<NS::UInteger>(std::max<uint64_t>(maxScratchSize, 256u)),
+      MTL::ResourceStorageModePrivate);
+    if ( !scratchBuf )
+    {
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas (Metal): scratch buffer allocation failed.";
+      return false;
+    }
+
+    MTL::CommandBuffer * cmdBuf = devImpl->_CommandQueue->commandBuffer();
+    MTL::AccelerationStructureCommandEncoder * enc = cmdBuf ? cmdBuf->accelerationStructureCommandEncoder() : nullptr;
+    if ( !enc )
+    {
+      scratchBuf->release();
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas (Metal): accelerationStructureCommandEncoder failed.";
+      return false;
+    }
+
+    for ( const PendingMtlBlas & item : pending )
+      enc->buildAccelerationStructure(item._Blas, item._Desc, scratchBuf, 0u);
+
+    enc->endEncoding();
+    cmdBuf->commit();
+    cmdBuf->waitUntilCompleted();
+    const bool ok = ( cmdBuf->status() == MTL::CommandBufferStatusCompleted );
+    scratchBuf->release();
+
+    if ( !ok )
+    {
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwBlas (Metal): GPU BLAS build failed.";
+      return false;
+    }
+  }
+
+  pool->release();
+  return true;
 #else
   (void)iScene; (void)oError;
   return true;
@@ -921,6 +1086,160 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
   }
 
   return true;
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  Gpu::Device::Impl * devImpl = _Device->GetImpl();
+  if ( !devImpl || !devImpl->_Device || !devImpl->_CommandQueue )
+    return false;
+
+  const auto & instances = iScene.GetCpuInstances();
+
+  std::vector<MTL::AccelerationStructure *> validBlases;
+  std::vector<uint32_t> meshToCompact(_Hw->_BlasEntries.size(), UINT32_MAX);
+  validBlases.reserve(_Hw->_BlasEntries.size());
+  for ( size_t m = 0u; m < _Hw->_BlasEntries.size(); ++m )
+  {
+    if ( _Hw->_BlasEntries[m] )
+    {
+      meshToCompact[m] = static_cast<uint32_t>(validBlases.size());
+      validBlases.push_back(_Hw->_BlasEntries[m]);
+    }
+  }
+
+  std::vector<MTL::AccelerationStructureUserIDInstanceDescriptor> mtlInstances;
+  mtlInstances.reserve(instances.size());
+
+  for ( uint32_t i = 0u; i < static_cast<uint32_t>(instances.size()); ++i )
+  {
+    const GpuInstanceData & inst = instances[i];
+    if ( ( inst._Visible == 0u ) || ( inst._MeshIndex >= meshToCompact.size() ) )
+      continue;
+
+    const uint32_t compactBlasIdx = meshToCompact[inst._MeshIndex];
+    if ( compactBlasIdx == UINT32_MAX )
+      continue;
+
+    MTL::AccelerationStructureUserIDInstanceDescriptor desc = {};
+    for ( int c = 0; c < 4; ++c )
+    {
+      desc.transformationMatrix.columns[c] = MTL::PackedFloat3(
+        inst._WorldMatrix[c][0],
+        inst._WorldMatrix[c][1],
+        inst._WorldMatrix[c][2]);
+    }
+    desc.options = MTL::AccelerationStructureInstanceOptionDisableTriangleCulling
+                 | MTL::AccelerationStructureInstanceOptionOpaque;
+    desc.mask                            = inst._RayTraceMask & 0xFFu;
+    desc.intersectionFunctionTableOffset = 0u;
+    desc.accelerationStructureIndex      = compactBlasIdx;
+    desc.userID                          = i;
+    mtlInstances.push_back(desc);
+  }
+
+  if ( mtlInstances.empty() || validBlases.empty() )
+  {
+    devImpl->UpdateBindlessTlas(nullptr, {});
+    return true;
+  }
+
+  NS::AutoreleasePool * pool = NS::AutoreleasePool::alloc()->init();
+  MTL::Device * mtlDev = devImpl->_Device;
+
+  const uint32_t instCount = static_cast<uint32_t>(mtlInstances.size());
+  const uint64_t instBytes = mtlInstances.size() * sizeof(MTL::AccelerationStructureUserIDInstanceDescriptor);
+
+  if ( !_Hw->_TlasInstanceBuffer || ( _Hw->_TlasInstanceCapacityBytes < instBytes ) )
+  {
+    if ( _Hw->_TlasInstanceBuffer )
+      _Hw->_TlasInstanceBuffer->release();
+    const uint64_t newCap = std::max<uint64_t>(instBytes * 2u, 64u * sizeof(MTL::AccelerationStructureUserIDInstanceDescriptor));
+    _Hw->_TlasInstanceBuffer = mtlDev->newBuffer(static_cast<NS::UInteger>(newCap), MTL::ResourceStorageModeShared);
+    if ( !_Hw->_TlasInstanceBuffer )
+    {
+      _Hw->_TlasInstanceCapacityBytes = 0u;
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas (Metal): failed to allocate instance buffer.";
+      return false;
+    }
+    _Hw->_TlasInstanceCapacityBytes = newCap;
+  }
+
+  std::memcpy(_Hw->_TlasInstanceBuffer->contents(), mtlInstances.data(), static_cast<size_t>(instBytes));
+
+  NS::Array * blasArray = NS::Array::array(
+    reinterpret_cast<const NS::Object * const *>(validBlases.data()),
+    static_cast<NS::UInteger>(validBlases.size()));
+
+  MTL::InstanceAccelerationStructureDescriptor * tlasDesc =
+    MTL::InstanceAccelerationStructureDescriptor::descriptor();
+  tlasDesc->setInstanceDescriptorType(MTL::AccelerationStructureInstanceDescriptorTypeUserID);
+  tlasDesc->setInstanceDescriptorBuffer(_Hw->_TlasInstanceBuffer);
+  tlasDesc->setInstanceDescriptorStride(sizeof(MTL::AccelerationStructureUserIDInstanceDescriptor));
+  tlasDesc->setInstanceCount(instCount);
+  tlasDesc->setInstancedAccelerationStructures(blasArray);
+
+  const MTL::AccelerationStructureSizes sizes = mtlDev->accelerationStructureSizes(tlasDesc);
+
+  if ( !_Hw->_Tlas || ( _Hw->_TlasCapacityBytes < sizes.accelerationStructureSize ) )
+  {
+    _Device->WaitIdle();
+    if ( _Hw->_Tlas )
+    {
+      _Hw->_Tlas->release();
+      _Hw->_Tlas = nullptr;
+    }
+    const uint64_t allocSize = std::max<uint64_t>(sizes.accelerationStructureSize * 2u, 65536u);
+    _Hw->_Tlas = mtlDev->newAccelerationStructure(static_cast<NS::UInteger>(allocSize));
+    if ( !_Hw->_Tlas )
+    {
+      _Hw->_TlasCapacityBytes = 0u;
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas (Metal): newAccelerationStructure failed.";
+      return false;
+    }
+    _Hw->_TlasCapacityBytes = allocSize;
+  }
+
+  const uint64_t neededScratch = std::max<uint64_t>(sizes.buildScratchBufferSize, 256u);
+  if ( !_Hw->_TlasScratchBuffer || ( _Hw->_TlasScratchCapacityBytes < neededScratch ) )
+  {
+    if ( _Hw->_TlasScratchBuffer )
+      _Hw->_TlasScratchBuffer->release();
+    const uint64_t newScratchCap = std::max<uint64_t>(neededScratch * 2u, 65536u);
+    _Hw->_TlasScratchBuffer = mtlDev->newBuffer(static_cast<NS::UInteger>(newScratchCap), MTL::ResourceStorageModePrivate);
+    if ( !_Hw->_TlasScratchBuffer )
+    {
+      _Hw->_TlasScratchCapacityBytes = 0u;
+      pool->release();
+      if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas (Metal): scratch buffer allocation failed.";
+      return false;
+    }
+    _Hw->_TlasScratchCapacityBytes = newScratchCap;
+  }
+
+  MTL::CommandBuffer * cmdBuf = devImpl->_CommandQueue->commandBuffer();
+  MTL::AccelerationStructureCommandEncoder * enc = cmdBuf ? cmdBuf->accelerationStructureCommandEncoder() : nullptr;
+  if ( !enc )
+  {
+    pool->release();
+    if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas (Metal): accelerationStructureCommandEncoder failed.";
+    return false;
+  }
+
+  enc->buildAccelerationStructure(_Hw->_Tlas, tlasDesc, _Hw->_TlasScratchBuffer, 0u);
+  enc->endEncoding();
+  cmdBuf->commit();
+  cmdBuf->waitUntilCompleted();
+  const bool ok = ( cmdBuf->status() == MTL::CommandBufferStatusCompleted );
+  pool->release();
+
+  if ( !ok )
+  {
+    if ( oError ) *oError = "GpuAccelStruct::BuildHwTlas (Metal): GPU TLAS build failed.";
+    return false;
+  }
+
+  devImpl->UpdateBindlessTlas(_Hw->_Tlas, validBlases);
+  return true;
 #else
   (void)iScene; (void)oError;
   return true;
@@ -972,6 +1291,8 @@ bool GpuAccelStruct::HasHwTlas() const
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
   return _Hw && ( _Hw->_TlasHandle != VK_NULL_HANDLE );
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  return _Hw && ( _Hw->_Tlas != nullptr );
 #else
   return false;
 #endif
@@ -981,6 +1302,8 @@ uint64_t GpuAccelStruct::GetHwTlasDeviceAddress() const
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
   return _Hw ? _Hw->_TlasDeviceAddress : 0u;
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  return ( _Hw && _Hw->_Tlas ) ? _Hw->_Tlas->gpuResourceID()._impl : 0u;
 #else
   return 0u;
 #endif
@@ -989,6 +1312,8 @@ uint64_t GpuAccelStruct::GetHwTlasDeviceAddress() const
 uint32_t GpuAccelStruct::GetHwBlasCount() const
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  return _Hw ? static_cast<uint32_t>(_Hw->_BlasEntries.size()) : 0u;
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
   return _Hw ? static_cast<uint32_t>(_Hw->_BlasEntries.size()) : 0u;
 #else
   return 0u;

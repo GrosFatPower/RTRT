@@ -115,16 +115,19 @@ struct MetalCommandContext
     if ( _RenderEncoder )
     {
       _RenderEncoder->endEncoding();
+      _RenderEncoder->release();
       _RenderEncoder = nullptr;
     }
     if ( _ComputeEncoder )
     {
       _ComputeEncoder->endEncoding();
+      _ComputeEncoder->release();
       _ComputeEncoder = nullptr;
     }
     if ( _BlitEncoder )
     {
       _BlitEncoder->endEncoding();
+      _BlitEncoder->release();
       _BlitEncoder = nullptr;
     }
     _ActiveKind       = ActiveEncoderKind::None;

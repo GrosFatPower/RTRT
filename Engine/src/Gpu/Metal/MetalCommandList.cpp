@@ -74,6 +74,7 @@ MTL::ComputeCommandEncoder * EnsureComputeEncoder( MetalCommandContext * ioCtx, 
   ioCtx->_ComputeEncoder = ioCtx->_CmdBuf->computeCommandEncoder();
   if ( !ioCtx->_ComputeEncoder )
     return nullptr;
+  ioCtx->_ComputeEncoder->retain();
 
   ioCtx->_ActiveKind = ActiveEncoderKind::Compute;
   if ( iImpl->_PassFence )
@@ -97,6 +98,7 @@ MTL::BlitCommandEncoder * EnsureBlitEncoder( MetalCommandContext * ioCtx, Device
   ioCtx->_BlitEncoder = ioCtx->_CmdBuf->blitCommandEncoder();
   if ( !ioCtx->_BlitEncoder )
     return nullptr;
+  ioCtx->_BlitEncoder->retain();
 
   ioCtx->_ActiveKind = ActiveEncoderKind::Blit;
   if ( iImpl->_PassFence )
@@ -193,6 +195,7 @@ void CommandList::BeginRendering(
   ctx->_RenderEncoder = ctx->_CmdBuf->renderCommandEncoder(rpd);
   if ( ctx->_RenderEncoder )
   {
+    ctx->_RenderEncoder->retain();
     ctx->_ActiveKind = ActiveEncoderKind::Render;
     // Compensate for ClipPosToApi() Y-negation so front-face winding & SV_IsFrontFace match Vulkan
     ctx->_RenderEncoder->setFrontFacingWinding(MTL::WindingClockwise);
