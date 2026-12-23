@@ -117,6 +117,12 @@ CommandList::CommandList( Device * iDevice, void * iNativeCommandBuffer )
 {
 }
 
+void * CommandList::GetNativeCommandBuffer() const
+{
+  auto * ctx = static_cast<MetalCommandContext *>(_NativeCmd);
+  return ctx ? ctx->_CmdBuf : nullptr;
+}
+
 void * CommandList::GetNativeRenderEncoder() const
 {
   auto * ctx = static_cast<MetalCommandContext *>(_NativeCmd);

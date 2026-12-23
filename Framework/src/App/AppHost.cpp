@@ -16,6 +16,8 @@
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
 #define IMGUI_IMPL_VULKAN_USE_VOLK
 #include "backends/imgui_impl_vulkan.h"
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+#include "App/AppHostMetalBridge.h"
 #endif
 
 #include <algorithm>
@@ -100,16 +102,18 @@ bool AppHost::InitializeWindowAndContext()
 // ----------------------------------------------------------------------------
 bool AppHost::InitializeVulkanBackend()
 {
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-  uint32_t glfwExtCount = 0;
-  const char ** glfwExts = glfwGetRequiredInstanceExtensions(&glfwExtCount);
-
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
   Gpu::DeviceCreateInfo devCI;
   devCI._AppName    = _Config._Title;
   devCI._Headless   = false;
   devCI._EnableDlss = true;
+
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  uint32_t glfwExtCount = 0;
+  const char ** glfwExts = glfwGetRequiredInstanceExtensions(&glfwExtCount);
   for ( uint32_t i = 0; i < glfwExtCount; ++i )
     devCI._InstanceExtensions.push_back(glfwExts[i]);
+#endif
 
   _GpuDevice     = std::make_unique<Gpu::Device>();
   _SlangCompiler = std::make_unique<Gpu::SlangCompiler>();
@@ -119,7 +123,7 @@ bool AppHost::InitializeVulkanBackend()
   std::string err;
   if ( !_GpuDevice->Initialize(devCI, &err) )
   {
-    std::cerr << "AppHost : Vulkan Device::Initialize failed: " << err << std::endl;
+    std::cerr << "AppHost : GPU Device::Initialize failed: " << err << std::endl;
     return false;
   }
 
@@ -134,7 +138,7 @@ bool AppHost::InitializeVulkanBackend()
 
   if ( !_GpuSwapchain->Initialize(*_GpuDevice, _Context._Window.get(), static_cast<uint32_t>(fbW), static_cast<uint32_t>(fbH), _Config._VSync, &err) )
   {
-    std::cerr << "AppHost : Vulkan Swapchain::Initialize failed: " << err << std::endl;
+    std::cerr << "AppHost : GPU Swapchain::Initialize failed: " << err << std::endl;
     return false;
   }
 
@@ -152,6 +156,7 @@ bool AppHost::InitializeVulkanBackend()
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui::StyleColorsDark();
 
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
     ImGui_ImplGlfw_InitForVulkan(_Context._Window.get(), true);
 
     const Gpu::VulkanNativeHandles nh = _GpuDevice->GetNativeHandles();
@@ -184,20 +189,32 @@ bool AppHost::InitializeVulkanBackend()
       ImGui::DestroyContext();
       return false;
     }
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+    ImGui_ImplGlfw_InitForOther(_Context._Window.get(), true);
+    _SwapchainVkColorFormat = _GpuSwapchain->GetNativePixelFormat();
+    const Gpu::GpuNativeHandles nh = _GpuDevice->GetGpuNativeHandles();
+    if ( !AppHostMetal_InitImGui(nh._Device) )
+    {
+      std::cerr << "AppHost : ImGui_ImplMetal_Init failed!" << std::endl;
+      ImGui_ImplGlfw_Shutdown();
+      ImGui::DestroyContext();
+      return false;
+    }
+#endif
 
     _ImGuiVulkanInitialized = true;
   }
 
   return true;
 #else
-  std::cerr << "AppHost : GraphicsApi::Vulkan13 requested, but RTRT was built without Vulkan!" << std::endl;
+  std::cerr << "AppHost : No GPU backend compiled into RTRT!" << std::endl;
   return false;
 #endif
 }
 
 void AppHost::ShutdownVulkanBackend()
 {
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
   if ( _GpuDevice && _GpuDevice->IsInitialized() )
     _GpuDevice->WaitIdle();
 
@@ -206,7 +223,11 @@ void AppHost::ShutdownVulkanBackend()
 
   if ( _ImGuiVulkanInitialized )
   {
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
     ImGui_ImplVulkan_Shutdown();
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+    AppHostMetal_ShutdownImGui();
+#endif
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
     _ImGuiVulkanInitialized = false;
@@ -288,10 +309,14 @@ int AppHost::Run( IApplication & ioApp )
           _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
         }
 
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
         if ( _ImGuiVulkanInitialized )
         {
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
           ImGui_ImplVulkan_NewFrame();
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+          AppHostMetal_NewFrameImGui(_GpuSwapchain->GetNativePixelFormat());
+#endif
           ImGui_ImplGlfw_NewFrame();
           ImGui::NewFrame();
         }
@@ -307,7 +332,7 @@ int AppHost::Run( IApplication & ioApp )
         ioApp.OnUpdate(_Context, static_cast<float>(dt));
         ioApp.OnRenderUI(_Context);
 
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
         if ( _ImGuiVulkanInitialized )
           ImGui::Render();
 
@@ -344,7 +369,11 @@ int AppHost::Run( IApplication & ioApp )
                 att._ClearColor[3] = 1.0f;
 
                 ioCmd.BeginRendering(scW, scH, { att });
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
                 ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()));
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+                AppHostMetal_RenderImGui(ImGui::GetDrawData(), ioCmd.GetNativeCommandBuffer(), ioCmd.GetNativeRenderEncoder());
+#endif
                 ioCmd.EndRendering();
               });
           }

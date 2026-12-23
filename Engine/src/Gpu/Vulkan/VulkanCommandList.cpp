@@ -41,6 +41,11 @@ CommandList::CommandList( Device * iDevice, void * iNativeCommandBuffer )
 {
 }
 
+void * CommandList::GetNativeCommandBuffer() const
+{
+  return _NativeCmd;
+}
+
 void * CommandList::GetNativeRenderEncoder() const
 {
   return nullptr;

@@ -26,6 +26,7 @@ public:
 
   bool IsValid() const { return ( _Device != nullptr ) && ( _NativeCmd != nullptr ); }
   void * GetNativeHandle() const { return _NativeCmd; }
+  void * GetNativeCommandBuffer() const;
   void * GetNativeRenderEncoder() const;
 
   // --- Vulkan 1.3 Dynamic Rendering ---
