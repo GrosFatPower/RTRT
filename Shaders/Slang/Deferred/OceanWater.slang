@@ -1,14 +1,10 @@
 // Vulkan 1.3 Deferred Ocean Water Pass (Displaced Grid + Beer-Lambert Refraction + Fresnel IBL + Foam)
 // Also provides CopyVSMain / CopyFSMain to snapshot DeferredHDR for refraction sampling.
 
+import Bindless;
+import ClipSpace;
 import GpuScene;
 import PBR;
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
 
 struct DeferredCameraGpu
 {
@@ -107,15 +103,15 @@ CopyVSOut CopyVSMain( uint iVertexId : SV_VertexID )
   CopyVSOut o;
   float2 uv = float2(float((iVertexId << 1u) & 2u), float(iVertexId & 2u));
   o._Uv       = uv;
-  o._Position = float4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+  o._Position = ClipPosToApi(float4(uv * 2.0f - 1.0f, 0.0f, 1.0f));
   return o;
 }
 
 [shader("fragment")]
 float4 CopyFSMain( CopyVSOut iIn ) : SV_Target0
 {
-  SamplerState samp = gBindlessSamplers[NonUniformResourceIndex(gPush._CopySamplerIdx)];
-  return gBindlessTextures[NonUniformResourceIndex(gPush._CopySrcTexIdx)].SampleLevel(samp, iIn._Uv, 0.0f);
+  SamplerState samp = GetBindlessSampler(gPush._CopySamplerIdx);
+  return GetBindlessTexture(gPush._CopySrcTexIdx).SampleLevel(samp, iIn._Uv, 0.0f);
 }
 
 // ----------------------------------------------------------------------------
@@ -150,9 +146,9 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   float detailFade = 1.0f - smoothstep(45.0f, 280.0f, distToCam);
   float farFade    = 1.0f - smoothstep(250.0f, 900.0f, distToCam);
 
-  SamplerState repSamp = gBindlessSamplers[NonUniformResourceIndex(p._RepeatSamplerIdx)];
-  float3 disp0 = gBindlessTextures[NonUniformResourceIndex(p._DispTexIdx0)].SampleLevel(repSamp, uv0, 0.0f).xyz;
-  float3 disp1 = gBindlessTextures[NonUniformResourceIndex(p._DispTexIdx1)].SampleLevel(repSamp, uv1, 0.0f).xyz * detailFade;
+  SamplerState repSamp = GetBindlessSampler(p._RepeatSamplerIdx);
+  float3 disp0 = GetBindlessTexture(p._DispTexIdx0).SampleLevel(repSamp, uv0, 0.0f).xyz;
+  float3 disp1 = GetBindlessTexture(p._DispTexIdx1).SampleLevel(repSamp, uv1, 0.0f).xyz * detailFade;
   float3 totalDisp = (disp0 + disp1 * 0.45f) * lerp(0.25f, 1.0f, farFade);
 
   float3 displaced = float3(
@@ -162,7 +158,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   );
 
   VSOut o;
-  o._ClipPos        = mul(cam._ViewProj, float4(displaced, 1.0f));
+  o._ClipPos        = ClipPosToApi(mul(cam._ViewProj, float4(displaced, 1.0f)));
   o._WorldPos       = displaced;
   o._UndisplacedPos = undisplaced;
   o._Uv0            = uv0;
@@ -203,10 +199,10 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   OceanWaterParamsGpu p = gPush._Params[0];
   DeferredCameraGpu cam = p._Camera[0];
 
-  SamplerState pointSamp = gBindlessSamplers[NonUniformResourceIndex(p._PointSamplerIdx)];
-  SamplerState repSamp   = gBindlessSamplers[NonUniformResourceIndex(p._RepeatSamplerIdx)];
-  Texture2D    depthTex  = gBindlessTextures[NonUniformResourceIndex(p._DepthTexIdx)];
-  Texture2D    sceneTex  = gBindlessTextures[NonUniformResourceIndex(p._SceneColorTexIdx)];
+  SamplerState pointSamp = GetBindlessSampler(p._PointSamplerIdx);
+  SamplerState repSamp   = GetBindlessSampler(p._RepeatSamplerIdx);
+  Texture2D    depthTex  = GetBindlessTexture(p._DepthTexIdx);
+  Texture2D    sceneTex  = GetBindlessTexture(p._SceneColorTexIdx);
 
   float2 sceneUV = iIn._ClipPos.xy / max(float2(float(cam._Width), float(cam._Height)), float2(1.0f, 1.0f));
   float  sceneDepth = depthTex.SampleLevel(pointSamp, sceneUV, 0.0f).r;
@@ -231,8 +227,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float shoreWaveFade = smoothstep(0.0f, max(p._DepthFade, 0.05f), waterDepth);
 
   // Sample dual-cascade normal + Jacobian maps
-  float4 nf0 = gBindlessTextures[NonUniformResourceIndex(p._NormFoamTexIdx0)].SampleLevel(repSamp, iIn._Uv0, 0.0f);
-  float4 nf1 = gBindlessTextures[NonUniformResourceIndex(p._NormFoamTexIdx1)].SampleLevel(repSamp, iIn._Uv1, 0.0f);
+  float4 nf0 = GetBindlessTexture(p._NormFoamTexIdx0).SampleLevel(repSamp, iIn._Uv0, 0.0f);
+  float4 nf1 = GetBindlessTexture(p._NormFoamTexIdx1).SampleLevel(repSamp, iIn._Uv1, 0.0f);
 
   float3 n0 = ( length(nf0.xyz) > 0.001f ) ? normalize(nf0.xyz) : float3(0.0f, 1.0f, 0.0f);
   float3 n1 = ( length(nf1.xyz) > 0.001f ) ? normalize(nf1.xyz) : float3(0.0f, 1.0f, 0.0f);
@@ -289,8 +285,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 envAmbient    = float3(0.18f, 0.24f, 0.30f);
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(cam._EnvMapSamplerIdx)];
-    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(cam._EnvMapTexIdx)];
+    SamplerState envSamp = GetBindlessSampler(cam._EnvMapSamplerIdx);
+    Texture2D    envTex  = GetBindlessTexture(cam._EnvMapTexIdx);
     uint envW, envH, envMips;
     envTex.GetDimensions(0, envW, envH, envMips);
     float maxMip = max(float(envMips) - 1.0f, 0.0f);

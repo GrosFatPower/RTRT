@@ -1,5 +1,6 @@
 // Fullscreen GPU presentation of PathTracer progressive HDR film (BDA float4* -> Exposure + ACES + sRGB)
 
+import ClipSpace;
 import ToneMapping;
 
 struct PresentAccumPush
@@ -26,7 +27,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   VSOut o;
   float2 uv = float2(float((iVertexId << 1) & 2), float(iVertexId & 2));
   o._Uv = uv;
-  o._Position = float4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+  o._Position = ClipPosToApi(float4(uv * 2.0f - 1.0f, 0.0f, 1.0f));
   return o;
 }
 

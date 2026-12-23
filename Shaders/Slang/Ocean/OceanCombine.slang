@@ -3,6 +3,8 @@
 // and Jacobian determinant via wrapped central differences, and writes directly to
 // RGBA16F Displacement (SV_Target0) and NormalFoam (SV_Target1) sampled textures.
 
+import ClipSpace;
+
 struct OceanCombinePush
 {
   float4 * _SpatialDyDxBuf;
@@ -26,7 +28,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
 {
   VSOut o;
   float2 uv = float2(float((iVertexId << 1u) & 2u), float(iVertexId & 2u));
-  o._Position = float4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+  o._Position = ClipPosToApi(float4(uv * 2.0f - 1.0f, 0.0f, 1.0f));
   return o;
 }
 

@@ -2,6 +2,8 @@
 // Dual-compiled for HwRayQueryTracer (USE_HW_RAY_QUERY=1) and ComputeBvhTracer (USE_HW_RAY_QUERY=0).
 // Composites back-to-front sorted transparent & transmissive instances over DeferredHDR using PremultipliedAlpha.
 
+import Bindless;
+import ClipSpace;
 import GpuScene;
 import PBR;
 import RayTracing;
@@ -9,17 +11,6 @@ import RayTracing;
 import HwRayQueryTracer;
 #else
 import ComputeBvhTracer;
-#endif
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
-
-#if USE_HW_RAY_QUERY
-[[vk::binding(2, 0)]]
-RaytracingAccelerationStructure gSceneTlas;
 #endif
 
 struct DeferredCameraGpu
@@ -95,7 +86,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   worldNrm = ( nLen > 1e-6f ) ? ( worldNrm / nLen ) : float3(0.0f, 1.0f, 0.0f);
 
   VSOut o;
-  o._ClipPos       = mul(cam._ViewProj, worldPos);
+  o._ClipPos       = ClipPosToApi(mul(cam._ViewProj, worldPos));
   o._WorldPos      = worldPos.xyz;
   o._WorldNormal   = worldNrm;
   o._Uv            = float2(v._U, v._V);
@@ -107,8 +98,8 @@ float3 SampleSkyEnvironment( DeferredCameraGpu iCam, float3 iDir, float iRoughne
 {
   if ( iCam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iCam._EnvMapSamplerIdx)];
-    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iCam._EnvMapTexIdx)];
+    SamplerState envSamp = GetBindlessSampler(iCam._EnvMapSamplerIdx);
+    Texture2D    envTex  = GetBindlessTexture(iCam._EnvMapTexIdx);
     uint envW, envH, envMips;
     envTex.GetDimensions(0, envW, envH, envMips);
     float maxMip = max(float(envMips) - 1.0f, 0.0f);
@@ -136,15 +127,15 @@ float3 TraceGlassReflection<T : IRayTracer>(
   float3 albedo       = mat._Albedo;
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
-    albedo *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 1.5f).rgb);
+    SamplerState texSamp = GetBindlessSampler(iP._DefaultSamplerIdx);
+    albedo *= SrgbToLinear(GetBindlessTexture(mat._BaseColorTexIdx).SampleLevel(texSamp, surf._Uv, 1.5f).rgb);
   }
 
   float3 N = surf._WorldNormal;
   if ( mat._NormalTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
-    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].SampleLevel(texSamp, surf._Uv, 1.5f).xyz;
+    SamplerState texSamp = GetBindlessSampler(iP._DefaultSamplerIdx);
+    float3 mapN = GetBindlessTexture(mat._NormalTexIdx).SampleLevel(texSamp, surf._Uv, 1.5f).xyz;
     N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
   }
   if ( dot(N, iRay._Direction) > 0.0f )
@@ -178,7 +169,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   TransparentParamsGpu p = gPush._Params[0];
   DeferredCameraGpu cam  = p._Camera[0];
   GpuMaterialData mat    = p._Materials[iIn._MaterialIndex];
-  SamplerState defSamp   = gBindlessSamplers[NonUniformResourceIndex(p._DefaultSamplerIdx)];
+  SamplerState defSamp   = GetBindlessSampler(p._DefaultSamplerIdx);
 
   float3 albedo    = mat._Albedo;
   float  baseAlpha = saturate(mat._Opacity);
@@ -189,7 +180,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
 
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
-    float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].Sample(defSamp, iIn._Uv);
+    float4 texColor = GetBindlessTexture(mat._BaseColorTexIdx).Sample(defSamp, iIn._Uv);
     albedo    *= SrgbToLinear(texColor.rgb);
     baseAlpha *= saturate(texColor.a);
   }
@@ -199,14 +190,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
 
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {
-    float4 mr = gBindlessTextures[NonUniformResourceIndex(mat._MetalRoughTexIdx)].Sample(defSamp, iIn._Uv);
+    float4 mr = GetBindlessTexture(mat._MetalRoughTexIdx).Sample(defSamp, iIn._Uv);
     roughness = clamp(roughness * mr.g, 0.03f, 1.0f);
     metallic  = saturate(metallic * mr.b);
   }
 
   if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
   {
-    emission *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)].Sample(defSamp, iIn._Uv).rgb);
+    emission *= SrgbToLinear(GetBindlessTexture(mat._EmissionTexIdx).Sample(defSamp, iIn._Uv).rgb);
   }
 
   float3 toCam    = cam._CameraPos - iIn._WorldPos;
@@ -217,7 +208,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     N = -N;
   if ( mat._NormalTexIdx != 0xFFFFFFFFu )
   {
-    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].Sample(defSamp, iIn._Uv).xyz;
+    float3 mapN = GetBindlessTexture(mat._NormalTexIdx).Sample(defSamp, iIn._Uv).xyz;
     N = PerturbNormalScreenSpace(N, iIn._WorldPos, iIn._Uv, mapN);
   }
 
@@ -267,7 +258,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     reflRay._TMax      = 500.0f;
 
 #if USE_HW_RAY_QUERY
-    HwRayQueryTracer tracer = HwRayQueryTracer(gSceneTlas);
+    HwRayQueryTracer tracer = HwRayQueryTracer(GetSceneTlas());
 #else
     GpuComputeBvhAddresses * bvhPtr = (GpuComputeBvhAddresses *)p._BvhAddr;
     ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], p._Vertices, p._Indices);

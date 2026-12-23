@@ -1,12 +1,8 @@
 // Vulkan 1.3 Deferred Post-Process Pass (Exposure + ACES Tone Mapping + Linear->sRGB)
 
+import Bindless;
+import ClipSpace;
 import ToneMapping;
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
 
 struct PostProcessPushParams
 {
@@ -31,15 +27,15 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   VSOut o;
   float2 uv = float2(float((iVertexId << 1) & 2), float(iVertexId & 2));
   o._Uv = uv;
-  o._Position = float4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+  o._Position = ClipPosToApi(float4(uv * 2.0f - 1.0f, 0.0f, 1.0f));
   return o;
 }
 
 [shader("fragment")]
 float4 FSMain( VSOut iIn ) : SV_Target0
 {
-  float3 hdr = gBindlessTextures[NonUniformResourceIndex(gPush._HdrTexIdx)]
-    .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], iIn._Uv).rgb;
+  float3 hdr = GetBindlessTexture(gPush._HdrTexIdx)
+    .Sample(GetBindlessSampler(gPush._SamplerIdx), iIn._Uv).rgb;
 
   if ( gPush._ToneMapping == 2u )
     return float4(hdr, 1.0f);

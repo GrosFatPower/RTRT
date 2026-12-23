@@ -232,13 +232,21 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
   for ( std::string & sp : searchPaths )
     sp = ResolveSlangPath(sp);
 
-  slang::TargetDesc targetDesc = {};
-  targetDesc.format = SLANG_SPIRV;
-  const std::string profileName = iRequest._Profile.empty() ? std::string("spirv_1_6") : iRequest._Profile;
-  targetDesc.profile = _Impl->_GlobalSession->findProfile(profileName.c_str());
+  const bool isMetalTarget = ( iRequest._TargetFormat == ShaderBinaryFormat::MetalSource );
 
+  slang::TargetDesc targetDesc = {};
   std::vector<slang::CompilerOptionEntry> compilerOptions;
+
+  if ( isMetalTarget )
   {
+    targetDesc.format = SLANG_METAL;
+  }
+  else
+  {
+    targetDesc.format = SLANG_SPIRV;
+    const std::string profileName = iRequest._Profile.empty() ? std::string("spirv_1_6") : iRequest._Profile;
+    targetDesc.profile = _Impl->_GlobalSession->findProfile(profileName.c_str());
+
     slang::CompilerOptionEntry emitDirect = {};
     emitDirect.name = slang::CompilerOptionName::EmitSpirvDirectly;
     emitDirect.value.kind = slang::CompilerOptionValueKind::Int;
@@ -254,7 +262,7 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     compilerOptions.push_back(dbg);
   }
 
-  targetDesc.compilerOptionEntries = compilerOptions.data();
+  targetDesc.compilerOptionEntries = compilerOptions.empty() ? nullptr : compilerOptions.data();
   targetDesc.compilerOptionEntryCount = static_cast<uint32_t>(compilerOptions.size());
 
   std::vector<const char *> searchPathPtrs;
@@ -263,13 +271,20 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     searchPathPtrs.push_back(p.c_str());
 
   std::vector<slang::PreprocessorMacroDesc> slangMacros;
-  slangMacros.reserve(iRequest._Macros.size());
+  slangMacros.reserve(iRequest._Macros.size() + ( isMetalTarget ? 1u : 0u ));
   for ( const SlangMacro & m : iRequest._Macros )
   {
     slang::PreprocessorMacroDesc desc = {};
     desc.name = m._Name.c_str();
     desc.value = m._Value.c_str();
     slangMacros.push_back(desc);
+  }
+  if ( isMetalTarget )
+  {
+    slang::PreprocessorMacroDesc metalMacro = {};
+    metalMacro.name  = "RTRT_BACKEND_METAL";
+    metalMacro.value = "1";
+    slangMacros.push_back(metalMacro);
   }
 
   slang::SessionDesc sessionDesc = {};
@@ -378,16 +393,70 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
       return result;
   }
 
-  Slang::ComPtr<slang::IBlob> spirvBlob;
+  Slang::ComPtr<slang::IBlob> codeBlob;
   {
-    const SlangResult codeRes = linked->getEntryPointCode(0, 0, spirvBlob.writeRef(), diagnostics.writeRef());
+    const SlangResult codeRes = linked->getEntryPointCode(0, 0, codeBlob.writeRef(), diagnostics.writeRef());
     AppendDiagnostics(result._Diagnostics, diagnostics.get());
     diagnostics.setNull();
-    if ( SLANG_FAILED(codeRes) || !spirvBlob || ( spirvBlob->getBufferSize() == 0 ) )
+    if ( SLANG_FAILED(codeRes) || !codeBlob || ( codeBlob->getBufferSize() == 0 ) )
       return result;
   }
 
-  const size_t byteSize = spirvBlob->getBufferSize();
+  // Reflect entry point metadata (threadgroup size & Metal buffer indices)
+  slang::ProgramLayout * progLayout = linked->getLayout(0);
+  slang::EntryPointReflection * epLayout = progLayout ? progLayout->getEntryPointByIndex(0) : nullptr;
+  if ( epLayout && ( iRequest._Stage == ShaderStage::Compute ) )
+  {
+    SlangUInt tg[3] = { 1u, 1u, 1u };
+    epLayout->getComputeThreadGroupSize(3, tg);
+    result._Blob._ThreadgroupSize[0] = ( tg[0] > 0u ) ? static_cast<uint32_t>(tg[0]) : 1u;
+    result._Blob._ThreadgroupSize[1] = ( tg[1] > 0u ) ? static_cast<uint32_t>(tg[1]) : 1u;
+    result._Blob._ThreadgroupSize[2] = ( tg[2] > 0u ) ? static_cast<uint32_t>(tg[2]) : 1u;
+  }
+
+  const size_t byteSize = codeBlob->getBufferSize();
+  if ( isMetalTarget )
+  {
+    result._Blob._Format = ShaderBinaryFormat::MetalSource;
+    result._Blob._MetalSource.assign(static_cast<const char *>(codeBlob->getBufferPointer()), byteSize);
+    while ( !result._Blob._MetalSource.empty() && ( result._Blob._MetalSource.back() == '\0' ) )
+      result._Blob._MetalSource.pop_back();
+
+    result._Blob._EntryPoint = ( epLayout && epLayout->getName() && epLayout->getName()[0] )
+      ? std::string(epLayout->getName())
+      : ( iRequest._EntryPoint.empty() ? std::string("main") : iRequest._EntryPoint );
+
+    if ( progLayout )
+    {
+      bool foundBindless = false;
+      bool foundPush     = false;
+      const unsigned paramCount = progLayout->getParameterCount();
+      for ( unsigned p = 0u; p < paramCount; ++p )
+      {
+        slang::VariableLayoutReflection * param = progLayout->getParameterByIndex(p);
+        if ( !param || !param->getName() )
+          continue;
+        const char * pName = param->getName();
+        const uint32_t bufIdx = static_cast<uint32_t>(param->getOffset(slang::ParameterCategory::MetalBuffer));
+        if ( std::strcmp(pName, "gBindless") == 0 )
+        {
+          result._Blob._BindlessBufferIndex = bufIdx;
+          foundBindless = true;
+        }
+        else if ( std::strcmp(pName, "gPush") == 0 )
+        {
+          result._Blob._PushConstantBufferIndex = bufIdx;
+          foundPush = true;
+        }
+      }
+      if ( !foundPush )
+        result._Blob._PushConstantBufferIndex = foundBindless ? 1u : 0u;
+    }
+
+    result._Success = !result._Blob._MetalSource.empty();
+    return result;
+  }
+
   if ( ( byteSize % sizeof(uint32_t) ) != 0 )
   {
     result._Diagnostics += "SlangCompiler::Compile failed: SPIR-V output byte size is not a multiple of 4.";
@@ -395,7 +464,7 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
   }
 
   result._Spirv.resize(byteSize / sizeof(uint32_t));
-  std::memcpy(result._Spirv.data(), spirvBlob->getBufferPointer(), byteSize);
+  std::memcpy(result._Spirv.data(), codeBlob->getBufferPointer(), byteSize);
 
   if ( !HasValidSpirvHeader(result._Spirv) )
   {

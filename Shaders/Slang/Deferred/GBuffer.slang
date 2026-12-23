@@ -1,13 +1,9 @@
 // Vulkan 1.3 Deferred G-Buffer Pass (Vertex-pulling via BDA + Bindless Textures + Motion Vectors)
 
+import Bindless;
+import ClipSpace;
 import GpuScene;
 import PBR;
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
 
 struct DeferredCameraGpu
 {
@@ -73,7 +69,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   worldNrm = ( nLen > 1e-6f ) ? ( worldNrm / nLen ) : float3(0.0f, 1.0f, 0.0f);
 
   VSOut o;
-  o._ClipPos       = clipPos;
+  o._ClipPos       = ClipPosToApi(clipPos);
   o._CurClip       = unjitClipPos;
   o._PrevClip      = prevClipPos;
   o._WorldNormal   = worldNrm;
@@ -105,8 +101,8 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
 
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
-    float4 texColor = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
-      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    float4 texColor = GetBindlessTexture(mat._BaseColorTexIdx)
+      .Sample(GetBindlessSampler(gPush._DefaultSamplerIdx), iIn._Uv);
     albedo *= SrgbToLinear(texColor.rgb);
     alpha  *= texColor.a;
   }
@@ -118,16 +114,16 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
 
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {
-    float4 mr = gBindlessTextures[NonUniformResourceIndex(mat._MetalRoughTexIdx)]
-      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    float4 mr = GetBindlessTexture(mat._MetalRoughTexIdx)
+      .Sample(GetBindlessSampler(gPush._DefaultSamplerIdx), iIn._Uv);
     roughness *= mr.g;
     metallic  *= mr.b;
   }
 
   if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
   {
-    float4 em = gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
-      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv);
+    float4 em = GetBindlessTexture(mat._EmissionTexIdx)
+      .Sample(GetBindlessSampler(gPush._DefaultSamplerIdx), iIn._Uv);
     emission *= SrgbToLinear(em.rgb);
   }
 
@@ -136,8 +132,8 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
     N = -N;
   if ( mat._NormalTexIdx != 0xFFFFFFFFu )
   {
-    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)]
-      .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._DefaultSamplerIdx)], iIn._Uv).xyz;
+    float3 mapN = GetBindlessTexture(mat._NormalTexIdx)
+      .Sample(GetBindlessSampler(gPush._DefaultSamplerIdx), iIn._Uv).xyz;
     N = PerturbNormalScreenSpace(N, iIn._WorldPos, iIn._Uv, mapN);
   }
 

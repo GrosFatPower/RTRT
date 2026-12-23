@@ -1,11 +1,20 @@
 // Fullscreen triangle blit shader (Vulkan 1.3 bindless Set 0)
 // Shared by SoftwareBlitPass and presentation passes (self-contained, zero external imports).
 
+#if defined(RTRT_BACKEND_METAL)
+struct BlitBindlessHeap
+{
+  Texture2D    _Textures[4096];
+  SamplerState _Samplers[64];
+};
+ParameterBlock<BlitBindlessHeap> gBindless;
+#else
 [[vk::binding(0, 0)]]
 Texture2D gBindlessTextures[];
 
 [[vk::binding(1, 0)]]
 SamplerState gBindlessSamplers[];
+#endif
 
 struct BlitPushParams
 {
@@ -55,7 +64,11 @@ FullscreenVertexOutput VSMain( uint iVertexId : SV_VertexID )
   FullscreenVertexOutput o;
   float2 uv = float2(float((iVertexId << 1) & 2), float(iVertexId & 2));
   o._Uv = uv;
+#if defined(RTRT_BACKEND_METAL)
+  o._Position = float4(uv.x * 2.0f - 1.0f, -(uv.y * 2.0f - 1.0f), 0.0f, 1.0f);
+#else
   o._Position = float4(uv * 2.0f - 1.0f, 0.0f, 1.0f);
+#endif
   return o;
 }
 
@@ -63,8 +76,13 @@ FullscreenVertexOutput VSMain( uint iVertexId : SV_VertexID )
 float4 FSMain( FullscreenVertexOutput iIn ) : SV_Target0
 {
   float2 uv = ( gPush._FlipY != 0u ) ? float2(iIn._Uv.x, 1.0f - iIn._Uv.y) : iIn._Uv;
+#if defined(RTRT_BACKEND_METAL)
+  float4 texel = gBindless._Textures[NonUniformResourceIndex(gPush._TextureIdx)]
+    .Sample(gBindless._Samplers[NonUniformResourceIndex(gPush._SamplerIdx)], uv);
+#else
   float4 texel = gBindlessTextures[NonUniformResourceIndex(gPush._TextureIdx)]
     .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], uv);
+#endif
 
   if ( gPush._PostProcess == 0u )
     return texel;

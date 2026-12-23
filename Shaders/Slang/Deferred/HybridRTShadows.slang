@@ -1,6 +1,7 @@
 // Hybrid RT Shadows Compute Pass (Dual-Compiled for HwRayQueryTracer + ComputeBvhTracer)
 // Reads G-Buffer Depth & Normal, traces shadow rays to primary key light, outputs [0, 1] visibility.
 
+import Bindless;
 import GpuScene;
 import PBR;
 import Sampling;
@@ -9,17 +10,6 @@ import RayTracing;
 import HwRayQueryTracer;
 #else
 import ComputeBvhTracer;
-#endif
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
-
-#if USE_HW_RAY_QUERY
-[[vk::binding(2, 0)]]
-RaytracingAccelerationStructure gSceneTlas;
 #endif
 
 struct HybridShadowParamsGpu
@@ -60,17 +50,17 @@ HybridShadowPush gPush;
 void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iPixel )
 {
   uint pixelIdx = iPixel.y * iP._Width + iPixel.x;
-  SamplerState samp = gBindlessSamplers[NonUniformResourceIndex(iP._SamplerIdx)];
+  SamplerState samp = GetBindlessSampler(iP._SamplerIdx);
   float2 uv = (float2(iPixel) + 0.5f) / float2(iP._Width, iP._Height);
 
-  float depth = gBindlessTextures[NonUniformResourceIndex(iP._DepthTexIdx)].SampleLevel(samp, uv, 0.0f).r;
+  float depth = GetBindlessTexture(iP._DepthTexIdx).SampleLevel(samp, uv, 0.0f).r;
   if ( ( depth >= 0.99999f ) || ( iP._LightCount == 0u ) )
   {
     iP._ShadowOut[pixelIdx] = 1.0f;
     return;
   }
 
-  float3 N = normalize(gBindlessTextures[NonUniformResourceIndex(iP._NormalRoughTexIdx)].SampleLevel(samp, uv, 0.0f).xyz);
+  float3 N = normalize(GetBindlessTexture(iP._NormalRoughTexIdx).SampleLevel(samp, uv, 0.0f).xyz);
   float3 worldPos = ReconstructWorldPosFromDepth(uv, depth, iP._InvViewProj);
 
   GpuLightData light = iP._Lights[0];
@@ -115,7 +105,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     return;
 
 #if USE_HW_RAY_QUERY
-  HwRayQueryTracer tracer = HwRayQueryTracer(gSceneTlas);
+  HwRayQueryTracer tracer = HwRayQueryTracer(GetSceneTlas());
 #else
   GpuComputeBvhAddresses * bvhPtr = (GpuComputeBvhAddresses *)p._BvhAddr;
   ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], p._Vertices, p._Indices);

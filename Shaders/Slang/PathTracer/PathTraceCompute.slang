@@ -1,6 +1,7 @@
 // Unified Compute Path Tracer (Dual-Compiled for HwRayQueryTracer AND ComputeBvhTracer)
 // Reads shared GpuScene + GpuAccelStruct, writes progressive HDR Radiance + Albedo + Normal AOVs.
 
+import Bindless;
 import GpuScene;
 import PBR;
 import Sampling;
@@ -9,17 +10,6 @@ import RayTracing;
 import HwRayQueryTracer;
 #else
 import ComputeBvhTracer;
-#endif
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
-
-#if USE_HW_RAY_QUERY
-[[vk::binding(2, 0)]]
-RaytracingAccelerationStructure gSceneTlas;
 #endif
 
 struct PathTracerParamsGpu
@@ -243,7 +233,7 @@ float TraceShadowTransmittance<T : IRayTracer>( T iTracer, PathTracerParamsGpu i
 {
   Ray          shadowRay     = iShadowRay;
   float        transmittance = 1.0f;
-  SamplerState defSamp       = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+  SamplerState defSamp       = GetBindlessSampler(iP._DefaultSamplerIdx);
 
   const uint kMaxShadowSteps = 16u;
   for ( uint step = 0u; step < kMaxShadowSteps; ++step )
@@ -272,7 +262,7 @@ float TraceShadowTransmittance<T : IRayTracer>( T iTracer, PathTracerParamsGpu i
     if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
     {
       HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
-      alpha *= saturate(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
+      alpha *= saturate(GetBindlessTexture(mat._BaseColorTexIdx)
         .SampleLevel(defSamp, surf._Uv, 0.0f).a);
     }
 
@@ -397,14 +387,14 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         float  misWeight = 1.0f;
         if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
         {
-          SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
-          Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+          SamplerState envSamp = GetBindlessSampler(iP._DefaultSamplerIdx);
+          Texture2D    envTex  = GetBindlessTexture(iP._EnvMapTexIdx);
           float2 eqUv = DirectionToEquirectUv(ray._Direction, iP._SkyRotationRad);
 
           bool hasCdf = ( iP._EnvMapCdfTexIdx != 0xFFFFFFFFu );
           if ( ( bounce > 0u ) && prevWasDiffuse && hasCdf )
           {
-            Texture2D cdfTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapCdfTexIdx)];
+            Texture2D cdfTex = GetBindlessTexture(iP._EnvMapCdfTexIdx);
             uint envW, envH, envMips;
             envTex.GetDimensions(0, envW, envH, envMips);
             float totalWeight = cdfTex.Load(int3(int(envW) - 1, int(envH) - 1, 0)).r;
@@ -443,7 +433,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
       GpuMaterialData mat = iP._Materials[surf._MaterialIndex];
-      SamplerState defSamp = gBindlessSamplers[NonUniformResourceIndex(iP._DefaultSamplerIdx)];
+      SamplerState defSamp = GetBindlessSampler(iP._DefaultSamplerIdx);
 
       float3 albedo    = mat._Albedo;
       float  alpha     = saturate(mat._Opacity);
@@ -454,7 +444,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
       {
-        float4 tc = gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)]
+        float4 tc = GetBindlessTexture(mat._BaseColorTexIdx)
           .SampleLevel(defSamp, surf._Uv, 0.0f);
         albedo *= SrgbToLinear(tc.rgb);
         alpha  *= saturate(tc.a);
@@ -474,7 +464,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
       {
-        float4 mr = gBindlessTextures[NonUniformResourceIndex(mat._MetalRoughTexIdx)]
+        float4 mr = GetBindlessTexture(mat._MetalRoughTexIdx)
           .SampleLevel(defSamp, surf._Uv, 0.0f);
         roughness = clamp(roughness * mr.g, 0.03f, 1.0f);
         metallic  = saturate(metallic * mr.b);
@@ -482,7 +472,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
       if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
       {
-        emission *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._EmissionTexIdx)]
+        emission *= SrgbToLinear(GetBindlessTexture(mat._EmissionTexIdx)
           .SampleLevel(defSamp, surf._Uv, 0.0f).rgb);
       }
 
@@ -490,7 +480,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       float3 N = surf._WorldNormal;
       if ( mat._NormalTexIdx != 0xFFFFFFFFu )
       {
-        float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)]
+        float3 mapN = GetBindlessTexture(mat._NormalTexIdx)
           .SampleLevel(defSamp, surf._Uv, 0.0f).xyz;
         N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
       }
@@ -507,11 +497,11 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         && ( ( iP._Instances[hit._InstanceIndex]._Flags & 8u ) != 0u );
       if ( isOceanWater )
       {
-        SamplerState oceanSamp = gBindlessSamplers[NonUniformResourceIndex(iP._OceanRepeatSamplerIdx)];
+        SamplerState oceanSamp = GetBindlessSampler(iP._OceanRepeatSamplerIdx);
         float2 uv0 = surf._WorldPos.xz / max(iP._OceanPatchSize0, 1.0f);
         float2 uv1 = surf._WorldPos.xz / max(iP._OceanPatchSize1, 1.0f);
-        float4 nf0 = gBindlessTextures[NonUniformResourceIndex(iP._OceanNormFoamTexIdx0)].SampleLevel(oceanSamp, uv0, 0.0f);
-        float4 nf1 = gBindlessTextures[NonUniformResourceIndex(iP._OceanNormFoamTexIdx1)].SampleLevel(oceanSamp, uv1, 0.0f);
+        float4 nf0 = GetBindlessTexture(iP._OceanNormFoamTexIdx0).SampleLevel(oceanSamp, uv0, 0.0f);
+        float4 nf1 = GetBindlessTexture(iP._OceanNormFoamTexIdx1).SampleLevel(oceanSamp, uv1, 0.0f);
 
         float  waterDepth   = 12.0f;
         float3 seabedAlbedo = iP._OceanDeepColor;
@@ -531,7 +521,7 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
             seabedAlbedo = bedMat._Albedo;
             if ( bedMat._BaseColorTexIdx != 0xFFFFFFFFu )
             {
-              float3 bedTex = gBindlessTextures[NonUniformResourceIndex(bedMat._BaseColorTexIdx)]
+              float3 bedTex = GetBindlessTexture(bedMat._BaseColorTexIdx)
                 .SampleLevel(defSamp, bedSurf._Uv, 0.0f).rgb;
               seabedAlbedo *= SrgbToLinear(bedTex);
             }
@@ -740,8 +730,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       // Environment Map CDF Importance Sampling (NEE + MIS for diffuse lobe)
       if ( ( iP._EnvMapTexIdx != 0xFFFFFFFFu ) && ( iP._EnvMapCdfTexIdx != 0xFFFFFFFFu ) && ( diffW > 1e-6f ) )
       {
-        Texture2D envTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
-        Texture2D cdfTex = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapCdfTexIdx)];
+        Texture2D envTex = GetBindlessTexture(iP._EnvMapTexIdx);
+        Texture2D cdfTex = GetBindlessTexture(iP._EnvMapCdfTexIdx);
         uint envW, envH, envMips;
         envTex.GetDimensions(0, envW, envH, envMips);
         float totalWeight = cdfTex.Load(int3(int(envW) - 1, int(envH) - 1, 0)).r;
@@ -1066,7 +1056,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     return;
 
 #if USE_HW_RAY_QUERY
-  HwRayQueryTracer tracer = HwRayQueryTracer(gSceneTlas);
+  HwRayQueryTracer tracer = HwRayQueryTracer(GetSceneTlas());
 #else
   GpuComputeBvhAddresses * bvhPtr = (GpuComputeBvhAddresses *)p._BvhAddr;
   ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], p._Vertices, p._Indices);

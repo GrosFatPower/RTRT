@@ -1,6 +1,7 @@
 // Hybrid RT Diffuse GI + Specular Reflections Compute Pass (Dual-Compiled)
 // Traces 1-bounce cosine GI and specular reflection rays from G-Buffer primary hits.
 
+import Bindless;
 import GpuScene;
 import PBR;
 import Sampling;
@@ -9,17 +10,6 @@ import RayTracing;
 import HwRayQueryTracer;
 #else
 import ComputeBvhTracer;
-#endif
-
-[[vk::binding(0, 0)]]
-Texture2D gBindlessTextures[];
-
-[[vk::binding(1, 0)]]
-SamplerState gBindlessSamplers[];
-
-#if USE_HW_RAY_QUERY
-[[vk::binding(2, 0)]]
-RaytracingAccelerationStructure gSceneTlas;
 #endif
 
 struct HybridGiReflParamsGpu
@@ -72,8 +62,8 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   {
     if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
     {
-      SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-      Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+      SamplerState envSamp = GetBindlessSampler(iP._EnvMapSamplerIdx);
+      Texture2D    envTex  = GetBindlessTexture(iP._EnvMapTexIdx);
       uint envW, envH, envMips;
       envTex.GetDimensions(0, envW, envH, envMips);
       float maxMip = max(float(envMips) - 1.0f, 0.0f);
@@ -89,15 +79,15 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   float3 albedo = mat._Albedo;
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-    albedo *= SrgbToLinear(gBindlessTextures[NonUniformResourceIndex(mat._BaseColorTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb);
+    SamplerState texSamp = GetBindlessSampler(iP._EnvMapSamplerIdx);
+    albedo *= SrgbToLinear(GetBindlessTexture(mat._BaseColorTexIdx).SampleLevel(texSamp, surf._Uv, 2.0f).rgb);
   }
 
   float3 N = surf._WorldNormal;
   if ( mat._NormalTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState texSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-    float3 mapN = gBindlessTextures[NonUniformResourceIndex(mat._NormalTexIdx)].SampleLevel(texSamp, surf._Uv, 2.0f).rgb;
+    SamplerState texSamp = GetBindlessSampler(iP._EnvMapSamplerIdx);
+    float3 mapN = GetBindlessTexture(mat._NormalTexIdx).SampleLevel(texSamp, surf._Uv, 2.0f).rgb;
     N = PerturbNormalTBN(N, surf._WorldTangent, surf._WorldBitangent, mapN);
   }
   if ( dot(N, iRay._Direction) > 0.0f )
@@ -106,8 +96,8 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   float3 ambient = albedo * 0.04f;
   if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
   {
-    SamplerState envSamp = gBindlessSamplers[NonUniformResourceIndex(iP._EnvMapSamplerIdx)];
-    Texture2D    envTex  = gBindlessTextures[NonUniformResourceIndex(iP._EnvMapTexIdx)];
+    SamplerState envSamp = GetBindlessSampler(iP._EnvMapSamplerIdx);
+    Texture2D    envTex  = GetBindlessTexture(iP._EnvMapTexIdx);
     uint envW, envH, envMips;
     envTex.GetDimensions(0, envW, envH, envMips);
     float diffLod = max(float(envMips) - 3.5f, 0.0f);
@@ -135,10 +125,10 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
 void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixel )
 {
   uint pixelIdx = iPixel.y * iP._Width + iPixel.x;
-  SamplerState samp = gBindlessSamplers[NonUniformResourceIndex(iP._SamplerIdx)];
+  SamplerState samp = GetBindlessSampler(iP._SamplerIdx);
   float2 uv = (float2(iPixel) + 0.5f) / float2(iP._Width, iP._Height);
 
-  float depth = gBindlessTextures[NonUniformResourceIndex(iP._DepthTexIdx)].SampleLevel(samp, uv, 0.0f).r;
+  float depth = GetBindlessTexture(iP._DepthTexIdx).SampleLevel(samp, uv, 0.0f).r;
   if ( depth >= 0.99999f )
   {
     iP._DiffuseGiOut[pixelIdx]    = float4(0.0f);
@@ -146,7 +136,7 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
     return;
   }
 
-  float4 nrmRough = gBindlessTextures[NonUniformResourceIndex(iP._NormalRoughTexIdx)].SampleLevel(samp, uv, 0.0f);
+  float4 nrmRough = GetBindlessTexture(iP._NormalRoughTexIdx).SampleLevel(samp, uv, 0.0f);
   float3 N        = normalize(nrmRough.xyz);
   float  rough    = clamp(nrmRough.w, 0.045f, 1.0f);
   float3 worldPos = ReconstructWorldPosFromDepth(uv, depth, iP._InvViewProj);
@@ -183,7 +173,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     return;
 
 #if USE_HW_RAY_QUERY
-  HwRayQueryTracer tracer = HwRayQueryTracer(gSceneTlas);
+  HwRayQueryTracer tracer = HwRayQueryTracer(GetSceneTlas());
 #else
   GpuComputeBvhAddresses * bvhPtr = (GpuComputeBvhAddresses *)p._BvhAddr;
   ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], p._Vertices, p._Indices);

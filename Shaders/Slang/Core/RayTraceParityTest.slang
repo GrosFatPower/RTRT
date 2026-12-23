@@ -1,16 +1,12 @@
 // Dual-RT Parity Compute Shader: compiles identically against HwRayQueryTracer OR ComputeBvhTracer
 
+import Bindless;
 import GpuScene;
 import RayTracing;
 #if USE_HW_RAY_QUERY
 import HwRayQueryTracer;
 #else
 import ComputeBvhTracer;
-#endif
-
-#if USE_HW_RAY_QUERY
-[[vk::binding(2, 0)]]
-RaytracingAccelerationStructure gSceneTlas;
 #endif
 
 struct RayParityOut
@@ -73,7 +69,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     return;
 
 #if USE_HW_RAY_QUERY
-  HwRayQueryTracer tracer = HwRayQueryTracer(gSceneTlas);
+  HwRayQueryTracer tracer = HwRayQueryTracer(GetSceneTlas());
 #else
   GpuComputeBvhAddresses * bvhPtr = (GpuComputeBvhAddresses *)gPush._BvhAddr;
   ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], gPush._Vertices, gPush._Indices);
