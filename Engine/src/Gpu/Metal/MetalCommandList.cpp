@@ -197,8 +197,9 @@ void CommandList::BeginRendering(
   {
     ctx->_RenderEncoder->retain();
     ctx->_ActiveKind = ActiveEncoderKind::Render;
-    // Compensate for ClipPosToApi() Y-negation so front-face winding & SV_IsFrontFace match Vulkan
-    ctx->_RenderEncoder->setFrontFacingWinding(MTL::WindingClockwise);
+    // ClipPosToApi() negates Y (flip #2) and Metal viewport maps Y-up to Y-down (flip #3),
+    // matching Vulkan's single proj[1][1]*=-1 flip in framebuffer space -> CounterClockwise.
+    ctx->_RenderEncoder->setFrontFacingWinding(MTL::WindingCounterClockwise);
     ctx->_RenderEncoder->setViewport(MTL::Viewport{
       0.0,
       0.0,

@@ -90,6 +90,7 @@ bool BuildPathTracerTestScene(
   ioWorld.AddLight(lightEnt, lc);
 
   ioWorld.UpdateTransformHierarchy();
+  ioWorld.SnapshotPreviousTransforms();
   Render::FramePacket pkt;
   ioExtractor.Extract(ioWorld, ioRegistry, pkt);
   return ioGpuScene.SyncFromFramePacket(pkt, ioRegistry, &ioWorld) && ioAccel.Build(ioGpuScene);

@@ -22,9 +22,9 @@ namespace Tests
 
 bool TestVulkanHeadlessDeviceAndBuffers()
 {
-  if ( !Gpu::Device::IsVulkanAvailable() )
+  if ( !Gpu::Device::IsGpuAvailable() )
   {
-    std::cerr << "Unit test failed: Vulkan loader is not available." << std::endl;
+    std::cerr << "Unit test failed: GPU backend is not available." << std::endl;
     return false;
   }
 
@@ -178,8 +178,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   };
 
   Gpu::ComputePipelineDesc pipeDesc;
-  pipeDesc._Spirv = compiled._Spirv;
-  pipeDesc._EntryPoint = "main";
+  pipeDesc._Shader = compiled.ToShaderBlob();
   pipeDesc._PushConstantSize = sizeof(PushParams);
   pipeDesc._UseBindlessSet = false;
 

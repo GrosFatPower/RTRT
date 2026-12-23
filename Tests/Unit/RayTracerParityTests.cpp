@@ -164,8 +164,7 @@ bool TestDualRayTracerHwVsComputeParity()
   }
 
   Gpu::ComputePipelineDesc computePipeDesc;
-  computePipeDesc._Spirv            = computeSlang._Spirv;
-  computePipeDesc._EntryPoint       = "main";
+  computePipeDesc._Shader           = computeSlang.ToShaderBlob();
   computePipeDesc._PushConstantSize = sizeof(ParityPushParams);
   computePipeDesc._UseBindlessSet   = true;
   Gpu::PipelineHandle computePipe = device.CreateComputePipeline(computePipeDesc, &err);
@@ -240,8 +239,7 @@ bool TestDualRayTracerHwVsComputeParity()
     }
 
     Gpu::ComputePipelineDesc hwPipeDesc;
-    hwPipeDesc._Spirv            = hwSlang._Spirv;
-    hwPipeDesc._EntryPoint       = "main";
+    hwPipeDesc._Shader           = hwSlang.ToShaderBlob();
     hwPipeDesc._PushConstantSize = sizeof(ParityPushParams);
     hwPipeDesc._UseBindlessSet   = true;
     Gpu::PipelineHandle hwPipe = device.CreateComputePipeline(hwPipeDesc, &err);

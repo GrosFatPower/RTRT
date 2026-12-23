@@ -48,7 +48,15 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     "CSMain",
     Gpu::ShaderStage::Compute);
 
-  if ( !csRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(csRes._Spirv) )
+  auto hasValidOutput = []( const Gpu::SlangCompileResult & iRes ) -> bool {
+    if ( !iRes._Success || !iRes._Blob.IsValid() )
+      return false;
+    if ( iRes._Blob._Format == Gpu::ShaderBinaryFormat::Spirv )
+      return Gpu::SlangCompiler::HasValidSpirvHeader(iRes._Spirv);
+    return !iRes._Blob._MetalSource.empty();
+  };
+
+  if ( !hasValidOutput(csRes) )
   {
     std::cerr << "Unit test failed: inline compute Slang compilation failed: " << csRes._Diagnostics << std::endl;
     return false;
@@ -58,7 +66,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     "Shaders/Slang/PostProcess/FullscreenBlit.slang",
     "VSMain",
     Gpu::ShaderStage::Vertex);
-  if ( !vsRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(vsRes._Spirv) )
+  if ( !hasValidOutput(vsRes) )
   {
     std::cerr << "Unit test failed: FullscreenBlit.slang VSMain failed: " << vsRes._Diagnostics << std::endl;
     return false;
@@ -68,10 +76,35 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     "Shaders/Slang/PostProcess/FullscreenBlit.slang",
     "FSMain",
     Gpu::ShaderStage::Fragment);
-  if ( !fsRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(fsRes._Spirv) )
+  if ( !hasValidOutput(fsRes) )
   {
     std::cerr << "Unit test failed: FullscreenBlit.slang FSMain failed: " << fsRes._Diagnostics << std::endl;
     return false;
+  }
+
+  // Dual-backend check: explicitly verify compiling GBuffer.slang to BOTH SPIR-V and Metal MSL
+  {
+    Gpu::SlangCompileRequest metalReq;
+    metalReq._FilePath     = "Shaders/Slang/Deferred/GBuffer.slang";
+    metalReq._EntryPoint   = "FSMain";
+    metalReq._Stage        = Gpu::ShaderStage::Fragment;
+    metalReq._TargetFormat = Gpu::ShaderBinaryFormat::MetalSource;
+    metalReq._SearchPaths  = { "Shaders/Slang/Core", "Shaders/Slang/Deferred" };
+    const Gpu::SlangCompileResult metalRes = compiler.Compile(metalReq);
+    if ( !metalRes._Success || metalRes._Blob._MetalSource.empty() )
+    {
+      std::cerr << "Unit test failed: dual-backend Metal compile of GBuffer.slang failed: " << metalRes._Diagnostics << std::endl;
+      return false;
+    }
+
+    Gpu::SlangCompileRequest spirvReq = metalReq;
+    spirvReq._TargetFormat = Gpu::ShaderBinaryFormat::Spirv;
+    const Gpu::SlangCompileResult spirvRes = compiler.Compile(spirvReq);
+    if ( !spirvRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(spirvRes._Spirv) )
+    {
+      std::cerr << "Unit test failed: dual-backend SPIR-V compile of GBuffer.slang failed: " << spirvRes._Diagnostics << std::endl;
+      return false;
+    }
   }
 
   // Verify CWD-independent resolution for both _FilePath and imported _SearchPaths modules
@@ -90,7 +123,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
         { "Shaders/Slang/Core", "Shaders/Slang/Deferred" });
       std::filesystem::current_path(prevCwd, ec);
 
-      if ( !gbufVs._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(gbufVs._Spirv) )
+      if ( !hasValidOutput(gbufVs) )
       {
         std::cerr << "Unit test failed: CWD-independent GBuffer.slang compile failed: " << gbufVs._Diagnostics << std::endl;
         return false;
@@ -164,7 +197,7 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     {},
     { { "USE_HW_STUB", "1" } });
 
-  if ( !hwRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(hwRes._Spirv) )
+  if ( !hwRes._Success || !hwRes._Blob.IsValid() )
   {
     std::cerr << "Unit test failed: Slang interface HW variant failed: " << hwRes._Diagnostics << std::endl;
     return false;
@@ -178,15 +211,18 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
     {},
     { { "USE_HW_STUB", "0" } });
 
-  if ( !computeRes._Success || !Gpu::SlangCompiler::HasValidSpirvHeader(computeRes._Spirv) )
+  if ( !computeRes._Success || !computeRes._Blob.IsValid() )
   {
     std::cerr << "Unit test failed: Slang interface Compute variant failed: " << computeRes._Diagnostics << std::endl;
     return false;
   }
 
-  if ( hwRes._Spirv == computeRes._Spirv )
+  const bool identical = ( hwRes._Blob._Format == Gpu::ShaderBinaryFormat::MetalSource )
+    ? ( hwRes._Blob._MetalSource == computeRes._Blob._MetalSource )
+    : ( hwRes._Spirv == computeRes._Spirv );
+  if ( identical )
   {
-    std::cerr << "Unit test failed: specialized Slang variants produced identical SPIR-V." << std::endl;
+    std::cerr << "Unit test failed: specialized Slang variants produced identical output." << std::endl;
     return false;
   }
 

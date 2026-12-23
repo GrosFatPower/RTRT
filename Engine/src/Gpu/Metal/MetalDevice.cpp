@@ -71,7 +71,9 @@ MTL::Library * CompileMetalLibrary(
   NS::AutoreleasePool * pool = NS::AutoreleasePool::alloc()->init();
   NS::String * nsSrc = NS::String::string(iSource.c_str(), NS::UTF8StringEncoding);
   MTL::CompileOptions * opts = MTL::CompileOptions::alloc()->init();
-  opts->setFastMathEnabled(true);
+  // Disable fast-math so IEEE-754 subnormals (e.g. asfloat(uint) instance IDs in AOVs)
+  // and isfinite/isnan guards match Vulkan SPIR-V semantics.
+  opts->setFastMathEnabled(false);
   opts->setLanguageVersion(MTL::LanguageVersion3_1);
 
   NS::Error * err = nullptr;
@@ -671,6 +673,37 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
   desc._MipLevels   = std::max(1u, desc._MipLevels);
   desc._ArrayLayers = std::max(1u, desc._ArrayLayers);
 
+  bool generateMipChain = ( desc._MipLevels > 1u );
+  if ( iInitialData && ( iDataSize > 0u ) )
+  {
+    const bool float32Supported = ( desc._Format != Format::RGBA32Float ) || _Impl->_Device->supports32BitFloatFiltering();
+    const bool mipFormatOk = ( desc._Format == Format::RGBA8Unorm )
+      || ( desc._Format == Format::BGRA8Unorm )
+      || ( desc._Format == Format::RGBA16Float )
+      || ( ( desc._Format == Format::RGBA32Float ) && float32Supported );
+
+    if ( ( desc._MipLevels <= 1u )
+      && ( desc._Depth <= 1u )
+      && ( desc._ArrayLayers <= 1u )
+      && HasFlag(desc._Usage, TextureUsage::Sampled)
+      && mipFormatOk )
+    {
+      uint32_t maxDim = std::max(desc._Width, desc._Height);
+      uint32_t mips = 1u;
+      while ( maxDim > 1u )
+      {
+        maxDim >>= 1u;
+        ++mips;
+      }
+      desc._MipLevels  = mips;
+      generateMipChain = ( mips > 1u );
+    }
+  }
+
+  MTL::TextureUsage mtlUsage = ToMtlTextureUsage(desc._Usage);
+  if ( generateMipChain )
+    mtlUsage |= MTL::TextureUsageRenderTarget;
+
   MTL::TextureDescriptor * td = MTL::TextureDescriptor::alloc()->init();
   td->setTextureType(( desc._Depth > 1u ) ? MTL::TextureType3D : MTL::TextureType2D);
   td->setPixelFormat(pixFmt);
@@ -680,7 +713,7 @@ TextureHandle Device::CreateTexture( const TextureDesc & iDesc, const void * iIn
   td->setMipmapLevelCount(desc._MipLevels);
   td->setArrayLength(desc._ArrayLayers);
   td->setStorageMode(MTL::StorageModePrivate);
-  td->setUsage(ToMtlTextureUsage(desc._Usage));
+  td->setUsage(mtlUsage);
 
   MTL::Texture * tex = _Impl->_Device->newTexture(td);
   td->release();
