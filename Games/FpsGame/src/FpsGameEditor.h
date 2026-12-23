@@ -104,6 +104,7 @@ public:
   void SetDirty( bool iDirty ) { _Dirty = iDirty; }
   void MarkDirty() { _Dirty = true; }
   const FpsEditorSelection & GetSelection() const { return _Selection; }
+  void CollectSelectedSceneInstances( const FpsGameSceneBinding & iSceneBinding, Scene * iScene, std::vector<uint32_t> & oInstances ) const;
 
   bool SetMode( FpsGameEditorContext & ioContext, bool iEnabled );
   void SetPathBuffers( const std::string & iMapPath );

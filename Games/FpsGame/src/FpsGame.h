@@ -346,6 +346,7 @@ public:
   int BuildPropCollisionColliders( Scene & iScene, const FpsGameMap & iMap, std::vector<FpsCollisionObb> & oColliders ) const;
   int BuildPropBoundsColliders( Scene & iScene, const FpsGameMap & iMap, int iPropIndex, std::vector<FpsMapPropCollider> & oColliders ) const;
   int SetObjectInstanceVisible( Scene & iScene, int iObjectIndex, bool iVisible );
+  int GetObjectInstanceID( int iObjectIndex ) const;
   const std::vector<int> * GetPropInstanceIDs( int iPropIndex ) const;
   bool HasViewWeapon() const;
   void Reset();

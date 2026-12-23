@@ -1971,6 +1971,25 @@ int FpsGameApp::ProcessInput()
     const bool leftMouseHeld = !ImGui::GetIO().WantCaptureMouse
                             && !rightMouseHeld
                             && ( GLFW_PRESS == glfwGetMouseButton(_MainWindow.get(), GLFW_MOUSE_BUTTON_LEFT) );
+
+    if ( !ImGui::GetIO().WantCaptureMouse )
+    {
+      double scrollX = 0., scrollY = 0.;
+      float wheelDelta = ImGui::GetIO().MouseWheel;
+      if ( ( std::abs(wheelDelta) <= 1e-4f ) && _MouseInput.IsScrolled(scrollX, scrollY) )
+        wheelDelta = static_cast<float>(scrollY);
+
+      if ( std::abs(wheelDelta) > 1e-4f )
+      {
+        _EditorFreeLookSpeed = MathUtil::Clamp(
+          _EditorFreeLookSpeed * std::pow(1.2f, wheelDelta),
+          0.25f,
+          100.0f);
+        char speedMsg[64];
+        std::snprintf(speedMsg, sizeof(speedMsg), "Free look speed: %.2f m/s", _EditorFreeLookSpeed);
+        _Editor.SetStatus(speedMsg);
+      }
+    }
     double mouseX = 0., mouseY = 0.;
     if ( !ImGui::GetIO().WantCaptureMouse
       && !rightMouseHeld
@@ -2025,8 +2044,8 @@ int FpsGameApp::ProcessInput()
         if ( glm::length(move) > EPSILON )
         {
           const float speed = ( _KeyInput.IsKeyDown(GLFW_KEY_LEFT_SHIFT) || _KeyInput.IsKeyDown(GLFW_KEY_RIGHT_SHIFT) )
-                            ? _GameSettings._SprintSpeed
-                            : _GameSettings._MoveSpeed;
+                            ? ( _EditorFreeLookSpeed * 2.0f )
+                            : _EditorFreeLookSpeed;
           const float deltaTime = std::min(static_cast<float>(_DeltaTime), 0.05f);
           player._Position += glm::normalize(move) * speed * deltaTime;
         }
@@ -3052,6 +3071,12 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
     return 1;
   }
 
+  if ( !_SelectionOutline.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
+  {
+    std::cerr << "FpsGameApp::OnInitVulkan: SelectionOutlinePass failed: " << err << std::endl;
+    return 1;
+  }
+
   ImGuiIO & io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
@@ -3204,6 +3229,60 @@ void FpsGameApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderG
     _VkDeferredPtr->RecordVulkanFrame(ioGraph, ioContext._SwapchainImage, w, h);
   }
 
+  // Editor selection silhouette overlay (always-visible orange outline across Deferred, PathTracer, Software)
+  if ( _Editor.IsEnabled()
+    && ( FpsPhotoModeState::Inactive == _PhotoModeState )
+    && _Scene
+    && _OutlineSettings._Enabled
+    && _SelectionOutline.IsInitialized() )
+  {
+    std::vector<uint32_t> selectedInstances;
+    _Editor.CollectSelectedSceneInstances(_SceneBinding, _Scene.get(), selectedInstances);
+    if ( !selectedInstances.empty() )
+    {
+      if ( FpsRendererMode::Software == _GameSettings._RendererMode )
+        _VkBridge.SyncScene(*_Scene, static_cast<unsigned long>(DirtyState::SceneInstances), false);
+
+      RTRT::Camera & cam = _Scene->GetCamera();
+      const float aspect = static_cast<float>(w) / static_cast<float>(h);
+      const float hFovRad = cam.GetFOV();
+      const float vFovRad = ( aspect > 1.0f )
+        ? ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) / aspect) )
+        : ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) * aspect) );
+
+      Mat4x4 outlineView(1.0f);
+      cam.ComputeLookAtMatrix(outlineView);
+      float zNear = 0.05f;
+      float zFar  = 500.0f;
+      cam.GetZNearFar(zNear, zFar);
+      zNear = std::max(0.01f, zNear);
+      zFar  = std::max(zNear + 1.0f, zFar);
+
+      Mat4x4 outlineProj(1.0f);
+      if ( cam.IsOrthographic() )
+      {
+        const float halfH = cam.GetOrthographicHeight() * 0.5f;
+        const float halfW = halfH * aspect;
+        outlineProj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, zNear, zFar);
+      }
+      else
+      {
+        outlineProj = glm::perspectiveRH_ZO(vFovRad, aspect, zNear, zFar);
+      }
+      outlineProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+
+      _SelectionOutline.RecordPass(
+        ioGraph,
+        _VkBridge.GetGpuScene(),
+        outlineProj * outlineView,
+        selectedInstances,
+        ioContext._SwapchainImage,
+        w,
+        h,
+        _OutlineSettings);
+    }
+  }
+
   _DisplayedCpuTimings = _CpuTimings;
   UpdateBenchmark();
   if ( _AutomaticBenchmark && _Benchmark.IsCompleted() )
@@ -3231,6 +3310,7 @@ void FpsGameApp::OnShutdownVulkan( Framework::AppContext & ioContext )
   }
 
   _VkPhotoRenderer.reset();
+  _SelectionOutline.Shutdown();
   _VkDeferredPtr     = nullptr;
   _VkPathTracerPtr   = nullptr;
   _VkSoftwareBlitPtr = nullptr;

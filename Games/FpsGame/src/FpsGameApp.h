@@ -7,6 +7,7 @@
 #include <RTRT/Framework/App/AppHost.h>
 #include <RTRT/Framework/Simulation/BoidWorldBinding.h>
 #include <RTRT/Render/Extractor.h>
+#include <RTRT/Render/SelectionOutlinePass.h>
 #include <RTRT/Render/SoftwareBlitPass.h>
 #include <RTRT/Render/VulkanLegacyRenderer.h>
 #include <RTRT/World/EntityWorld.h>
@@ -180,6 +181,7 @@ protected:
   bool                      _HasLastMousePos = false;
   double                    _LastMouseX = 0.;
   double                    _LastMouseY = 0.;
+  float                     _EditorFreeLookSpeed = 5.0f;
 
   double                    _CPUTime = 0.;
   double                    _DeltaTime = 0.;
@@ -240,6 +242,8 @@ protected:
   bool                                              _SmokePhotoMode       = false;
   uint32_t                                          _SmokeFrameLimit      = 0u;
   Render::VulkanSceneBridge                         _VkBridge;
+  Render::SelectionOutlinePass                      _SelectionOutline;
+  Render::SelectionOutlineSettings                  _OutlineSettings;
   Render::VulkanDeferredRenderer *                  _VkDeferredPtr        = nullptr;
   Render::VulkanPathTracerRenderer *                _VkPathTracerPtr      = nullptr;
   Render::SoftwareBlitPass *                        _VkSoftwareBlitPtr    = nullptr;

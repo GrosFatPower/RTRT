@@ -3681,6 +3681,46 @@ int FpsGameEditor::DrawPerformanceUI( FpsGameEditorContext & ioContext )
 }
 
 // ----------------------------------------------------------------------------
+// CollectSelectedSceneInstances
+// ----------------------------------------------------------------------------
+void FpsGameEditor::CollectSelectedSceneInstances(
+  const FpsGameSceneBinding & iSceneBinding,
+  Scene *                     iScene,
+  std::vector<uint32_t> &     oInstances ) const
+{
+  oInstances.clear();
+  if ( !_Enabled || !iScene )
+    return;
+
+  const std::vector<MeshInstance> & meshInstances = iScene -> GetMeshInstances();
+  auto appendIfVisible = [&]( int iInstanceID ) {
+    if ( ( iInstanceID < 0 ) || ( iInstanceID >= static_cast<int>(meshInstances.size()) ) )
+      return;
+    if ( meshInstances[iInstanceID]._Visible )
+      oInstances.push_back(static_cast<uint32_t>(iInstanceID));
+  };
+
+  if ( FpsEditableKind::Box == _Selection._Kind )
+  {
+    appendIfVisible(iSceneBinding.GetObjectInstanceID(_Selection._Index));
+  }
+  else if ( FpsEditableKind::Prop == _Selection._Kind )
+  {
+    const std::vector<int> * instanceIDs = iSceneBinding.GetPropInstanceIDs(_Selection._Index);
+    if ( instanceIDs )
+    {
+      oInstances.reserve(instanceIDs -> size());
+      for ( int instanceID : *instanceIDs )
+        appendIfVisible(instanceID);
+    }
+  }
+  else if ( FpsEditableKind::Terrain == _Selection._Kind )
+  {
+    appendIfVisible(iSceneBinding.GetTerrainInstanceID(_Selection._Index));
+  }
+}
+
+// ----------------------------------------------------------------------------
 // DrawEditorOverlays
 // ----------------------------------------------------------------------------
 int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
@@ -3722,6 +3762,9 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
       continue;
     if ( collider && !_ShowColliderHelpers && !selected )
       continue;
+    // Visible selected boxes are highlighted by the silhouette shader instead of a wireframe AABB
+    if ( selected && !collider && !runtimeHidden )
+      continue;
 
     ImU32 color = selected ? selectedColor : colliderColor;
     if ( runtimeHidden && !selected )
@@ -3734,39 +3777,18 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
   {
     const int propIndex = _Selection._Index;
     if ( ( propIndex >= 0 ) && ( propIndex < static_cast<int>(ioContext._Map._Props.size()) )
-      && ( FpsPropCollisionMode::None != ioContext._Map._Props[propIndex]._CollisionMode ) )
+      && ( FpsPropCollisionMode::Compound == ioContext._Map._Props[propIndex]._CollisionMode )
+      && ( _Selection._SubIndex >= 0 ) )
     {
-      const ImU32 collisionColor = IM_COL32(255, 190, 45, 230);
       for ( const FpsCollisionObb & collider : ioContext._GameWorld.GetPropCollisionColliders() )
       {
         if ( collider._PropIndex != propIndex )
           continue;
 
-        const bool activeCollider = ( FpsPropCollisionMode::Compound == ioContext._Map._Props[propIndex]._CollisionMode )
-                                 && ( _Selection._SubIndex == collider._ColliderIndex );
-        EditorDrawCollisionObb(collider, view, proj, drawList, activeCollider ? selectedColor : collisionColor, activeCollider ? 2.5f : 2.0f);
-      }
-    }
-
-    const std::vector<int> * instanceIDs = ioContext._SceneBinding.GetPropInstanceIDs(propIndex);
-    if ( instanceIDs )
-    {
-      const std::vector<MeshInstance> & meshInstances = ioContext._Scene -> GetMeshInstances();
-      const std::vector<Mesh*> & meshes = ioContext._Scene -> GetMeshes();
-      for ( int instanceID : *instanceIDs )
-      {
-        if ( ( instanceID < 0 ) || ( instanceID >= static_cast<int>(meshInstances.size()) ) )
+        const bool activeCollider = ( _Selection._SubIndex == collider._ColliderIndex );
+        if ( !activeCollider && !_ShowColliderHelpers )
           continue;
-
-        const MeshInstance & instance = meshInstances[instanceID];
-        if ( !instance._Visible )
-          continue;
-        if ( ( instance._MeshID < 0 ) || ( instance._MeshID >= static_cast<int>(meshes.size()) ) )
-          continue;
-
-        Mesh * mesh = meshes[instance._MeshID];
-        if ( mesh )
-          EditorDrawTransformedAABB(mesh -> GetBoundingBox(), instance._Transform, view, proj, drawList, selectedColor, 2.5f);
+        EditorDrawCollisionObb(collider, view, proj, drawList, activeCollider ? selectedColor : colliderColor, activeCollider ? 2.5f : 1.5f);
       }
     }
   }
@@ -3815,12 +3837,6 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
       const FpsMapTerrain & terrain = ioContext._Map._Terrains[terrainIndex];
       const float halfX = std::max(0.5f, terrain._Size.x * 0.5f);
       const float halfZ = std::max(0.5f, terrain._Size.y * 0.5f);
-      const float minY = std::min(terrain._MinElevation, terrain._MaxElevation) - 0.1f;
-      const float maxY = std::max(terrain._MinElevation, terrain._MaxElevation) + 0.1f;
-      AABB<Vec3> box;
-      box.Insert(Vec3(-halfX, minY, -halfZ));
-      box.Insert(Vec3( halfX, maxY,  halfZ));
-      EditorDrawTransformedAABB(box, glm::translate(terrain._Center), view, proj, drawList, selectedColor, 2.2f);
 
       if ( terrain._WaterEnabled )
       {

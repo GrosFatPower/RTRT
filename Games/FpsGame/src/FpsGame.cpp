@@ -1357,6 +1357,16 @@ int FpsGameSceneBinding::SyncProp( Scene & iScene, const FpsGameMap & iMap, int 
 }
 
 // ----------------------------------------------------------------------------
+// GetObjectInstanceID
+// ----------------------------------------------------------------------------
+int FpsGameSceneBinding::GetObjectInstanceID( int iObjectIndex ) const
+{
+  if ( ( iObjectIndex < 0 ) || ( iObjectIndex >= static_cast<int>(_ObjectInstanceIDs.size()) ) )
+    return -1;
+  return _ObjectInstanceIDs[iObjectIndex];
+}
+
+// ----------------------------------------------------------------------------
 // GetPropInstanceIDs
 // ----------------------------------------------------------------------------
 const std::vector<int> * FpsGameSceneBinding::GetPropInstanceIDs( int iPropIndex ) const
