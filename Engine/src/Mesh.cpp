@@ -23,11 +23,11 @@ Mesh::Mesh(const std::string        & iName,
            const std::vector<Vec3>  & iNormals,
            const std::vector<Vec2>  & iUVs,
            const std::vector<Vec3i> & iIndices)
-: _Filename( iName )
-, _Vertices( iVertices )
+: _Vertices( iVertices )
 , _Normals( iNormals )
 , _UVs( iUVs )
 , _Indices( iIndices )
+, _Filename( iName )
 {
   _NbFaces = static_cast<int>(_Indices.size()) / 3;
 

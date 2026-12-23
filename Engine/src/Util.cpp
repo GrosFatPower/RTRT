@@ -29,7 +29,7 @@ int Util::RetrieveFiles( const std::string & iDir, const std::vector<std::string
   tinydir_dir dir;
   if ( 0 == tinydir_open_sorted(&dir, iDir.c_str()) )
   {
-    for ( int i = 0; i < dir.n_files; ++i )
+    for ( size_t i = 0; i < dir.n_files; ++i )
     {
       tinydir_file file;
       tinydir_readfile_n(&dir, &file, i);

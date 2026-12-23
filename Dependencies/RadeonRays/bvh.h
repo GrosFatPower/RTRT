@@ -24,7 +24,9 @@ THE SOFTWARE.
 #ifndef BVH_H
 #define BVH_H
 
+#ifdef _MSC_VER
 #pragma warning(disable : 4201) // nonstandard extension used : nameless struct/union
+#endif
 
 #include <memory>
 #include <vector>
@@ -79,14 +81,14 @@ namespace RadeonRays
     public:
         Bvh(float traversal_cost, int num_bins = 64, bool usesah = false)
             : m_root(nullptr)
-            , m_num_bins(num_bins)
             , m_usesah(usesah)
             , m_height(0)
             , m_traversal_cost(traversal_cost)
+            , m_num_bins(num_bins)
         {
         }
 
-        ~Bvh() = default;
+        virtual ~Bvh() = default;
 
         // World space bounding box
         bbox const& Bounds() const;
