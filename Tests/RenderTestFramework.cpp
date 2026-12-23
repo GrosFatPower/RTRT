@@ -776,6 +776,7 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       std::cout << "\x1b[0m";
     std::cout << " unit_" << iName << " (0 s) - SIMD backend unavailable" << std::endl;
   };
+  (void)PrintSkipped;
   const auto RunUnitTest = [&PrintPassed, &PrintFailed]( const char * iName, const auto & iTest )
   {
     const auto start = std::chrono::steady_clock::now();

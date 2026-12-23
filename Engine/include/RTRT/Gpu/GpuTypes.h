@@ -235,13 +235,15 @@ enum class GpuBackendApi : uint8_t
 
 struct ShaderBlob
 {
+  static constexpr uint32_t kInvalidBufferIndex = 0xFFFFFFFFu;
+
   ShaderBinaryFormat    _Format                  = ShaderBinaryFormat::Spirv;
   std::vector<uint32_t> _Spirv;
   std::string           _MetalSource;
   std::string           _EntryPoint              = "main";
   uint32_t              _ThreadgroupSize[3]      = { 1u, 1u, 1u };
-  uint32_t              _BindlessBufferIndex     = 0u;
-  uint32_t              _PushConstantBufferIndex = 1u;
+  uint32_t              _BindlessBufferIndex     = kInvalidBufferIndex;
+  uint32_t              _PushConstantBufferIndex = kInvalidBufferIndex;
 
   bool IsValid() const
   {

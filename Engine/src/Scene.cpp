@@ -418,7 +418,7 @@ int Scene::AddPrimitiveInstance( int iPrimitiveID, int iMaterialID, const Mat4x4
 {
   std::string PrimitiveName;
 
-  if ( iPrimitiveID >= 0 && iPrimitiveID < _Primitives.size() )
+  if ( iPrimitiveID >= 0 && static_cast<size_t>(iPrimitiveID) < _Primitives.size() )
   {
     PrimitiveInstance instance(iPrimitiveID, iMaterialID, iTransform);
     return AddPrimitiveInstance(instance);
@@ -617,7 +617,7 @@ void Scene::CompileMeshData( Vec2i iTextureArraySize, bool iBuildTextureArray, b
   {
     std::vector<Texture*> MatTextures;
     MatTextures.reserve(_Textures.size());
-    for ( int i = 0; i < _Materials.size(); ++i )
+    for ( size_t i = 0; i < _Materials.size(); ++i )
     {
       int baseColorTexId         = (int) _Materials[i]._BaseColorTexId;
       int metallicRoughnessTexID = (int) _Materials[i]._MetallicRoughnessTexID;

@@ -1,4 +1,6 @@
+#if defined(_MSC_VER)
 #pragma warning(disable : 4100) // unreferenced formal parameter
+#endif
 
 #include "SoftwareFragmentShader.h"
 #include "EnvMap.h"

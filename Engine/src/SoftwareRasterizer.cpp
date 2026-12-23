@@ -1,4 +1,6 @@
+#if defined(_MSC_VER)
 #pragma warning(disable : 4100) // unreferenced formal parameter
+#endif
 
 #include "SoftwareRasterizer.h"
 
@@ -1275,12 +1277,11 @@ int SoftwareRasterizer::RenderUncoveredBackground(float iTop, float iRight)
   float zNear, zFar;
   _Scene.GetCamera().GetZNearFar(zNear, zFar);
   const Vec4 backgroundColor(_Settings._BackgroundColor.x, _Settings._BackgroundColor.y, _Settings._BackgroundColor.z, 1.f);
-  const bool orthographic = _Scene.GetCamera().IsOrthographic();
   const Vec3 bottomLeft = _Scene.GetCamera().GetForward() * zNear - iRight * _Scene.GetCamera().GetRight() - iTop * _Scene.GetCamera().GetUp();
   const Vec3 dX = _Scene.GetCamera().GetRight() * (2 * iRight / width);
   const Vec3 dY = _Scene.GetCamera().GetUp() * (2 * iTop / height);
 
-  const auto renderTiles = [this, bottomLeft, dX, dY, backgroundColor, orthographic](unsigned int iBegin, unsigned int iEnd) {
+  const auto renderTiles = [this, bottomLeft, dX, dY, backgroundColor](unsigned int iBegin, unsigned int iEnd) {
     for ( unsigned int tileIndex = iBegin; tileIndex < iEnd; ++tileIndex )
     {
       const rd::Tile & tile = _Tiles[tileIndex];
@@ -2176,7 +2177,7 @@ int SoftwareRasterizer::Rasterize(int iThreadBin, int iStartY, int iEndY)
 
   for (unsigned int i = 0; i < _NbJobs; ++i)
   {
-    for (int j = 0; j < _RasterTrianglesBuf[i].size(); ++j)
+    for (size_t j = 0; j < _RasterTrianglesBuf[i].size(); ++j)
     {
       rd::RasterTriangle& tri = _RasterTrianglesBuf[i][j];
       const MaterialPass materialPass = TriangleMaterialPass(tri);
@@ -2281,7 +2282,7 @@ int SoftwareRasterizer::Rasterize(rd::Tile& ioTile)
 
   for (unsigned int i = 0; i < _NbJobs; ++i)
   {
-    for (int j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
+    for (size_t j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
     {
       const rd::RasterTriangle * tri = ioTile._RasterTrisBins[i][j];
       if (!tri)
@@ -2609,7 +2610,7 @@ int SoftwareRasterizer::RasterizeAVX2(rd::Tile& ioTile)
 
   for (unsigned int i = 0; i < _NbJobs; ++i)
   {
-    for (int j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
+    for (size_t j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
     {
       const rd::RasterTriangle * tri = ioTile._RasterTrisBins[i][j];
       if (!tri)
@@ -2760,7 +2761,7 @@ int SoftwareRasterizer::RasterizeARM(rd::Tile& ioTile)
 
   for (unsigned int i = 0; i < _NbJobs; ++i)
   {
-    for (int j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
+    for (size_t j = 0; j < ioTile._RasterTrisBins[i].size(); ++j)
     {
       const rd::RasterTriangle * tri = ioTile._RasterTrisBins[i][j];
       if (!tri)

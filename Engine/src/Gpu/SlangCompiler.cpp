@@ -428,8 +428,8 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
 
     if ( progLayout )
     {
-      bool foundBindless = false;
-      bool foundPush     = false;
+      result._Blob._BindlessBufferIndex     = ShaderBlob::kInvalidBufferIndex;
+      result._Blob._PushConstantBufferIndex = ShaderBlob::kInvalidBufferIndex;
       const unsigned paramCount = progLayout->getParameterCount();
       for ( unsigned p = 0u; p < paramCount; ++p )
       {
@@ -439,18 +439,10 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
         const char * pName = param->getName();
         const uint32_t bufIdx = static_cast<uint32_t>(param->getOffset(slang::ParameterCategory::MetalBuffer));
         if ( std::strcmp(pName, "gBindless") == 0 )
-        {
           result._Blob._BindlessBufferIndex = bufIdx;
-          foundBindless = true;
-        }
         else if ( std::strcmp(pName, "gPush") == 0 )
-        {
           result._Blob._PushConstantBufferIndex = bufIdx;
-          foundPush = true;
-        }
       }
-      if ( !foundPush )
-        result._Blob._PushConstantBufferIndex = foundBindless ? 1u : 0u;
     }
 
     result._Success = !result._Blob._MetalSource.empty();

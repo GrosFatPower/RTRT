@@ -3,7 +3,9 @@
   already derived from: https://github.com/mmacklin/tinsel
 */
 
+#if defined(_MSC_VER)
 #pragma warning(disable : 4100) // unreferenced formal parameter
+#endif
 
 #include "Loader.h"
 #include "Scene.h"

@@ -89,7 +89,7 @@ public:
   void ComputeRasterMatrix( int iWidth, int iHeight, Mat4x4 & oM );
 
   void SetCameraMode ( CameraMode iMode ) { _Mode = iMode; }
-  const CameraMode GetCameraMode() const { return _Mode; }
+  CameraMode GetCameraMode() const { return _Mode; }
 
 private:
 
