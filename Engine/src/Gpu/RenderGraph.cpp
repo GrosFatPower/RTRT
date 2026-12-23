@@ -1,7 +1,5 @@
 #include "RTRT/Gpu/RenderGraph.h"
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-#include "Gpu/Vulkan/VulkanInternal.h"
-#endif
+#include "RTRT/Gpu/Device.h"
 
 namespace RTRT
 {
@@ -229,12 +227,11 @@ void RenderGraph::Execute( Device & iDevice, CommandList & ioCmd, bool iEnableTi
 
 void RenderGraph::CollectTimestamps( Device & iDevice )
 {
-#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
   if ( !iDevice.IsInitialized() || ( _LastTimestampPassCount == 0 ) )
     return;
 
   std::vector<uint64_t> ticks;
-  if ( !iDevice.GetImpl()->ReadTimestampQueryResults(0u, _LastTimestampPassCount * 2u, ticks) )
+  if ( !iDevice.ReadTimestampQueryResults(0u, _LastTimestampPassCount * 2u, ticks) )
     return;
 
   const double nsPerTick = static_cast<double>(iDevice.GetFeatures()._TimestampPeriodNs);
@@ -245,9 +242,6 @@ void RenderGraph::CollectTimestamps( Device & iDevice )
     if ( ( i < _LastTimings.size() ) && ( end >= start ) )
       _LastTimings[i]._GpuMilliseconds = static_cast<double>(end - start) * nsPerTick * 1e-6;
   }
-#else
-  (void)iDevice;
-#endif
 }
 
 } // namespace Gpu

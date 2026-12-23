@@ -1,6 +1,8 @@
 #ifndef _RTRT_Gpu_SlangCompiler_
 #define _RTRT_Gpu_SlangCompiler_
 
+#include "RTRT/Gpu/GpuTypes.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -47,6 +49,11 @@ struct SlangCompileRequest
   std::string                       _SourceCode;
   std::string                       _EntryPoint        = "main";
   ShaderStage                       _Stage             = ShaderStage::Compute;
+#if defined(RTRT_GPU_BACKEND_METAL) && RTRT_GPU_BACKEND_METAL
+  ShaderBinaryFormat                _TargetFormat      = ShaderBinaryFormat::MetalSource;
+#else
+  ShaderBinaryFormat                _TargetFormat      = ShaderBinaryFormat::Spirv;
+#endif
   std::string                       _Profile           = "spirv_1_6";
   std::vector<std::string>          _SearchPaths;
   std::vector<SlangMacro>           _Macros;
@@ -59,7 +66,10 @@ struct SlangCompileResult
 {
   bool                  _Success = false;
   std::vector<uint32_t> _Spirv;
+  ShaderBlob            _Blob;
   std::string           _Diagnostics;
+
+  const ShaderBlob & ToShaderBlob() const { return _Blob; }
 };
 
 // ----------------------------------------------------------------------------

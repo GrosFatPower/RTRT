@@ -78,8 +78,8 @@ bool SoftwareBlitPass::InitializeVulkan(
   }
 
   Gpu::GraphicsPipelineDesc pipeDesc;
-  pipeDesc._VertexSpirv      = vs._Spirv;
-  pipeDesc._FragmentSpirv    = fs._Spirv;
+  pipeDesc._VertexShader     = vs.ToShaderBlob();
+  pipeDesc._FragmentShader   = fs.ToShaderBlob();
   pipeDesc._ColorFormats     = { _TargetFormat };
   pipeDesc._CullMode         = Gpu::CullMode::None;
   pipeDesc._DepthTestEnable  = false;

@@ -404,6 +404,9 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     return result;
   }
 
+  result._Blob._Format     = ShaderBinaryFormat::Spirv;
+  result._Blob._Spirv      = result._Spirv;
+  result._Blob._EntryPoint = "main";
   result._Success = true;
   return result;
 #else

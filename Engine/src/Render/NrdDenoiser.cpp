@@ -79,8 +79,7 @@ bool NrdDenoiser::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompi
   }
 
   Gpu::ComputePipelineDesc pipeDesc;
-  pipeDesc._Spirv            = res._Spirv;
-  pipeDesc._EntryPoint       = "main";
+  pipeDesc._Shader           = res.ToShaderBlob();
   pipeDesc._PushConstantSize = sizeof(HybridDenoiserPush);
   pipeDesc._UseBindlessSet   = true;
   pipeDesc._DebugName        = "NrdDenoiser_Spatial";

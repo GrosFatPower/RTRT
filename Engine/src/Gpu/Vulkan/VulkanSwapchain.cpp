@@ -556,6 +556,11 @@ uint32_t Swapchain::GetNativeVkFormat() const
 #endif
 }
 
+uint32_t Swapchain::GetNativePixelFormat() const
+{
+  return GetNativeVkFormat();
+}
+
 uint32_t Swapchain::GetImageCount() const
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN

@@ -190,8 +190,7 @@ bool GpuScene::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompiler
     if ( res._Success )
     {
       Gpu::ComputePipelineDesc pipeDesc;
-      pipeDesc._Spirv = res._Spirv;
-      pipeDesc._EntryPoint = "main";
+      pipeDesc._Shader = res.ToShaderBlob();
       pipeDesc._PushConstantSize = sizeof(SkinningPushParams);
       pipeDesc._UseBindlessSet = false;
       pipeDesc._DebugName = "GpuScene_Skinning";

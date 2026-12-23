@@ -260,8 +260,8 @@ bool DeferredPipeline::Initialize(
     }
 
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = {
       Gpu::Format::RGBA16Float,
       Gpu::Format::RGBA16Float,
@@ -298,8 +298,8 @@ bool DeferredPipeline::Initialize(
     }
 
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = { Gpu::Format::RGBA16Float };
     desc._CullMode         = Gpu::CullMode::None;
     desc._DepthTestEnable  = false;
@@ -331,8 +331,8 @@ bool DeferredPipeline::Initialize(
     }
 
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = { Gpu::Format::RGBA16Float };
     desc._DepthFormat      = Gpu::Format::D32Float;
     desc._CullMode         = Gpu::CullMode::None;
@@ -376,8 +376,8 @@ bool DeferredPipeline::Initialize(
     }
 
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = { iOutputFormat };
     desc._CullMode         = Gpu::CullMode::None;
     desc._DepthTestEnable  = false;
@@ -408,8 +408,7 @@ bool DeferredPipeline::Initialize(
       return false;
     }
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = res._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = res.ToShaderBlob();
     desc._PushConstantSize = sizeof(ParamsAddrPush);
     desc._UseBindlessSet   = true;
     oPipe = _Device->CreateComputePipeline(desc, oError);
@@ -463,8 +462,8 @@ bool DeferredPipeline::Initialize(
     if ( copyVs._Success && copyFs._Success && oceanVs._Success && oceanFs._Success )
     {
       Gpu::GraphicsPipelineDesc copyDesc;
-      copyDesc._VertexSpirv      = copyVs._Spirv;
-      copyDesc._FragmentSpirv    = copyFs._Spirv;
+      copyDesc._VertexShader     = copyVs.ToShaderBlob();
+      copyDesc._FragmentShader   = copyFs.ToShaderBlob();
       copyDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
       copyDesc._CullMode         = Gpu::CullMode::None;
       copyDesc._DepthTestEnable  = false;
@@ -475,8 +474,8 @@ bool DeferredPipeline::Initialize(
       _OceanCopyPipeline = _Device->CreateGraphicsPipeline(copyDesc, oError);
 
       Gpu::GraphicsPipelineDesc oceanDesc;
-      oceanDesc._VertexSpirv      = oceanVs._Spirv;
-      oceanDesc._FragmentSpirv    = oceanFs._Spirv;
+      oceanDesc._VertexShader     = oceanVs.ToShaderBlob();
+      oceanDesc._FragmentShader   = oceanFs.ToShaderBlob();
       oceanDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
       oceanDesc._CullMode         = Gpu::CullMode::None;
       oceanDesc._DepthTestEnable  = false;

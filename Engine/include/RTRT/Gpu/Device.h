@@ -29,6 +29,16 @@ struct VulkanNativeHandles
   uint32_t _GraphicsQueueFamily = 0u;
 };
 
+struct GpuNativeHandles
+{
+  GpuBackendApi _BackendApi          = GpuBackendApi::None;
+  void *        _Instance            = nullptr;
+  void *        _PhysicalDevice      = nullptr;
+  void *        _Device              = nullptr;
+  void *        _CommandQueue        = nullptr;
+  uint32_t      _GraphicsQueueFamily = 0u;
+};
+
 class Device
 {
 public:
@@ -44,6 +54,7 @@ public:
   Device( Device && iOther ) noexcept;
   Device & operator=( Device && iOther ) noexcept;
 
+  static bool IsGpuAvailable();
   static bool IsVulkanAvailable();
 
   bool Initialize( const DeviceCreateInfo & iInfo, std::string * oError = nullptr );
@@ -53,6 +64,8 @@ public:
 
   const DeviceFeatures & GetFeatures() const;
   VulkanNativeHandles    GetNativeHandles() const;
+  GpuNativeHandles       GetGpuNativeHandles() const;
+  bool                   ReadTimestampQueryResults( uint32_t iFirstQuery, uint32_t iQueryCount, std::vector<uint64_t> & oTimestamps ) const;
 
   // --- Buffers ---
   BufferHandle CreateBuffer( const BufferDesc & iDesc, const void * iInitialData = nullptr );

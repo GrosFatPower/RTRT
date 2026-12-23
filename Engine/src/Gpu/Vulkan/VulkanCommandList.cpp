@@ -41,6 +41,11 @@ CommandList::CommandList( Device * iDevice, void * iNativeCommandBuffer )
 {
 }
 
+void * CommandList::GetNativeRenderEncoder() const
+{
+  return nullptr;
+}
+
 void CommandList::BeginRendering(
   uint32_t                                       iWidth,
   uint32_t                                       iHeight,

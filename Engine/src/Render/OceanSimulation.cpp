@@ -113,8 +113,7 @@ bool OceanSimulation::Initialize(
       return false;
     }
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = cs._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = cs.ToShaderBlob();
     desc._PushConstantSize = sizeof(SpectrumInitPush);
     desc._UseBindlessSet   = false;
     desc._DebugName        = "Ocean_SpectrumInit";
@@ -137,8 +136,7 @@ bool OceanSimulation::Initialize(
       return false;
     }
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = cs._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = cs.ToShaderBlob();
     desc._PushConstantSize = sizeof(SpectrumTimePush);
     desc._UseBindlessSet   = false;
     desc._DebugName        = "Ocean_SpectrumTime";
@@ -161,8 +159,7 @@ bool OceanSimulation::Initialize(
       return false;
     }
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = cs._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = cs.ToShaderBlob();
     desc._PushConstantSize = sizeof(OceanFftPush);
     desc._UseBindlessSet   = false;
     desc._DebugName        = "Ocean_FFT";
@@ -186,8 +183,8 @@ bool OceanSimulation::Initialize(
       return false;
     }
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = { Gpu::Format::RGBA16Float, Gpu::Format::RGBA16Float };
     desc._CullMode         = Gpu::CullMode::None;
     desc._DepthTestEnable  = false;

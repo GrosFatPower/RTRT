@@ -250,8 +250,7 @@ bool PathTracerPipeline::Initialize(
     }
 
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = compRes._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = compRes.ToShaderBlob();
     desc._PushConstantSize = sizeof(PathTracerPush);
     desc._UseBindlessSet   = true;
     desc._DebugName        = "PathTracer_ComputeBVH";
@@ -281,8 +280,7 @@ bool PathTracerPipeline::Initialize(
     }
 
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = hwRes._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = hwRes.ToShaderBlob();
     desc._PushConstantSize = sizeof(PathTracerPush);
     desc._UseBindlessSet   = true;
     desc._DebugName        = "PathTracer_HwRayQuery";
@@ -310,8 +308,7 @@ bool PathTracerPipeline::Initialize(
     }
 
     Gpu::ComputePipelineDesc desc;
-    desc._Spirv            = denoiseRes._Spirv;
-    desc._EntryPoint       = "main";
+    desc._Shader           = denoiseRes.ToShaderBlob();
     desc._PushConstantSize = sizeof(DenoisePush);
     desc._UseBindlessSet   = false;
     desc._DebugName        = "PathTracer_Denoise";
@@ -336,8 +333,8 @@ bool PathTracerPipeline::Initialize(
     }
 
     Gpu::GraphicsPipelineDesc desc;
-    desc._VertexSpirv      = vs._Spirv;
-    desc._FragmentSpirv    = fs._Spirv;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
     desc._ColorFormats     = { iPresentFormat };
     desc._CullMode         = Gpu::CullMode::None;
     desc._DepthTestEnable  = false;
@@ -361,8 +358,8 @@ bool PathTracerPipeline::Initialize(
     if ( packVs._Success && packFs._Success )
     {
       Gpu::GraphicsPipelineDesc desc;
-      desc._VertexSpirv      = packVs._Spirv;
-      desc._FragmentSpirv    = packFs._Spirv;
+      desc._VertexShader     = packVs.ToShaderBlob();
+      desc._FragmentShader   = packFs.ToShaderBlob();
       desc._ColorFormats     = {
         Gpu::Format::RGBA16Float,
         Gpu::Format::RG16Float,
@@ -386,8 +383,8 @@ bool PathTracerPipeline::Initialize(
     if ( postVs._Success && postFs._Success )
     {
       Gpu::GraphicsPipelineDesc desc;
-      desc._VertexSpirv      = postVs._Spirv;
-      desc._FragmentSpirv    = postFs._Spirv;
+      desc._VertexShader     = postVs.ToShaderBlob();
+      desc._FragmentShader   = postFs.ToShaderBlob();
       desc._ColorFormats     = { iPresentFormat };
       desc._CullMode         = Gpu::CullMode::None;
       desc._DepthTestEnable  = false;

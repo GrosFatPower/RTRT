@@ -220,8 +220,40 @@ struct SamplerDesc
   std::string _DebugName;
 };
 
+enum class ShaderBinaryFormat : uint8_t
+{
+  Spirv = 0,
+  MetalSource
+};
+
+enum class GpuBackendApi : uint8_t
+{
+  None = 0,
+  Vulkan,
+  Metal
+};
+
+struct ShaderBlob
+{
+  ShaderBinaryFormat    _Format                  = ShaderBinaryFormat::Spirv;
+  std::vector<uint32_t> _Spirv;
+  std::string           _MetalSource;
+  std::string           _EntryPoint              = "main";
+  uint32_t              _ThreadgroupSize[3]      = { 1u, 1u, 1u };
+  uint32_t              _BindlessBufferIndex     = 0u;
+  uint32_t              _PushConstantBufferIndex = 1u;
+
+  bool IsValid() const
+  {
+    return ( _Format == ShaderBinaryFormat::MetalSource )
+      ? !_MetalSource.empty()
+      : !_Spirv.empty();
+  }
+};
+
 struct ComputePipelineDesc
 {
+  ShaderBlob            _Shader;
   std::vector<uint32_t> _Spirv;
   std::string           _EntryPoint       = "main";
   uint32_t              _PushConstantSize = 0;
@@ -231,6 +263,8 @@ struct ComputePipelineDesc
 
 struct GraphicsPipelineDesc
 {
+  ShaderBlob            _VertexShader;
+  ShaderBlob            _FragmentShader;
   std::vector<uint32_t> _VertexSpirv;
   std::vector<uint32_t> _FragmentSpirv;
   std::string           _VertexEntryPoint   = "main";
@@ -280,7 +314,8 @@ struct DeviceCreateInfo
 
 struct DeviceFeatures
 {
-  std::string _DeviceName;
+  GpuBackendApi _BackendApi            = GpuBackendApi::None;
+  std::string   _DeviceName;
   uint32_t    _ApiVersionMajor        = 0;
   uint32_t    _ApiVersionMinor        = 0;
   uint32_t    _ApiVersionPatch        = 0;

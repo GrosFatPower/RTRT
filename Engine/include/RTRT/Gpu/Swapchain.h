@@ -54,6 +54,7 @@ public:
   uint32_t      GetHeight() const;
   Format        GetFormat() const;
   uint32_t      GetNativeVkFormat() const;
+  uint32_t      GetNativePixelFormat() const;
   uint32_t      GetImageCount() const;
   TextureHandle GetImageTexture( uint32_t iImageIndex ) const;
 

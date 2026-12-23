@@ -216,6 +216,11 @@ Device::~Device()
 Device::Device( Device && iOther ) noexcept = default;
 Device & Device::operator=( Device && iOther ) noexcept = default;
 
+bool Device::IsGpuAvailable()
+{
+  return IsVulkanAvailable();
+}
+
 bool Device::IsVulkanAvailable()
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
@@ -403,6 +408,7 @@ bool Device::Initialize( const DeviceCreateInfo & iInfo, std::string * oError )
   vkGetPhysicalDeviceProperties2(_Impl->_PhysicalDevice, &gpuProps2);
 
   const VkPhysicalDeviceProperties & gpuProps = gpuProps2.properties;
+  _Impl->_Features._BackendApi = GpuBackendApi::Vulkan;
   _Impl->_Features._DeviceName = gpuProps.deviceName;
   _Impl->_Features._ApiVersionMajor = VK_API_VERSION_MAJOR(gpuProps.apiVersion);
   _Impl->_Features._ApiVersionMinor = VK_API_VERSION_MINOR(gpuProps.apiVersion);
@@ -915,6 +921,33 @@ VulkanNativeHandles Device::GetNativeHandles() const
   }
 #endif
   return h;
+}
+
+GpuNativeHandles Device::GetGpuNativeHandles() const
+{
+  GpuNativeHandles h;
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( IsInitialized() )
+  {
+    h._BackendApi          = GpuBackendApi::Vulkan;
+    h._Instance            = _Impl->_Instance;
+    h._PhysicalDevice      = _Impl->_PhysicalDevice;
+    h._Device              = _Impl->_Device;
+    h._CommandQueue        = _Impl->_GraphicsQueue;
+    h._GraphicsQueueFamily = _Impl->_GraphicsQueueFamily;
+  }
+#endif
+  return h;
+}
+
+bool Device::ReadTimestampQueryResults( uint32_t iFirstQuery, uint32_t iQueryCount, std::vector<uint64_t> & oTimestamps ) const
+{
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  return IsInitialized() && _Impl->ReadTimestampQueryResults(iFirstQuery, iQueryCount, oTimestamps);
+#else
+  (void)iFirstQuery; (void)iQueryCount; (void)oTimestamps;
+  return false;
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -1554,7 +1587,10 @@ uint32_t Device::GetBindlessSamplerIndex( SamplerHandle iHandle ) const
 PipelineHandle Device::CreateComputePipeline( const ComputePipelineDesc & iDesc, std::string * oError )
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-  if ( !IsInitialized() || iDesc._Spirv.empty() )
+  const std::vector<uint32_t> & spirv = !iDesc._Shader._Spirv.empty() ? iDesc._Shader._Spirv : iDesc._Spirv;
+  const std::string & entryPoint = !iDesc._Shader._Spirv.empty() ? iDesc._Shader._EntryPoint : iDesc._EntryPoint;
+
+  if ( !IsInitialized() || spirv.empty() )
   {
     if ( oError )
       *oError = "Device::CreateComputePipeline failed: device not initialized or empty SPIR-V.";
@@ -1563,8 +1599,8 @@ PipelineHandle Device::CreateComputePipeline( const ComputePipelineDesc & iDesc,
 
   VkShaderModuleCreateInfo smCI = {};
   smCI.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-  smCI.codeSize = iDesc._Spirv.size() * sizeof(uint32_t);
-  smCI.pCode = iDesc._Spirv.data();
+  smCI.codeSize = spirv.size() * sizeof(uint32_t);
+  smCI.pCode = spirv.data();
 
   VkShaderModule shaderModule = VK_NULL_HANDLE;
   if ( vkCreateShaderModule(_Impl->_Device, &smCI, nullptr, &shaderModule) != VK_SUCCESS )
@@ -1610,7 +1646,7 @@ PipelineHandle Device::CreateComputePipeline( const ComputePipelineDesc & iDesc,
   pipeCI.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   pipeCI.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
   pipeCI.stage.module = shaderModule;
-  pipeCI.stage.pName = iDesc._EntryPoint.empty() ? "main" : iDesc._EntryPoint.c_str();
+  pipeCI.stage.pName = entryPoint.empty() ? "main" : entryPoint.c_str();
   pipeCI.layout = rec._Layout;
 
   const VkResult pipeRes = vkCreateComputePipelines(_Impl->_Device, VK_NULL_HANDLE, 1, &pipeCI, nullptr, &rec._Pipeline);
@@ -1637,7 +1673,12 @@ PipelineHandle Device::CreateComputePipeline( const ComputePipelineDesc & iDesc,
 PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDesc, std::string * oError )
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-  if ( !IsInitialized() || iDesc._VertexSpirv.empty() || iDesc._FragmentSpirv.empty() )
+  const std::vector<uint32_t> & vsSpirv = !iDesc._VertexShader._Spirv.empty() ? iDesc._VertexShader._Spirv : iDesc._VertexSpirv;
+  const std::vector<uint32_t> & fsSpirv = !iDesc._FragmentShader._Spirv.empty() ? iDesc._FragmentShader._Spirv : iDesc._FragmentSpirv;
+  const std::string & vsEntry = !iDesc._VertexShader._Spirv.empty() ? iDesc._VertexShader._EntryPoint : iDesc._VertexEntryPoint;
+  const std::string & fsEntry = !iDesc._FragmentShader._Spirv.empty() ? iDesc._FragmentShader._EntryPoint : iDesc._FragmentEntryPoint;
+
+  if ( !IsInitialized() || vsSpirv.empty() || fsSpirv.empty() )
   {
     if ( oError )
       *oError = "Device::CreateGraphicsPipeline failed: invalid device or shader SPIR-V.";
@@ -1654,8 +1695,8 @@ PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDes
     return mod;
   };
 
-  VkShaderModule vsMod = createModule(iDesc._VertexSpirv);
-  VkShaderModule fsMod = createModule(iDesc._FragmentSpirv);
+  VkShaderModule vsMod = createModule(vsSpirv);
+  VkShaderModule fsMod = createModule(fsSpirv);
   if ( ( vsMod == VK_NULL_HANDLE ) || ( fsMod == VK_NULL_HANDLE ) )
   {
     if ( vsMod != VK_NULL_HANDLE ) vkDestroyShaderModule(_Impl->_Device, vsMod, nullptr);
@@ -1701,12 +1742,12 @@ PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDes
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
   stages[0].module = vsMod;
-  stages[0].pName = iDesc._VertexEntryPoint.empty() ? "VSMain" : iDesc._VertexEntryPoint.c_str();
+  stages[0].pName = vsEntry.empty() ? "VSMain" : vsEntry.c_str();
 
   stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
   stages[1].module = fsMod;
-  stages[1].pName = iDesc._FragmentEntryPoint.empty() ? "FSMain" : iDesc._FragmentEntryPoint.c_str();
+  stages[1].pName = fsEntry.empty() ? "FSMain" : fsEntry.c_str();
 
   VkPipelineVertexInputStateCreateInfo vertexInput = {};
   vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
