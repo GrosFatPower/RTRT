@@ -1,5 +1,9 @@
 file(GLOB_RECURSE FRAMEWORK_SOURCES CONFIGURE_DEPENDS ./src/*.cpp)
 file(GLOB_RECURSE FRAMEWORK_HEADERS CONFIGURE_DEPENDS ./src/*.h ./include/*.h)
+if(RTRT_BACKEND_METAL)
+  file(GLOB_RECURSE FRAMEWORK_OBJCXX CONFIGURE_DEPENDS ./src/*.mm)
+  list(APPEND FRAMEWORK_SOURCES ${FRAMEWORK_OBJCXX})
+endif()
 
 source_group("src" FILES ${FRAMEWORK_SOURCES})
 source_group("header" FILES ${FRAMEWORK_HEADERS})
@@ -42,10 +46,17 @@ target_link_libraries(RTRTFramework
     nlohmann_json
 )
 
-if(Vulkan_FOUND)
+if(RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
   target_link_libraries(RTRTFramework
     PRIVATE
       volk
       Vulkan::Headers
+  )
+elseif(RTRT_BACKEND_METAL)
+  target_link_libraries(RTRTFramework
+    PRIVATE
+      ${METAL_LIBRARY}
+      ${QUARTZCORE_LIBRARY}
+      ${COCOA_LIBRARY}
   )
 endif()

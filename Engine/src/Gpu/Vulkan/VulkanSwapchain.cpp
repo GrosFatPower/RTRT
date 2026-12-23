@@ -1,6 +1,6 @@
 #include "RTRT/Gpu/Swapchain.h"
 #include "RTRT/Gpu/CommandList.h"
-#include "Gpu/VulkanInternal.h"
+#include "Gpu/Vulkan/VulkanInternal.h"
 
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
 #define GLFW_INCLUDE_NONE

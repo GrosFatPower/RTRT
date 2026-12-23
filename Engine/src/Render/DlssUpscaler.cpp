@@ -1,7 +1,9 @@
 #include "RTRT/Render/DlssUpscaler.h"
 
-#include "Gpu/VulkanInternal.h"
-#include "Gpu/StreamlineContext.h"
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#include "Gpu/Vulkan/VulkanInternal.h"
+#include "Gpu/Vulkan/StreamlineContext.h"
+#endif
 #include "RTRT/Gpu/CommandList.h"
 
 #include <algorithm>

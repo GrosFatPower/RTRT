@@ -1,6 +1,6 @@
 #define VMA_IMPLEMENTATION
-#include "Gpu/VulkanInternal.h"
-#include "Gpu/StreamlineContext.h"
+#include "Gpu/Vulkan/VulkanInternal.h"
+#include "Gpu/Vulkan/StreamlineContext.h"
 #include "RTRT/Gpu/CommandList.h"
 
 #include <algorithm>

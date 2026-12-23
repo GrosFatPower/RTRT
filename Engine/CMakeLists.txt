@@ -1,5 +1,14 @@
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS ./src/*.cpp)
 file(GLOB_RECURSE ENGINE_HEADERS CONFIGURE_DEPENDS ./src/*.h ./src/*.hxx ./include/*.h ./include/*.hxx)
+if(RTRT_BACKEND_METAL)
+  list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/src/Gpu/Vulkan/")
+  list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/src/Gpu/Vulkan/")
+  file(GLOB_RECURSE ENGINE_METAL_OBJCXX CONFIGURE_DEPENDS ./src/Gpu/Metal/*.mm)
+  list(APPEND ENGINE_SOURCES ${ENGINE_METAL_OBJCXX})
+else()
+  list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/src/Gpu/Metal/")
+  list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/src/Gpu/Metal/")
+endif()
 file(GLOB_RECURSE EXT_SOURCE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Dependencies/RadeonRays/*.cpp)
 file(GLOB_RECURSE EXT_HEADER CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Dependencies/RadeonRays/*.h)
 
@@ -85,7 +94,7 @@ if(RTRT_HAS_SLANG)
   target_compile_definitions(RTRTCore PUBLIC RTRT_HAS_SLANG=1)
 endif()
 
-if(Vulkan_FOUND)
+if(RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
   target_link_libraries(RTRTCore
     PRIVATE
       volk
@@ -95,9 +104,20 @@ if(Vulkan_FOUND)
   target_compile_definitions(RTRTCore
     PUBLIC
       RTRT_HAS_VULKAN=1
+      RTRT_GPU_BACKEND_VULKAN=1
     PRIVATE
       VMA_STATIC_VULKAN_FUNCTIONS=0
       VMA_DYNAMIC_VULKAN_FUNCTIONS=1
+  )
+elseif(RTRT_BACKEND_METAL)
+  target_link_libraries(RTRTCore
+    PRIVATE
+      metal_cpp
+  )
+  target_compile_definitions(RTRTCore
+    PUBLIC
+      RTRT_HAS_METAL=1
+      RTRT_GPU_BACKEND_METAL=1
   )
 endif()
 

@@ -1,5 +1,7 @@
 #include "RTRT/Render/GpuAccelStruct.h"
-#include "Gpu/VulkanInternal.h"
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+#include "Gpu/Vulkan/VulkanInternal.h"
+#endif
 
 #include <algorithm>
 #include <cstring>

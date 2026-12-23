@@ -14,7 +14,7 @@ target_include_directories(nlohmann_json SYSTEM BEFORE
 # ---------------------------------------------------------------------------
 # Vulkan 1.3 loader (volk) & VulkanMemoryAllocator (VMA)
 # ---------------------------------------------------------------------------
-if (Vulkan_FOUND)
+if (RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
   include(FetchContent)
   if (WIN32)
     set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_WIN32_KHR CACHE STRING "" FORCE)
@@ -41,6 +41,40 @@ if (Vulkan_FOUND)
   FetchContent_MakeAvailable(VulkanMemoryAllocator)
 endif()
 
+# ---------------------------------------------------------------------------
+# Apple metal-cpp (header-only C++20 bindings for Metal 3.2+)
+# ---------------------------------------------------------------------------
+if (RTRT_BACKEND_METAL)
+  set(RTRT_METAL_CPP_DIR "" CACHE PATH "Optional pre-downloaded Apple metal-cpp directory")
+  if (RTRT_METAL_CPP_DIR AND EXISTS "${RTRT_METAL_CPP_DIR}/Metal/Metal.hpp")
+    set(_METAL_CPP_INCLUDE_DIR "${RTRT_METAL_CPP_DIR}")
+  else()
+    include(FetchContent)
+    FetchContent_Declare(
+      metal_cpp
+      URL "https://developer.apple.com/metal/cpp/files/metal-cpp_macOS15.2_iOS18.2.zip"
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(metal_cpp)
+    if (EXISTS "${metal_cpp_SOURCE_DIR}/Metal/Metal.hpp")
+      set(_METAL_CPP_INCLUDE_DIR "${metal_cpp_SOURCE_DIR}")
+    elseif (EXISTS "${metal_cpp_SOURCE_DIR}/metal-cpp/Metal/Metal.hpp")
+      set(_METAL_CPP_INCLUDE_DIR "${metal_cpp_SOURCE_DIR}/metal-cpp")
+    else()
+      message(FATAL_ERROR "metal-cpp headers not found in ${metal_cpp_SOURCE_DIR}")
+    endif()
+  endif()
+
+  add_library(metal_cpp INTERFACE)
+  target_include_directories(metal_cpp SYSTEM INTERFACE "${_METAL_CPP_INCLUDE_DIR}")
+  target_link_libraries(metal_cpp INTERFACE
+    ${METAL_LIBRARY}
+    ${QUARTZCORE_LIBRARY}
+    ${FOUNDATION_LIBRARY}
+  )
+  message(STATUS "metal-cpp enabled: ${_METAL_CPP_INCLUDE_DIR}")
+endif()
+
 if (RTRT_BUILD_IMGUI)
   set(imgui_dir imgui)
   set(imgui_sources
@@ -55,10 +89,18 @@ if (RTRT_BUILD_IMGUI)
     ${imgui_dir}/backends/imgui_impl_glfw.h
     ${imgui_dir}/backends/imgui_impl_glfw.cpp
   )
-  if (Vulkan_FOUND)
+  if (RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
     list(APPEND imgui_sources
       ${imgui_dir}/backends/imgui_impl_vulkan.h
       ${imgui_dir}/backends/imgui_impl_vulkan.cpp
+    )
+  elseif (RTRT_BACKEND_METAL)
+    list(APPEND imgui_sources
+      ${imgui_dir}/backends/imgui_impl_metal.h
+      ${imgui_dir}/backends/imgui_impl_metal.mm
+    )
+    set_source_files_properties(${imgui_dir}/backends/imgui_impl_metal.mm PROPERTIES
+      COMPILE_OPTIONS "-fobjc-arc"
     )
   endif()
   
@@ -78,9 +120,11 @@ if (RTRT_BUILD_IMGUI)
   target_link_libraries(imgui
     PUBLIC glfw
   )
-  if (Vulkan_FOUND)
+  if (RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
     target_compile_definitions(imgui PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK)
     target_link_libraries(imgui PRIVATE volk Vulkan::Headers)
+  elseif (RTRT_BACKEND_METAL)
+    target_link_libraries(imgui PRIVATE ${METAL_LIBRARY} ${QUARTZCORE_LIBRARY})
   endif()
 endif()
 

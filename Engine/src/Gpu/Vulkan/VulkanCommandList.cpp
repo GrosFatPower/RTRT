@@ -1,5 +1,5 @@
 #include "RTRT/Gpu/CommandList.h"
-#include "Gpu/VulkanInternal.h"
+#include "Gpu/Vulkan/VulkanInternal.h"
 
 namespace RTRT
 {
