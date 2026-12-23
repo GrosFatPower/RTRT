@@ -2256,7 +2256,7 @@ int SoftwareRasterizer::Rasterize(int iThreadBin, int iStartY, int iEndY)
           frag._PixelCoords.x = x;
           frag._PixelCoords.y = y;
           frag._RasterTriIdx.x = i;
-          frag._RasterTriIdx.y = j,
+          frag._RasterTriIdx.y = static_cast<int>(j);
           frag._Weights[0] = W[0];
           frag._Weights[1] = W[1];
           frag._Weights[2] = W[2];
@@ -2373,7 +2373,7 @@ int SoftwareRasterizer::Rasterize(rd::Tile& ioTile)
             rd::Fragment & frag = ioTile._Fragments[localPixelIndex];
             frag._FragCoords = coord;
             frag._RasterTriIdx.x = i;
-            frag._RasterTriIdx.y = j;
+            frag._RasterTriIdx.y = static_cast<int>(j);
             frag._Weights[0] = W[0];
             frag._Weights[1] = W[1];
             frag._Weights[2] = W[2];

@@ -67,7 +67,11 @@ bool RoomCode::ParseIPv4( const std::string & iIPv4, uint32_t & oValue )
 {
   unsigned int a = 0, b = 0, c = 0, d = 0;
   char tail = 0;
+#if defined(_MSC_VER)
+  if ( sscanf_s( iIPv4.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail, 1u ) != 4 )
+#else
   if ( std::sscanf( iIPv4.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail ) != 4 )
+#endif
     return false;
   if ( a > 255 || b > 255 || c > 255 || d > 255 )
     return false;

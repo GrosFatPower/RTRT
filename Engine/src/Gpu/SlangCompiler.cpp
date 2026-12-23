@@ -437,7 +437,7 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
         if ( !param || !param->getName() )
           continue;
         const char * pName = param->getName();
-        const uint32_t bufIdx = static_cast<uint32_t>(param->getOffset(slang::ParameterCategory::MetalBuffer));
+        const uint32_t bufIdx = static_cast<uint32_t>(param->getOffset(static_cast<SlangParameterCategory>(slang::ParameterCategory::MetalBuffer)));
         if ( std::strcmp(pName, "gBindless") == 0 )
           result._Blob._BindlessBufferIndex = bufIdx;
         else if ( std::strcmp(pName, "gPush") == 0 )
