@@ -58,6 +58,8 @@ struct DeferredHybridSettings
   bool            _EnableDenoiser        = true;
   RayTraceBackend _RtBackend             = RayTraceBackend::Auto;
   uint32_t        _FrameIndex            = 0u;
+  uint32_t        _GiSamplesPerPixel     = 2u;
+  bool            _ResetGiHistory        = false;
 };
 
 // ----------------------------------------------------------------------------
@@ -99,7 +101,8 @@ public:
     DlssUpscaler *                 iDlss         = nullptr,
     DlssMode                       iDlssMode     = DlssMode::Off,
     bool                           iDlssReset    = false,
-    OceanSimulation *              iOcean        = nullptr );
+    OceanSimulation *              iOcean        = nullptr,
+    bool                           iUseDlssRr    = false );
 
   // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(
@@ -139,6 +142,7 @@ private:
   Gpu::PipelineHandle          _TransparentHwPipe;
   Gpu::PipelineHandle          _OceanCopyPipeline;
   Gpu::PipelineHandle          _OceanWaterPipeline;
+  Gpu::PipelineHandle          _PackDlssGuidesPipeline;
   Gpu::PipelineHandle          _PostProcessPipeline;
 
   // Dual-RT Hybrid Deferred compute pipelines

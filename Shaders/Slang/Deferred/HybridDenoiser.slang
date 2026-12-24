@@ -1,5 +1,5 @@
-// Edge-Stopping Spatial Denoiser for Hybrid RT (Normal + LinearViewZ guided bilateral filter)
-// Follows the NRD SIGMA/REBLUR input contract (NormalRoughness, EmissionViewZ, ShadowMask, DiffuseGI, SpecularRefl).
+// SVGF Variance-Guided Edge-Stopping À-Trous Spatial Denoiser for Hybrid RT
+// Filters ShadowMask, DiffuseGI (rgba = irradiance + skyVis), and SpecularRefl with Normal + LinearViewZ + Variance guidance.
 
 import Bindless;
 
@@ -9,10 +9,11 @@ struct HybridDenoiserParamsGpu
   uint     _Height;
   uint     _NormalRoughTexIdx;
   uint     _EmissionViewZTexIdx;
+
   uint     _SamplerIdx;
   uint     _StepSize;
   uint     _FilterShadow;
-  uint     _FilterGiRefl;
+  uint     _FilterGiRefl; // bit 0: Diffuse GI (rgba), bit 1: Specular Reflections (rgb)
 
   uint64_t _ShadowInAddr;
   uint64_t _ShadowOutAddr;
@@ -20,6 +21,8 @@ struct HybridDenoiserParamsGpu
   uint64_t _DiffuseGiOutAddr;
   uint64_t _SpecularReflInAddr;
   uint64_t _SpecularReflOutAddr;
+  uint64_t _HistoryVarAddr;
+  uint64_t _Pad0;
 
   property float *  _ShadowIn        { get { return (float *)_ShadowInAddr; } }
   property float *  _ShadowOut       { get { return (float *)_ShadowOutAddr; } }
@@ -27,6 +30,7 @@ struct HybridDenoiserParamsGpu
   property float4 * _DiffuseGiOut    { get { return (float4 *)_DiffuseGiOutAddr; } }
   property float4 * _SpecularReflIn  { get { return (float4 *)_SpecularReflInAddr; } }
   property float4 * _SpecularReflOut { get { return (float4 *)_SpecularReflOutAddr; } }
+  property float2 * _HistoryVar      { get { return (float2 *)_HistoryVarAddr; } }
 };
 
 struct HybridDenoiserPush
@@ -36,6 +40,11 @@ struct HybridDenoiserPush
 
 [[vk::push_constant]]
 HybridDenoiserPush gPush;
+
+float ComputeLuminance( float3 iRgb )
+{
+  return dot(iRgb, float3(0.2126f, 0.7152f, 0.0722f));
+}
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -58,10 +67,33 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   static const float kKernel[3] = { 0.25f, 0.5f, 0.25f };
   int step = int(max(p._StepSize, 1u));
 
+  bool doShadow = ( p._FilterShadow != 0u );
+  bool doGi     = ( ( p._FilterGiRefl & 1u ) != 0u );
+  bool doRefl   = ( ( p._FilterGiRefl & 2u ) != 0u );
+
+  float centerLuma = 0.0f;
+  float invPhiLuma = 0.0f;
+  if ( doGi )
+  {
+    centerLuma = ComputeLuminance(max(p._DiffuseGiIn[centerIdx].rgb, float3(0.0f)));
+    float histLen  = 1.0f;
+    float variance = 0.25f;
+    if ( p._HistoryVarAddr != 0u )
+    {
+      float2 hv = p._HistoryVar[centerIdx];
+      histLen  = hv.x;
+      variance = hv.y;
+    }
+    float sigmaL = sqrt(max(variance, 0.0f));
+    float phiL   = ( histLen < 4.0f ) ? 6.0f : 3.5f;
+    invPhiLuma   = 1.0f / max(phiL * sigmaL + 1e-3f, 1e-3f);
+  }
+
   float  sumShadow = 0.0f;
-  float3 sumGi     = float3(0.0f);
+  float4 sumGi     = float4(0.0f);
   float3 sumRefl   = float3(0.0f);
   float  sumW      = 0.0f;
+  float  sumWGi    = 0.0f;
   float  sumWRefl  = 0.0f;
 
   for ( int dy = -1; dy <= 1; ++dy )
@@ -85,25 +117,34 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
       float w        = wSpatial * wNormal * wDepth;
       float wRefl    = w * wRough;
 
-      if ( p._FilterShadow != 0u )
+      if ( doShadow )
         sumShadow += p._ShadowIn[sIdx] * w;
-      if ( p._FilterGiRefl != 0u )
+
+      if ( doGi )
       {
-        sumGi   += p._DiffuseGiIn[sIdx].rgb * w;
-        sumRefl += p._SpecularReflIn[sIdx].rgb * wRefl;
+        float4 sGi   = p._DiffuseGiIn[sIdx];
+        float  sLuma = ComputeLuminance(max(sGi.rgb, float3(0.0f)));
+        float  wLuma = exp(-abs(centerLuma - sLuma) * invPhiLuma);
+        float  wGi   = w * wLuma;
+        sumGi  += sGi * wGi;
+        sumWGi += wGi;
       }
+
+      if ( doRefl )
+        sumRefl += p._SpecularReflIn[sIdx].rgb * wRefl;
+
       sumW     += w;
       sumWRefl += wRefl;
     }
   }
 
   float invW     = 1.0f / max(sumW, 1e-6f);
+  float invWGi   = 1.0f / max(sumWGi, 1e-6f);
   float invWRefl = 1.0f / max(sumWRefl, 1e-6f);
-  if ( p._FilterShadow != 0u )
+  if ( doShadow )
     p._ShadowOut[centerIdx] = sumShadow * invW;
-  if ( p._FilterGiRefl != 0u )
-  {
-    p._DiffuseGiOut[centerIdx]    = float4(sumGi * invW, 1.0f);
-    p._SpecularReflOut[centerIdx] = float4(sumRefl * invWRefl, 1.0f);
-  }
+  if ( doGi )
+    p._DiffuseGiOut[centerIdx] = sumGi * invWGi;
+  if ( doRefl )
+    p._SpecularReflOut[centerIdx] = float4(sumRefl * invWRefl, p._SpecularReflIn[centerIdx].w);
 }

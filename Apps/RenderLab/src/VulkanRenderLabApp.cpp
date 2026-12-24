@@ -1395,7 +1395,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
           _PathTracer.ResetAccumulation();
           _OidnTriggeredAtCap = false;
         }
-        if ( ( _ActivePipeline == ActivePipeline::PathTracer ) && _Dlss.IsDlssRrSupported() && ( _DlssMode != DlssMode::Off ) )
+        if ( _Dlss.IsDlssRrSupported() && ( _DlssMode != DlssMode::Off ) )
         {
           if ( ImGui::Checkbox("DLSS Ray Reconstruction", &_DlssRayReconstruction) )
           {
@@ -1413,8 +1413,20 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       {
         ImGui::Text("Hybrid RT Deferred Settings");
         ImGui::Checkbox("RT Shadows", &_HybridSettings._EnableRtShadows);
-        ImGui::Checkbox("RT Specular Reflections", &_HybridSettings._EnableRtGiReflections);
-        ImGui::Checkbox("Edge-Stopping Denoiser (NRD)", &_HybridSettings._EnableDenoiser);
+        ImGui::Checkbox("RT Diffuse GI & Reflections", &_HybridSettings._EnableRtGiReflections);
+        if ( _HybridSettings._EnableRtGiReflections )
+        {
+          int giSpp = static_cast<int>(_HybridSettings._GiSamplesPerPixel);
+          if ( ImGui::SliderInt("GI Rays / Pixel", &giSpp, 1, 4) )
+            _HybridSettings._GiSamplesPerPixel = static_cast<uint32_t>(giSpp);
+        }
+        const bool dlssRrActive = ( _DlssMode != DlssMode::Off )
+          && _DlssRayReconstruction
+          && _Dlss.IsDlssRrSupported()
+          && ( _HybridSettings._EnableRtShadows || _HybridSettings._EnableRtGiReflections );
+        ImGui::Checkbox("Edge-Stopping Denoiser (SVGF)", &_HybridSettings._EnableDenoiser);
+        if ( dlssRrActive )
+          ImGui::TextDisabled("  (Bypassed: NVIDIA DLSS-RR denoising active)");
 
         int rtBackend = static_cast<int>(_HybridSettings._RtBackend);
         if ( ImGui::Combo("RT Backend", &rtBackend, backendItems, 3) )
@@ -1676,12 +1688,16 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
 
   if ( _ActivePipeline == ActivePipeline::HybridDeferred )
   {
-    const bool useDlss = ( _DlssMode != DlssMode::Off ) && _Dlss.IsDlssSrSupported();
+    const bool useDlssRr = ( _DlssMode != DlssMode::Off )
+      && _DlssRayReconstruction
+      && _Dlss.IsDlssRrSupported()
+      && ( _HybridSettings._EnableRtShadows || _HybridSettings._EnableRtGiReflections );
+    const bool useDlss = ( _DlssMode != DlssMode::Off ) && ( useDlssRr || _Dlss.IsDlssSrSupported() );
     uint32_t defRenderW = rw;
     uint32_t defRenderH = rh;
     if ( useDlss )
     {
-      const Render::DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(w, h, _DlssMode, false);
+      const Render::DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(w, h, _DlssMode, useDlssRr);
       defRenderW = opt._RenderWidth;
       defRenderH = opt._RenderHeight;
       _LastRenderWidth  = defRenderW;
@@ -1731,8 +1747,9 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     }
 
     const Mat4x4 viewProj = jitteredProj * view;
-    const bool dlssReset = ( _LastDlssMode != _DlssMode );
+    const bool dlssReset = ( _LastDlssMode != _DlssMode ) || ( _LastDlssRr != useDlssRr );
     _LastDlssMode = _DlssMode;
+    _LastDlssRr   = useDlssRr;
 
     Render::DeferredCameraData cam;
     cam._ViewProj           = viewProj;
@@ -1757,6 +1774,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     cam._SkyRotationRadians = MathUtil::ToRadians(_BgState._SkyRotationDeg);
     cam._ShowLights         = _ShowLights;
 
+    _HybridSettings._ResetGiHistory = !_PrevViewProjValid;
     _PrevViewProj      = unjitViewProj;
     _PrevViewProjValid = true;
     _HybridSettings._FrameIndex = _PresentedFrames;
@@ -1774,7 +1792,9 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       h,
       useDlss ? &_Dlss : nullptr,
       useDlss ? _DlssMode : DlssMode::Off,
-      dlssReset);
+      dlssReset,
+      nullptr,
+      useDlssRr);
 
     if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
     {

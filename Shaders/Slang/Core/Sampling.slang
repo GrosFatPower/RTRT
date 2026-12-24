@@ -24,6 +24,17 @@ public void BuildOrthonormalBasis( float3 iN, out float3 oT, out float3 oB )
   oB = float3(b, sign + iN.y * iN.y * a, -iN.y);
 }
 
+public float InterleavedGradientNoise( float2 iPixel )
+{
+  return frac(52.9829189f * frac(dot(iPixel, float2(0.06711056f, 0.00583715f))));
+}
+
+public float2 R2Sequence( uint iIndex )
+{
+  float n = float(iIndex + 1u);
+  return frac(float2(0.7548776662f * n, 0.5698402910f * n));
+}
+
 public float3 SampleCosineHemisphere( float2 iXi, float3 iN )
 {
   float r   = sqrt(saturate(iXi.x));

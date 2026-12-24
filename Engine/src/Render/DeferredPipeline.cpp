@@ -73,6 +73,19 @@ struct PostProcessPushParams
 };
 static_assert(sizeof(PostProcessPushParams) == 16u, "PostProcessPushParams layout check");
 
+struct PackDeferredDlssPushParams
+{
+  uint64_t _CameraAddr         = 0u;
+  uint64_t _SpecularReflAddr   = 0u;
+  uint32_t _AlbedoMetalTexIdx  = 0u;
+  uint32_t _NormalRoughTexIdx  = 0u;
+  uint32_t _MotionDielF0TexIdx = 0u;
+  uint32_t _DepthTexIdx        = 0u;
+  uint32_t _SamplerIdx         = 0u;
+  uint32_t _HasSpecReflBuf     = 0u;
+};
+static_assert(sizeof(PackDeferredDlssPushParams) == 40u, "PackDeferredDlssPushParams layout check");
+
 struct alignas(16) HybridShadowParamsGpu
 {
   Mat4x4   _InvViewProj       = Mat4x4(1.0f);
@@ -141,10 +154,14 @@ struct alignas(16) HybridGiReflParamsGpu
   uint64_t _MaterialsAddr      = 0u;
   uint64_t _LightsAddr         = 0u;
   uint64_t _BvhAddr            = 0u;
-  uint64_t _DiffuseGiOutAddr   = 0u;
+  uint64_t _DiffuseGiOutAddr    = 0u;
   uint64_t _SpecularReflOutAddr = 0u;
+  uint32_t _GiSamplesPerPixel   = 2u;
+  uint32_t _Pad0                = 0u;
+  uint32_t _Pad1                = 0u;
+  uint32_t _Pad2                = 0u;
 };
-static_assert(sizeof(HybridGiReflParamsGpu) == 192u, "HybridGiReflParamsGpu layout check");
+static_assert(sizeof(HybridGiReflParamsGpu) == 208u, "HybridGiReflParamsGpu layout check");
 
 struct ParamsAddrPush
 {
@@ -404,6 +421,37 @@ bool DeferredPipeline::Initialize(
     }
   }
 
+  // 4b. DLSS Ray Reconstruction Guide Pack Pipeline
+  {
+    const auto vs = compiler->CompileFile("Shaders/Slang/Deferred/PackDlssGuides.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
+    const auto fs = compiler->CompileFile("Shaders/Slang/Deferred/PackDlssGuides.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
+    if ( !vs._Success || !fs._Success )
+    {
+      if ( oError )
+        *oError = "DeferredPipeline: PackDlssGuides.slang compile failed: " + vs._Diagnostics + "\n" + fs._Diagnostics;
+      Shutdown();
+      return false;
+    }
+
+    Gpu::GraphicsPipelineDesc desc;
+    desc._VertexShader     = vs.ToShaderBlob();
+    desc._FragmentShader   = fs.ToShaderBlob();
+    desc._ColorFormats     = { Gpu::Format::RGBA16Float, Gpu::Format::RGBA16Float, Gpu::Format::R16Float, Gpu::Format::RG16Float };
+    desc._CullMode         = Gpu::CullMode::None;
+    desc._DepthTestEnable  = false;
+    desc._DepthWriteEnable = false;
+    desc._PushConstantSize = sizeof(PackDeferredDlssPushParams);
+    desc._UseBindlessSet   = true;
+    desc._DebugName        = "Deferred_PackDlssGuides";
+
+    _PackDlssGuidesPipeline = _Device->CreateGraphicsPipeline(desc, oError);
+    if ( !_PackDlssGuidesPipeline.IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
+  }
+
   // 4. Dual-RT Hybrid Compute Pipelines (Shadows + GI/Reflections) + NrdDenoiser
   report(0.55f, "Compiling hybrid ray tracing shaders...");
   auto compileRtCompute = [&]( const char * iFile, bool iHw, Gpu::PipelineHandle & oPipe ) -> bool {
@@ -549,6 +597,7 @@ void DeferredPipeline::Shutdown()
     if ( _TransparentHwPipe.IsValid() )          _Device->DestroyPipeline(_TransparentHwPipe);
     if ( _OceanCopyPipeline.IsValid() )          _Device->DestroyPipeline(_OceanCopyPipeline);
     if ( _OceanWaterPipeline.IsValid() )         _Device->DestroyPipeline(_OceanWaterPipeline);
+    if ( _PackDlssGuidesPipeline.IsValid() )     _Device->DestroyPipeline(_PackDlssGuidesPipeline);
     if ( _PostProcessPipeline.IsValid() )        _Device->DestroyPipeline(_PostProcessPipeline);
     if ( _RtShadowComputePipe.IsValid() )        _Device->DestroyPipeline(_RtShadowComputePipe);
     if ( _RtShadowHwPipe.IsValid() )             _Device->DestroyPipeline(_RtShadowHwPipe);
@@ -578,6 +627,7 @@ void DeferredPipeline::Shutdown()
   _TransparentHwPipe          = Gpu::PipelineHandle::Invalid();
   _OceanCopyPipeline          = Gpu::PipelineHandle::Invalid();
   _OceanWaterPipeline         = Gpu::PipelineHandle::Invalid();
+  _PackDlssGuidesPipeline     = Gpu::PipelineHandle::Invalid();
   _PostProcessPipeline        = Gpu::PipelineHandle::Invalid();
   _RtShadowComputePipe        = Gpu::PipelineHandle::Invalid();
   _RtShadowHwPipe             = Gpu::PipelineHandle::Invalid();
@@ -664,7 +714,8 @@ void DeferredPipeline::RecordFrame(
   DlssUpscaler *                 iDlss,
   DlssMode                       iDlssMode,
   bool                           iDlssReset,
-  OceanSimulation *              iOcean )
+  OceanSimulation *              iOcean,
+  bool                           iUseDlssRr )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
@@ -878,10 +929,17 @@ void DeferredPipeline::RecordFrame(
     bvhBufAddr = _Device->GetBufferDeviceAddress(bvhAddrBuf);
   }
 
-  // Optional Hybrid RT Passes (Shadows + Reflections + NrdDenoiser)
+  // Optional Hybrid RT Passes (Shadows + GI/Reflections + NrdDenoiser or DLSS-RR)
   const bool wantShadows = iAccel && iHybrid && iHybrid->_EnableRtShadows;
   const bool wantGiRefl  = iAccel && iHybrid && iHybrid->_EnableRtGiReflections;
-  const bool wantDenoise = ( wantShadows || wantGiRefl ) && iHybrid->_EnableDenoiser;
+  const bool useDlssRr   = iUseDlssRr
+    && ( iDlss != nullptr )
+    && ( iDlssMode != DlssMode::Off )
+    && iDlss->IsDlssRrSupported()
+    && _PackDlssGuidesPipeline.IsValid()
+    && ( wantShadows || wantGiRefl );
+  // Bypass hand-crafted NrdDenoiser when DLSS-RR is active so the neural denoiser receives crisp raw RT signals
+  const bool wantDenoise = ( wantShadows || wantGiRefl ) && iHybrid->_EnableDenoiser && !useDlssRr;
   uint32_t hybridFlags   = 0u;
 
   Gpu::BufferHandle finalShadowBuf = _ShadowRawBuffer;
@@ -962,8 +1020,9 @@ void DeferredPipeline::RecordFrame(
       gp._MaterialsAddr      = addr._MaterialsAddr;
       gp._LightsAddr         = addr._LightsAddr;
       gp._BvhAddr            = bvhBufAddr;
-      gp._DiffuseGiOutAddr   = _Device->GetBufferDeviceAddress(_DiffuseGiRawBuffer);
+      gp._DiffuseGiOutAddr    = _Device->GetBufferDeviceAddress(_DiffuseGiRawBuffer);
       gp._SpecularReflOutAddr = _Device->GetBufferDeviceAddress(_SpecularReflRawBuffer);
+      gp._GiSamplesPerPixel   = std::clamp(iHybrid->_GiSamplesPerPixel, 1u, 8u);
       _Device->UploadBuffer(giReflParamsBuf, &gp, sizeof(gp));
 
       ParamsAddrPush push { _Device->GetBufferDeviceAddress(giReflParamsBuf) };
@@ -1004,6 +1063,7 @@ void DeferredPipeline::RecordFrame(
       dn._SpecularReflOut      = _SpecularReflDenoisedBuffer;
       dn._DenoiseShadow        = wantShadows;
       dn._DenoiseGiRefl        = wantGiRefl;
+      dn._ResetHistory         = iHybrid->_ResetGiHistory || ( iHybrid->_FrameIndex == 0u );
 
       _Denoiser.RecordDenoise(ioGraph, dn);
 
@@ -1257,14 +1317,72 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
-  // Pass 2c: Optional NVIDIA DLSS Super Resolution (renderRes -> displayRes linear HDR)
+  // Pass 2c: Optional NVIDIA DLSS Super Resolution / Ray Reconstruction (renderRes -> displayRes linear HDR)
   const uint32_t outW = ( iOutputWidth  > 0u ) ? iOutputWidth  : iWidth;
   const uint32_t outH = ( iOutputHeight > 0u ) ? iOutputHeight : iHeight;
   Gpu::TextureHandle postHdrInput = rtHdr;
   bool dlssEvaluated = false;
 
-  if ( iDlss && ( iDlssMode != DlssMode::Off ) && iDlss->IsDlssSrSupported() )
+  if ( iDlss && ( iDlssMode != DlssMode::Off ) && ( useDlssRr || iDlss->IsDlssSrSupported() ) )
   {
+    Gpu::TextureHandle rtDlssDiffAlb;
+    Gpu::TextureHandle rtDlssSpecAlb;
+    Gpu::TextureHandle rtDlssSpecHitDist;
+    Gpu::TextureHandle rtDlssMotion;
+
+    if ( useDlssRr )
+    {
+      rtDlssDiffAlb     = ioGraph.CreateTransientTexture(*_Device, "DeferredDlssDiffAlbedo",  makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment, "DeferredDlssDiffAlbedo"));
+      rtDlssSpecAlb     = ioGraph.CreateTransientTexture(*_Device, "DeferredDlssSpecAlbedo",  makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment, "DeferredDlssSpecAlbedo"));
+      rtDlssSpecHitDist = ioGraph.CreateTransientTexture(*_Device, "DeferredDlssSpecHitDist", makeTargetDesc(Gpu::Format::R16Float,    Gpu::TextureUsage::ColorAttachment, "DeferredDlssSpecHitDist"));
+      rtDlssMotion      = ioGraph.CreateTransientTexture(*_Device, "DeferredDlssMotion",      makeTargetDesc(Gpu::Format::RG16Float,   Gpu::TextureUsage::ColorAttachment, "DeferredDlssMotion"));
+
+      const bool hasSpecBuf = ( ( hybridFlags & 2u ) != 0u ) && finalReflBuf.IsValid();
+      PackDeferredDlssPushParams packPush;
+      packPush._CameraAddr         = cameraAddr;
+      packPush._SpecularReflAddr   = hasSpecBuf ? _Device->GetBufferDeviceAddress(finalReflBuf) : 0u;
+      packPush._AlbedoMetalTexIdx  = _Device->GetBindlessTextureIndex(rtAlbedoMetal);
+      packPush._NormalRoughTexIdx  = _Device->GetBindlessTextureIndex(rtNormalRough);
+      packPush._MotionDielF0TexIdx = _Device->GetBindlessTextureIndex(rtMotion);
+      packPush._DepthTexIdx        = _Device->GetBindlessTextureIndex(rtDepth);
+      packPush._SamplerIdx         = pointSamplerIdx;
+      packPush._HasSpecReflBuf     = hasSpecBuf ? 1u : 0u;
+
+      std::vector<Gpu::PassResourceAccess> packAccesses = {
+        Gpu::PassResourceAccess::ReadTexture(rtAlbedoMetal,      Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::ReadTexture(rtNormalRough,      Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::ReadTexture(rtMotion,           Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::ReadTexture(rtDepth,            Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::WriteTexture(rtDlssDiffAlb,     Gpu::ResourceState::ColorAttachment),
+        Gpu::PassResourceAccess::WriteTexture(rtDlssSpecAlb,     Gpu::ResourceState::ColorAttachment),
+        Gpu::PassResourceAccess::WriteTexture(rtDlssSpecHitDist, Gpu::ResourceState::ColorAttachment),
+        Gpu::PassResourceAccess::WriteTexture(rtDlssMotion,      Gpu::ResourceState::ColorAttachment)
+      };
+      if ( hasSpecBuf )
+        packAccesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalReflBuf, Gpu::ResourceState::ShaderRead));
+
+      const Gpu::PipelineHandle packPipe = _PackDlssGuidesPipeline;
+      ioGraph.AddGraphicsPass(
+        "Deferred_PackDlssGuides",
+        std::move(packAccesses),
+        [packPipe, packPush, iWidth, iHeight, rtDlssDiffAlb, rtDlssSpecAlb, rtDlssSpecHitDist, rtDlssMotion]( Gpu::CommandList & ioCmd ) {
+          Gpu::RenderPassColorAttachment atts[4];
+          atts[0]._Texture = rtDlssDiffAlb;     atts[0]._LoadOp = Gpu::LoadOp::DontCare;
+          atts[1]._Texture = rtDlssSpecAlb;     atts[1]._LoadOp = Gpu::LoadOp::DontCare;
+          atts[2]._Texture = rtDlssSpecHitDist; atts[2]._LoadOp = Gpu::LoadOp::DontCare;
+          atts[3]._Texture = rtDlssMotion;      atts[3]._LoadOp = Gpu::LoadOp::DontCare;
+
+          ioCmd.BeginRendering(iWidth, iHeight, { atts[0], atts[1], atts[2], atts[3] });
+          ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
+          ioCmd.SetScissor(0, 0, iWidth, iHeight);
+          ioCmd.BindPipeline(packPipe);
+          ioCmd.BindBindlessSet(packPipe, 0u);
+          ioCmd.PushConstants(packPipe, &packPush, sizeof(packPush));
+          ioCmd.Draw(3u);
+          ioCmd.EndRendering();
+        });
+    }
+
     Gpu::TextureDesc upDesc;
     upDesc._Width     = outW;
     upDesc._Height    = outH;
@@ -1284,11 +1402,11 @@ void DeferredPipeline::RecordFrame(
     dlssIn._DisplayWidth         = outW;
     dlssIn._DisplayHeight        = outH;
     dlssIn._Mode                 = iDlssMode;
-    dlssIn._UseRayReconstruction = false;
+    dlssIn._UseRayReconstruction = useDlssRr;
     dlssIn._Reset                = iDlssReset;
     dlssIn._FrameIndex           = iHybrid ? iHybrid->_FrameIndex : 0u;
     dlssIn._JitterOffsetPixels   = iCamera._JitterOffsetPixels;
-    dlssIn._MvecScale            = Vec2(-1.0f, -1.0f); // GBuffer stores curUV - prevUV; Streamline expects prevUV - curUV
+    dlssIn._MvecScale            = useDlssRr ? Vec2(1.0f, 1.0f) : Vec2(-1.0f, -1.0f);
     dlssIn._DepthInverted        = false;
     dlssIn._Orthographic         = iCamera._Orthographic;
     dlssIn._CameraViewToClip     = iCamera._ProjMatrix;
@@ -1308,7 +1426,14 @@ void DeferredPipeline::RecordFrame(
     dlssIn._ColorIn              = rtHdr;
     dlssIn._ColorOut             = rtUpscaledHdr;
     dlssIn._Depth                = rtDepth;
-    dlssIn._MotionVectors        = rtMotion;
+    dlssIn._MotionVectors        = useDlssRr ? rtDlssMotion : rtMotion;
+    if ( useDlssRr )
+    {
+      dlssIn._DiffuseAlbedo   = rtDlssDiffAlb;
+      dlssIn._SpecularAlbedo  = rtDlssSpecAlb;
+      dlssIn._NormalRoughness = rtNormalRough;
+      dlssIn._SpecularHitDist = rtDlssSpecHitDist;
+    }
 
     if ( iDlss->RecordEvaluate(ioGraph, dlssIn) )
     {

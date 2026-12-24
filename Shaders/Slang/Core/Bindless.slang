@@ -15,12 +15,12 @@ public ParameterBlock<BindlessHeap> gBindless;
 
 public Texture2D GetBindlessTexture( uint iIndex )
 {
-  return gBindless._Textures[NonUniformResourceIndex(iIndex)];
+  return gBindless._Textures[iIndex];
 }
 
 public SamplerState GetBindlessSampler( uint iIndex )
 {
-  return gBindless._Samplers[NonUniformResourceIndex(iIndex)];
+  return gBindless._Samplers[iIndex];
 }
 
 public RaytracingAccelerationStructure GetSceneTlas()

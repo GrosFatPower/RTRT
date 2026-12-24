@@ -8,6 +8,7 @@ namespace Tests
 
 bool TestVulkanHybridRtDeferredShadowsAndDenoise();
 bool TestVulkanZeroReloadPhotoModeSwitch();
+bool TestVulkanHybridRtOccludedIbl();
 
 } // namespace Tests
 } // namespace RTRT

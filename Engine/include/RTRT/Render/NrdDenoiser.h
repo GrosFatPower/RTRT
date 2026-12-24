@@ -35,6 +35,7 @@ struct NrdDenoiserInputs
 
   bool               _DenoiseShadow       = false;
   bool               _DenoiseGiRefl       = false;
+  bool               _ResetHistory        = false;
 };
 
 // ----------------------------------------------------------------------------
@@ -61,13 +62,29 @@ public:
 
 private:
 
-  static constexpr uint32_t kParamRingSize = 4u;
+  bool EnsureHistoryBuffers( uint32_t iWidth, uint32_t iHeight );
+
+  static constexpr uint32_t kParamRingSize = 20u;
 
   Gpu::Device *       _Device      = nullptr;
   bool                _Initialized = false;
+  Gpu::PipelineHandle _TemporalPipeline;
   Gpu::PipelineHandle _DenoisePipeline;
+  Gpu::BufferHandle   _TemporalParamsBuffers[kParamRingSize];
   Gpu::BufferHandle   _ParamsBuffers[kParamRingSize];
-  uint32_t            _ParamRingIndex = 0u;
+  uint32_t            _TemporalRingIndex = 0u;
+  uint32_t            _ParamRingIndex    = 0u;
+
+  // Persistent SVGF temporal history & À-Trous ping buffer for Diffuse GI
+  Gpu::BufferHandle   _GiHistoryBuffers[2];
+  Gpu::BufferHandle   _NormalViewZHistoryBuffers[2];
+  Gpu::BufferHandle   _HistoryVarBuffers[2];
+  Gpu::BufferHandle   _MomentsHistoryBuffers[2];
+  Gpu::BufferHandle   _GiPingBuffer;
+  uint32_t            _HistoryWidth  = 0u;
+  uint32_t            _HistoryHeight = 0u;
+  uint32_t            _HistoryParity = 0u;
+  bool                _HistoryValid  = false;
 };
 
 } // namespace RTRT::Render

@@ -309,12 +309,14 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
   if ( !_Pipeline.IsInitialized() || !iOutputTarget.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
-  const bool useDlss = ( _Settings._DlssMode != DlssMode::Off ) && _Dlss.IsDlssSrSupported();
+  const bool wantRt    = _Settings._ShadowMapping || _Settings._SSR;
+  const bool useDlssRr = ( _Settings._DlssMode != DlssMode::Off ) && _Dlss.IsDlssRrSupported() && wantRt;
+  const bool useDlss   = ( _Settings._DlssMode != DlssMode::Off ) && ( useDlssRr || _Dlss.IsDlssSrSupported() );
   uint32_t renderW = iWidth;
   uint32_t renderH = iHeight;
   if ( useDlss )
   {
-    const DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(iWidth, iHeight, _Settings._DlssMode, false);
+    const DlssOptimalSettings opt = _Dlss.QueryOptimalSettings(iWidth, iHeight, _Settings._DlssMode, useDlssRr);
     renderW = opt._RenderWidth;
     renderH = opt._RenderHeight;
   }
@@ -347,7 +349,8 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
     useDlss ? &_Dlss : nullptr,
     useDlss ? _Settings._DlssMode : DlssMode::Off,
     dlssReset,
-    &_Bridge.GetOceanSimulation());
+    &_Bridge.GetOceanSimulation(),
+    useDlssRr);
 }
 
 int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )

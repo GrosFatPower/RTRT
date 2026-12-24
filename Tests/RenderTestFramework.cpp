@@ -1557,6 +1557,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("vulkan_zero_reload_photo_mode_switch", []() { return TestVulkanZeroReloadPhotoModeSwitch(); }) )
     return 1;
 
+  if ( !RunUnitTest("vulkan_hybrid_rt_occluded_ibl", []() { return TestVulkanHybridRtOccludedIbl(); }) )
+    return 1;
+
   if ( !RunUnitTest("apphost_vulkan_window_and_imgui_loop", []() { return TestAppHostVulkanWindowAndImGuiLoop(); }) )
     return 1;
 

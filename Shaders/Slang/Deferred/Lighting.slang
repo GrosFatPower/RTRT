@@ -139,7 +139,35 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 kD        = (float3(1.0f) - kS) * (1.0f - metallic);
 
   float3 ambient = float3(0.0f);
-  if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
+  bool   useHybridGi = ( ( gPush._HybridFlags & 2u ) != 0u );
+
+  if ( useHybridGi )
+  {
+    float4 giSample = gPush._DiffuseGi[pixelIdx];
+    float3 giIrr    = max(giSample.rgb, float3(0.0f));
+    float  skyVis   = saturate(giSample.a);
+
+    // Ray-traced occluded diffuse IBL + 1-bounce diffuse GI + multi-scattering specular compensation
+    ambient = albedo * kD * giIrr + specMulti * giIrr;
+
+    // Crossfade pre-filtered rough specular IBL (occluded by skyVis) with crisp RT specular reflections
+    float iblSpecWeight = smoothstep(0.04f, 0.18f, roughness) * skyVis;
+    if ( ( cam._EnvMapTexIdx != 0xFFFFFFFFu ) && ( iblSpecWeight > 1e-3f ) )
+    {
+      SamplerState envSamp = GetBindlessSampler(cam._EnvMapSamplerIdx);
+      Texture2D    envTex  = GetBindlessTexture(cam._EnvMapTexIdx);
+      uint envW, envH, envMips;
+      envTex.GetDimensions(0, envW, envH, envMips);
+      float maxMip     = max(float(envMips) - 1.0f, 0.0f);
+      float3 R         = reflect(-V, N);
+      float3 dominantR = normalize(lerp(R, N, roughness * roughness));
+      float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
+      float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
+      float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
+      ambient += envSpec * specSingle * iblSpecWeight;
+    }
+  }
+  else if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = GetBindlessSampler(cam._EnvMapSamplerIdx);
     Texture2D    envTex  = GetBindlessTexture(cam._EnvMapTexIdx);
@@ -149,7 +177,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float diffLod0 = max(maxMip - 3.0f, 0.0f);
     float diffLod1 = max(maxMip - 2.0f, 0.0f);
 
-    // 5-tap hemisphere-basis coarse-mip diffuse sky irradiance (captures off-zenith studio lights on flat floors)
+    // 5-tap hemisphere-basis coarse-mip diffuse sky irradiance (pure raster deferred fallback)
     float3 upRef = ( abs(N.y) < 0.99f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
     float3 T     = normalize(cross(upRef, N));
     float3 B     = cross(N, T);
@@ -160,21 +188,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float3 d4 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N - B * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
     float3 envDiffuse = min(d0 * 0.28f + (d1 + d2 + d3 + d4) * 0.18f, float3(64.0f));
 
-    // Energy-conserving diffuse IBL + multi-scattering hemispherical specular compensation
     ambient = albedo * kD * envDiffuse + specMulti * envDiffuse;
 
-    // Crossfade pre-filtered rough specular IBL with crisp single-ray RT reflections in [0.04, 0.18]
-    // so semi-rough painted walls (roughness >= 0.20) never show sharp mirror ghosts.
-    float iblSpecWeight = ( ( gPush._HybridFlags & 2u ) != 0u ) ? smoothstep(0.04f, 0.18f, roughness) : 1.0f;
-    if ( iblSpecWeight > 1e-3f )
-    {
-      float3 R         = reflect(-V, N);
-      float3 dominantR = normalize(lerp(R, N, roughness * roughness));
-      float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
-      float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
-      float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
-      ambient += envSpec * specSingle * iblSpecWeight;
-    }
+    float3 R         = reflect(-V, N);
+    float3 dominantR = normalize(lerp(R, N, roughness * roughness));
+    float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
+    float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
+    float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
+    ambient += envSpec * specSingle;
   }
   float3 color = emission + ambient;
 
@@ -189,11 +210,10 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance) * vis;
   }
 
-  if ( ( gPush._HybridFlags & 2u ) != 0u )
+  if ( useHybridGi )
   {
-    float3 gi   = gPush._DiffuseGi[pixelIdx].rgb;
     float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
-    color += gi * albedo * (1.0f - metallic) * 0.5f + refl * specSingle;
+    color += refl * specSingle;
   }
 
   return float4(color, 1.0f);

@@ -299,5 +299,169 @@ bool TestVulkanZeroReloadPhotoModeSwitch()
   return true;
 }
 
+// ----------------------------------------------------------------------------
+// TestVulkanHybridRtOccludedIbl
+// Verifies that Hybrid RT Diffuse GI properly occludes sky IBL inside an
+// enclosed room (dark interior) while illuminating an unoccluded surface.
+// ----------------------------------------------------------------------------
+
+bool TestVulkanHybridRtOccludedIbl()
+{
+  Gpu::Device device;
+  Gpu::DeviceCreateInfo ci;
+  ci._AppName  = "RTRT_HybridRtOccludedIblTest";
+  ci._Headless = true;
+  if ( !device.Initialize(ci) )
+    return false;
+
+  Gpu::SlangCompiler compiler;
+  if ( !compiler.Initialize() )
+    return false;
+
+  Render::GpuScene gpuScene;
+  Render::GpuAccelStruct accel;
+  Render::DeferredPipeline deferred;
+  std::string err;
+  if ( !gpuScene.Initialize(device, &compiler, &err)
+    || !accel.Initialize(device, &err)
+    || !deferred.Initialize(device, &compiler, &err) )
+  {
+    std::cerr << "Unit test failed: Occluded IBL init failed: " << err << std::endl;
+    return false;
+  }
+
+  Assets::Registry registry;
+
+  // Uniform bright HDR environment map (8x4 RGB = 2.0)
+  Assets::EnvMap env;
+  env._Name   = "BrightSky";
+  env._Width  = 8;
+  env._Height = 4;
+  env._RawRGB.assign(static_cast<size_t>(env._Width) * static_cast<size_t>(env._Height) * 3u, 2.0f);
+  registry.AddEnvMap(std::move(env), "bright_sky");
+
+  // Unit quad facing +Z
+  Assets::Mesh quad;
+  quad._Name = "WallQuad";
+  quad._Vertices = {
+    Vec3(-1.0f, -1.0f, 0.0f),
+    Vec3( 1.0f, -1.0f, 0.0f),
+    Vec3( 1.0f,  1.0f, 0.0f),
+    Vec3(-1.0f,  1.0f, 0.0f)
+  };
+  quad._Normals = { Vec3(0, 0, 1), Vec3(0, 0, 1), Vec3(0, 0, 1), Vec3(0, 0, 1) };
+  quad._UVs     = { Vec2(0, 0), Vec2(1, 0), Vec2(1, 1), Vec2(0, 1) };
+  quad._Indices = {
+    Vec3i(0, 0, 0), Vec3i(1, 1, 1), Vec3i(2, 2, 2),
+    Vec3i(0, 0, 0), Vec3i(2, 2, 2), Vec3i(3, 3, 3)
+  };
+  quad.ComputeBounds();
+  const Core::MeshHandle quadMesh = registry.AddMesh(std::move(quad), "ibl_quad");
+
+  Assets::Material whiteMat;
+  whiteMat._Name      = "WhiteDiffuse";
+  whiteMat._Albedo    = Vec3(0.85f, 0.85f, 0.85f);
+  whiteMat._Roughness = 0.9f;
+  whiteMat._Metallic  = 0.0f;
+  const Core::MaterialHandle whiteMatH = registry.AddMaterial(std::move(whiteMat), "ibl_white");
+
+  const Render::DeferredCameraData cam = MakeDeferredCam();
+  Render::DeferredHybridSettings hybrid;
+  hybrid._EnableRtShadows       = false;
+  hybrid._EnableRtGiReflections = true;
+  hybrid._EnableDenoiser        = true;
+  hybrid._GiSamplesPerPixel     = 4u;
+  hybrid._ResetGiHistory        = true;
+
+  constexpr uint32_t kW = 64u;
+  constexpr uint32_t kH = 64u;
+  const size_t centerIdx = (static_cast<size_t>(kH / 2u) * kW + (kW / 2u)) * 4u;
+
+  // 1. Unoccluded wall facing open sky (0 direct lights, IBL only)
+  {
+    World::EntityWorld openWorld;
+    Render::Extractor extractor;
+
+    Core::EntityHandle wall = openWorld.CreateEntity("OpenWall");
+    openWorld.GetTransform(wall)->_LocalPos   = Vec3(0.0f, 0.0f, -1.0f);
+    openWorld.GetTransform(wall)->_LocalScale = Vec3(3.0f, 3.0f, 1.0f);
+    openWorld.MarkTransformDirty(wall);
+    World::RenderableComponent rw;
+    rw._Mesh     = quadMesh;
+    rw._Material = whiteMatH;
+    openWorld.AddRenderable(wall, rw);
+    openWorld.UpdateTransformHierarchy();
+    openWorld.SnapshotPreviousTransforms();
+
+    Render::FramePacket pkt;
+    extractor.Extract(openWorld, registry, pkt);
+    if ( !gpuScene.SyncFromFramePacket(pkt, registry, &openWorld) || !accel.Build(gpuScene) )
+      return false;
+
+    std::vector<uint8_t> openImg;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, openImg, &accel, &hybrid) )
+      return false;
+
+    const int openLum = (openImg[centerIdx] + openImg[centerIdx + 1] + openImg[centerIdx + 2]) / 3;
+    if ( openLum < 120 )
+    {
+      std::cerr << "Unit test failed: Unoccluded IBL surface too dark (lum=" << openLum << ")" << std::endl;
+      return false;
+    }
+  }
+
+  // 2. Sealed box enclosing camera & wall (0 direct lights, IBL only)
+  {
+    World::EntityWorld closedWorld;
+    Render::Extractor extractor;
+
+    auto addWall = [&]( const char * iName, const Vec3 & iPos, const Vec3 & iRotDeg, const Vec3 & iScale ) {
+      Core::EntityHandle e = closedWorld.CreateEntity(iName);
+      const glm::quat q = glm::quat(glm::radians(iRotDeg));
+      closedWorld.GetTransform(e)->_LocalPos   = iPos;
+      closedWorld.GetTransform(e)->_LocalRot   = Vec4(q.x, q.y, q.z, q.w);
+      closedWorld.GetTransform(e)->_LocalScale = iScale;
+      closedWorld.MarkTransformDirty(e);
+      World::RenderableComponent r;
+      r._Mesh     = quadMesh;
+      r._Material = whiteMatH;
+      closedWorld.AddRenderable(e, r);
+    };
+
+    // Enclose [-4, 4] x [-4, 4] x [-1, 5] (camera at (0,0,3) looking at -Z)
+    addWall("FrontWall", Vec3( 0.0f,  0.0f, -1.0f), Vec3(  0.0f,   0.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+    addWall("BackWall",  Vec3( 0.0f,  0.0f,  5.0f), Vec3(  0.0f, 180.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+    addWall("LeftWall",  Vec3(-4.0f,  0.0f,  2.0f), Vec3(  0.0f,  90.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+    addWall("RightWall", Vec3( 4.0f,  0.0f,  2.0f), Vec3(  0.0f, -90.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+    addWall("Ceiling",   Vec3( 0.0f,  4.0f,  2.0f), Vec3( 90.0f,   0.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+    addWall("Floor",     Vec3( 0.0f, -4.0f,  2.0f), Vec3(-90.0f,   0.0f, 0.0f), Vec3(5.0f, 5.0f, 1.0f));
+
+    closedWorld.UpdateTransformHierarchy();
+    closedWorld.SnapshotPreviousTransforms();
+
+    Render::FramePacket pkt;
+    extractor.Extract(closedWorld, registry, pkt);
+    if ( !gpuScene.SyncFromFramePacket(pkt, registry, &closedWorld) || !accel.Build(gpuScene) )
+      return false;
+
+    std::vector<uint8_t> closedImg;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, closedImg, &accel, &hybrid) )
+      return false;
+
+    const int closedLum = (closedImg[centerIdx] + closedImg[centerIdx + 1] + closedImg[centerIdx + 2]) / 3;
+    if ( closedLum > 15 )
+    {
+      std::cerr << "Unit test failed: Enclosed room leaked unoccluded IBL (lum=" << closedLum << ")" << std::endl;
+      return false;
+    }
+  }
+
+  deferred.Shutdown();
+  accel.Shutdown();
+  gpuScene.Shutdown();
+  device.Shutdown();
+  return true;
+}
+
 } // namespace Tests
 } // namespace RTRT
