@@ -463,6 +463,8 @@ protected:
       return ParseSettingsBlock(ioFile);
     if ( IsEqual(blockType, "render") )
       return ParseRenderBlock(ioFile);
+    if ( IsEqual(blockType, "sky_atmosphere") )
+      return ParseSkyAtmosphereBlock(ioFile);
     if ( IsEqual(blockType, "material") )
       return ParseMaterialBlock(ioFile, blockName);
     if ( IsEqual(blockType, "box") )
@@ -504,6 +506,146 @@ protected:
         _Map._Environment = tokens[1];
       else
         return Error("invalid map field");
+    }
+    return false;
+  }
+
+  bool ParseSkyAtmosphereBlock( std::ifstream & ioFile )
+  {
+    _Map._HasSkyAtmosphere = true;
+    SkyAtmosphereSettings & s = _Map._SkyAtmosphere;
+    std::vector<std::string> tokens;
+    while ( ReadRequiredLine(ioFile, tokens) )
+    {
+      if ( IsClosingBracket(tokens) )
+        return true;
+
+      const std::string & key = tokens[0];
+      if ( IsEqual(key, "mode") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( IsEqual(tokens[1], "atmosphere") || IsEqual(tokens[1], "1") )
+          s._Mode = SkyMode::Atmosphere;
+        else
+          s._Mode = SkyMode::EnvMap;
+      }
+      else if ( IsEqual(key, "drive_sun_light") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._DriveSunLight) ) return Error("invalid drive_sun_light");
+      }
+      else if ( IsEqual(key, "use_direct_sun_angles") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._UseDirectSunAngles) ) return Error("invalid use_direct_sun_angles");
+      }
+      else if ( IsEqual(key, "time_of_day") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._TimeOfDayHours) ) return Error("invalid time_of_day");
+      }
+      else if ( IsEqual(key, "sun_azimuth") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunAzimuthDeg) ) return Error("invalid sun_azimuth");
+      }
+      else if ( IsEqual(key, "latitude") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._LatitudeDeg) ) return Error("invalid latitude");
+      }
+      else if ( IsEqual(key, "day_cycle_speed") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._DayCycleSpeed) ) return Error("invalid day_cycle_speed");
+      }
+      else if ( IsEqual(key, "direct_sun_elevation") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._DirectSunElevationDeg) ) return Error("invalid direct_sun_elevation");
+      }
+      else if ( IsEqual(key, "direct_sun_azimuth") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._DirectSunAzimuthDeg) ) return Error("invalid direct_sun_azimuth");
+      }
+      else if ( IsEqual(key, "sun_illuminance") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunIlluminance) ) return Error("invalid sun_illuminance");
+      }
+      else if ( IsEqual(key, "sun_tint") )
+      {
+        if ( !ParseVec3(tokens, s._SunTint) ) return Error("invalid sun_tint");
+      }
+      else if ( IsEqual(key, "sun_angular_radius") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunAngularRadiusDeg) ) return Error("invalid sun_angular_radius");
+      }
+      else if ( IsEqual(key, "planet_radius_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._PlanetRadiusKm) ) return Error("invalid planet_radius_km");
+      }
+      else if ( IsEqual(key, "atmosphere_height_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._AtmosphereHeightKm) ) return Error("invalid atmosphere_height_km");
+      }
+      else if ( IsEqual(key, "camera_altitude_offset_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CameraAltitudeOffsetKm) ) return Error("invalid camera_altitude_offset_km");
+      }
+      else if ( IsEqual(key, "world_unit_scale_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._WorldUnitScaleKm) ) return Error("invalid world_unit_scale_km");
+      }
+      else if ( IsEqual(key, "ground_albedo") )
+      {
+        if ( !ParseVec3(tokens, s._GroundAlbedo) ) return Error("invalid ground_albedo");
+      }
+      else if ( IsEqual(key, "rayleigh_scattering") )
+      {
+        if ( !ParseVec3(tokens, s._RayleighScattering) ) return Error("invalid rayleigh_scattering");
+      }
+      else if ( IsEqual(key, "rayleigh_scale_height_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._RayleighScaleHeightKm) ) return Error("invalid rayleigh_scale_height_km");
+      }
+      else if ( IsEqual(key, "mie_scattering") )
+      {
+        if ( !ParseVec3(tokens, s._MieScattering) ) return Error("invalid mie_scattering");
+      }
+      else if ( IsEqual(key, "mie_absorption") )
+      {
+        if ( !ParseVec3(tokens, s._MieAbsorption) ) return Error("invalid mie_absorption");
+      }
+      else if ( IsEqual(key, "mie_anisotropy") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MieAnisotropy) ) return Error("invalid mie_anisotropy");
+      }
+      else if ( IsEqual(key, "mie_scale_height_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MieScaleHeightKm) ) return Error("invalid mie_scale_height_km");
+      }
+      else if ( IsEqual(key, "ozone_absorption") )
+      {
+        if ( !ParseVec3(tokens, s._OzoneAbsorption) ) return Error("invalid ozone_absorption");
+      }
+      else if ( IsEqual(key, "ozone_center_altitude_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._OzoneCenterAltitudeKm) ) return Error("invalid ozone_center_altitude_km");
+      }
+      else if ( IsEqual(key, "ozone_width_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._OzoneWidthKm) ) return Error("invalid ozone_width_km");
+      }
+      else if ( IsEqual(key, "multi_scattering_factor") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MultiScatteringFactor) ) return Error("invalid multi_scattering_factor");
+      }
+      else if ( IsEqual(key, "sky_luminance_factor") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SkyLuminanceFactor) ) return Error("invalid sky_luminance_factor");
+      }
+      else if ( IsEqual(key, "aerial_perspective_scale") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._AerialPerspectiveScale) ) return Error("invalid aerial_perspective_scale");
+      }
+      else if ( IsEqual(key, "aerial_perspective_max_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._AerialPerspectiveMaxKm) ) return Error("invalid aerial_perspective_max_km");
+      }
+      else
+        return Error("invalid sky_atmosphere field");
     }
     return false;
   }
@@ -1773,6 +1915,43 @@ bool FpsGameMapLoader::Save( const std::string & iFilename, const FpsGameMap & i
   file << "map \"" << map._Name << "\" {\n";
   file << "  environment \"" << map._Environment << "\"\n";
   file << "}\n\n";
+
+  if ( map._HasSkyAtmosphere || map._SkyAtmosphere.IsAtmosphereActive() )
+  {
+    const SkyAtmosphereSettings & s = map._SkyAtmosphere;
+    file << "sky_atmosphere {\n";
+    file << "  mode " << ( s.IsAtmosphereActive() ? "atmosphere" : "envmap" ) << "\n";
+    file << "  drive_sun_light " << ( s._DriveSunLight ? "true" : "false" ) << "\n";
+    file << "  use_direct_sun_angles " << ( s._UseDirectSunAngles ? "true" : "false" ) << "\n";
+    file << "  time_of_day " << s._TimeOfDayHours << "\n";
+    file << "  sun_azimuth " << s._SunAzimuthDeg << "\n";
+    file << "  latitude " << s._LatitudeDeg << "\n";
+    file << "  day_cycle_speed " << s._DayCycleSpeed << "\n";
+    file << "  direct_sun_elevation " << s._DirectSunElevationDeg << "\n";
+    file << "  direct_sun_azimuth " << s._DirectSunAzimuthDeg << "\n";
+    file << "  sun_illuminance " << s._SunIlluminance << "\n";
+    WriteVec3(file, "sun_tint", s._SunTint);
+    file << "  sun_angular_radius " << s._SunAngularRadiusDeg << "\n";
+    file << "  planet_radius_km " << s._PlanetRadiusKm << "\n";
+    file << "  atmosphere_height_km " << s._AtmosphereHeightKm << "\n";
+    file << "  camera_altitude_offset_km " << s._CameraAltitudeOffsetKm << "\n";
+    file << "  world_unit_scale_km " << s._WorldUnitScaleKm << "\n";
+    WriteVec3(file, "ground_albedo", s._GroundAlbedo);
+    WriteVec3(file, "rayleigh_scattering", s._RayleighScattering);
+    file << "  rayleigh_scale_height_km " << s._RayleighScaleHeightKm << "\n";
+    WriteVec3(file, "mie_scattering", s._MieScattering);
+    WriteVec3(file, "mie_absorption", s._MieAbsorption);
+    file << "  mie_anisotropy " << s._MieAnisotropy << "\n";
+    file << "  mie_scale_height_km " << s._MieScaleHeightKm << "\n";
+    WriteVec3(file, "ozone_absorption", s._OzoneAbsorption);
+    file << "  ozone_center_altitude_km " << s._OzoneCenterAltitudeKm << "\n";
+    file << "  ozone_width_km " << s._OzoneWidthKm << "\n";
+    file << "  multi_scattering_factor " << s._MultiScatteringFactor << "\n";
+    file << "  sky_luminance_factor " << s._SkyLuminanceFactor << "\n";
+    file << "  aerial_perspective_scale " << s._AerialPerspectiveScale << "\n";
+    file << "  aerial_perspective_max_km " << s._AerialPerspectiveMaxKm << "\n";
+    file << "}\n\n";
+  }
 
   file << "player {\n";
   WriteVec3(file, "position", map._Player._Position);

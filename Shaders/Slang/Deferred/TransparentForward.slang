@@ -7,6 +7,7 @@ import ClipSpace;
 import GpuScene;
 import PBR;
 import RayTracing;
+import SkyAtmosphereCommon;
 #if USE_HW_RAY_QUERY
 import HwRayQueryTracer;
 #else
@@ -30,6 +31,9 @@ struct DeferredCameraGpu
   uint     _EnvMapSamplerIdx;
   float    _SkyRotationRad;
   uint     _Pad0;
+  float4x4 _UnjitteredViewProj;
+  uint64_t _SkyParamsAddr;
+  uint64_t _SkyPad;
 };
 
 struct TransparentParamsGpu
@@ -294,6 +298,15 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 bodyLit   = emission + (ambient + directDiffuse) * (1.0f - specTrans);
   float3 glassTint = albedo * specTrans * (1.0f - fMax) * 0.10f * (ambient + directDiffuse);
   float3 premulRgb = bodyLit * bodyAlpha + glassTint * baseAlpha + (directSpecular + envSpecular) * baseAlpha;
+
+  if ( cam._SkyParamsAddr != 0u )
+  {
+    SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
+    float2 screenUv = iIn._ClipPos.xy / max(float2(float(cam._Width), float(cam._Height)), float2(1.0f));
+    float  viewDist = length(iIn._WorldPos - cam._CameraPos);
+    float4 ap       = EvaluateAerialPerspective(skyP, screenUv, viewDist);
+    premulRgb       = premulRgb * ap.a + ap.rgb * outAlpha;
+  }
 
   return float4(max(premulRgb, float3(0.0f)), outAlpha);
 }

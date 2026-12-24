@@ -5,6 +5,7 @@ import Bindless;
 import ClipSpace;
 import GpuScene;
 import PBR;
+import SkyAtmosphereCommon;
 
 struct DeferredCameraGpu
 {
@@ -23,6 +24,9 @@ struct DeferredCameraGpu
   uint     _EnvMapSamplerIdx;
   float    _SkyRotationRad;
   uint     _ShowLights;
+  float4x4 _UnjitteredViewProj;
+  uint64_t _SkyParamsAddr;
+  uint64_t _SkyPad;
 };
 
 struct OceanWaterParamsGpu
@@ -340,6 +344,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 foamColor = float3(0.92f, 0.95f, 0.98f) * max(foamLight, float3(0.15f));
 
   float3 finalColor = lerp(waterColor, foamColor, foam);
+
+  if ( cam._SkyParamsAddr != 0u )
+  {
+    SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
+    float viewDist = length(iIn._WorldPos - cam._CameraPos);
+    float4 ap = EvaluateAerialPerspective(skyP, screenUv, viewDist);
+    finalColor = finalColor * ap.a + ap.rgb;
+  }
 
   // Soft alpha feather at shoreline intersection (PremultipliedAlpha)
   float edgeAlpha = smoothstep(0.0f, 0.12f, waterDepth);

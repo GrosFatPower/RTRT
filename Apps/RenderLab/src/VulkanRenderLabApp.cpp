@@ -100,6 +100,12 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     return 1;
   }
 
+  {
+    std::string skyErr;
+    if ( !_SkyAtmosphere.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &skyErr) )
+      std::cerr << "VulkanRenderLabApp: SkyAtmosphere::Initialize failed: " << skyErr << std::endl;
+  }
+
   ioContext.ReportInitProgress(0.78f, "Compiling utility shaders...");
   if ( !_SoftBlit.InitializeVulkan(*ioContext._GpuDevice, ioContext._SlangCompiler, swapchainFmt, &err) )
   {
@@ -180,6 +186,7 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
 
   _Dlss.Shutdown();
   _SelectionOutline.Shutdown();
+  _SkyAtmosphere.Shutdown();
   _PathTracer.Shutdown();
   _Deferred.Shutdown();
   _Accel.Shutdown();
@@ -569,7 +576,8 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
   _SoftSettings._ToneMapping      = _ToneMapping;
   _SoftSettings._ShowLights       = _ShowLights;
   _SoftSettings._BackgroundColor  = _BgState._BackgroundColor;
-  _SoftSettings._EnableSkybox     = _BgState._EnableSkybox && _SoftScene->GetEnvMap().IsInitialized();
+  _SoftSettings._SkyAtmosphere    = _BgState._SkyAtmosphere;
+  _SoftSettings._EnableSkybox     = _BgState._SkyAtmosphere.IsAtmosphereActive() || ( _BgState._EnableSkybox && _SoftScene->GetEnvMap().IsInitialized() );
   _SoftSettings._EnableBackGround = _SoftSettings._EnableSkybox;
   _SoftSettings._SkyBoxRotation   = _BgState._SkyRotationDeg;
 
@@ -1127,6 +1135,9 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
     _BgState._LoadEnvMapRequested = false;
     LoadEnvMapByPath(_BgState._RequestedEnvMapPath);
   }
+
+  if ( AdvanceTimeOfDay(_BgState._SkyAtmosphere, iDeltaTime) )
+    _PathTracer.ResetAccumulation();
 
   ProcessCameraInput(ioContext, iDeltaTime);
 
@@ -1779,6 +1790,27 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     _PrevViewProjValid = true;
     _HybridSettings._FrameIndex = _PresentedFrames;
 
+    Render::SkyAtmosphere * activeSky = nullptr;
+    if ( _BgState._SkyAtmosphere.IsAtmosphereActive() && _SkyAtmosphere.IsInitialized() )
+    {
+      _SkyAtmosphere.RecordUpdate(ioGraph, _BgState._SkyAtmosphere, cam._InvViewProj, cam._CameraPos);
+      activeSky = &_SkyAtmosphere;
+      if ( _BgState._SkyAtmosphere._DriveSunLight )
+      {
+        const Light sunLight = BuildAtmosphereSunLight(_BgState._SkyAtmosphere, cam._CameraPos.y);
+        _GpuScene.SetInjectedSunLight(&sunLight);
+      }
+      else
+      {
+        _GpuScene.SetInjectedSunLight(nullptr);
+      }
+    }
+    else
+    {
+      _SkyAtmosphere.SetInactive();
+      _GpuScene.SetInjectedSunLight(nullptr);
+    }
+
     _Deferred.RecordFrame(
       ioGraph,
       _GpuScene,
@@ -1794,7 +1826,8 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       useDlss ? _DlssMode : DlssMode::Off,
       dlssReset,
       nullptr,
-      useDlssRr);
+      useDlssRr,
+      activeSky);
 
     if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
     {
@@ -1809,7 +1842,7 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       Gpu::TextureHandle shotTex = ioContext._GpuDevice->CreateTexture(td);
       if ( shotTex.IsValid() )
       {
-        _Deferred.RecordFrame(ioGraph, _GpuScene, cam, rw, rh, shotTex, &_Accel, &_HybridSettings, w, h);
+        _Deferred.RecordFrame(ioGraph, _GpuScene, cam, rw, rh, shotTex, &_Accel, &_HybridSettings, w, h, nullptr, DlssMode::Off, false, nullptr, false, activeSky);
         scheduleGpuScreenshot(shotTex, scFmt);
       }
     }
@@ -1862,7 +1895,43 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
     if ( useDlss )
     {
       _PathTracer.ResetAccumulation();
-      _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, ptRenderW, ptRenderH);
+
+      Render::SkyAtmosphere * activeSky = nullptr;
+      if ( _BgState._SkyAtmosphere.IsAtmosphereActive() && _SkyAtmosphere.IsInitialized() )
+      {
+        Mat4x4 skyView(1.0f);
+        _Camera.ComputeLookAtMatrix(skyView);
+        Mat4x4 skyProj(1.0f);
+        const float skyAspect = static_cast<float>(ptRenderW) / static_cast<float>(std::max(1u, ptRenderH));
+        if ( _Camera.IsOrthographic() )
+        {
+          const float halfH = 0.5f * _Camera.GetOrthographicHeight();
+          skyProj = glm::orthoRH_ZO(-halfH * skyAspect, halfH * skyAspect, -halfH, halfH, _PtSettings._CameraNear, _PtSettings._CameraFar);
+        }
+        else
+        {
+          skyProj = glm::perspectiveRH_ZO(glm::radians(_Camera.GetFOV()), skyAspect, _PtSettings._CameraNear, _PtSettings._CameraFar);
+        }
+        skyProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+        _SkyAtmosphere.RecordUpdate(ioGraph, _BgState._SkyAtmosphere, glm::inverse(skyProj * skyView), ptCam._CameraPos);
+        activeSky = &_SkyAtmosphere;
+        if ( _BgState._SkyAtmosphere._DriveSunLight )
+        {
+          const Light sunLight = BuildAtmosphereSunLight(_BgState._SkyAtmosphere, ptCam._CameraPos.y);
+          _GpuScene.SetInjectedSunLight(&sunLight);
+        }
+        else
+        {
+          _GpuScene.SetInjectedSunLight(nullptr);
+        }
+      }
+      else
+      {
+        _SkyAtmosphere.SetInactive();
+        _GpuScene.SetInjectedSunLight(nullptr);
+      }
+
+      _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, ptRenderW, ptRenderH, nullptr, activeSky);
 
       Mat4x4 view(1.0f);
       _Camera.ComputeLookAtMatrix(view);
@@ -1915,9 +1984,56 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       _LastDlssMode        = DlssMode::Off;
       _PrevPtViewProjValid = false;
 
+      Render::SkyAtmosphere * activeSky = nullptr;
+      if ( _BgState._SkyAtmosphere.IsAtmosphereActive() && _SkyAtmosphere.IsInitialized() )
+      {
+        Mat4x4 skyView(1.0f);
+        _Camera.ComputeLookAtMatrix(skyView);
+        Mat4x4 skyProj(1.0f);
+        const float skyAspect = static_cast<float>(rw) / static_cast<float>(std::max(1u, rh));
+        if ( _Camera.IsOrthographic() )
+        {
+          const float halfH = 0.5f * _Camera.GetOrthographicHeight();
+          skyProj = glm::orthoRH_ZO(-halfH * skyAspect, halfH * skyAspect, -halfH, halfH, _PtSettings._CameraNear, _PtSettings._CameraFar);
+        }
+        else
+        {
+          skyProj = glm::perspectiveRH_ZO(glm::radians(_Camera.GetFOV()), skyAspect, _PtSettings._CameraNear, _PtSettings._CameraFar);
+        }
+        skyProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+        _SkyAtmosphere.RecordUpdate(ioGraph, _BgState._SkyAtmosphere, glm::inverse(skyProj * skyView), ptCam._CameraPos);
+        activeSky = &_SkyAtmosphere;
+        if ( _BgState._SkyAtmosphere._DriveSunLight )
+        {
+          const Light sunLight = BuildAtmosphereSunLight(_BgState._SkyAtmosphere, ptCam._CameraPos.y);
+          _GpuScene.SetInjectedSunLight(&sunLight);
+        }
+        else
+        {
+          _GpuScene.SetInjectedSunLight(nullptr);
+        }
+        const uint64_t skyVer = _SkyAtmosphere.GetVersion();
+        if ( !_LastSkyAtmoActive || ( skyVer != _LastSkyVersion ) )
+        {
+          _PathTracer.ResetAccumulation();
+          _LastSkyVersion    = skyVer;
+          _LastSkyAtmoActive = true;
+        }
+      }
+      else
+      {
+        _SkyAtmosphere.SetInactive();
+        _GpuScene.SetInjectedSunLight(nullptr);
+        if ( _LastSkyAtmoActive )
+        {
+          _PathTracer.ResetAccumulation();
+          _LastSkyAtmoActive = false;
+        }
+      }
+
       if ( !_PathTracer.HasDenoisedFilm() && ( _PathTracer.GetAccumulatedFrames() < _PtMaxSamples ) )
       {
-        _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, rw, rh);
+        _PathTracer.RecordFrame(ioGraph, _GpuScene, _Accel, ptCam, _PtSettings, rw, rh, nullptr, activeSky);
       }
       else if ( _PtAutoOidn && !_OidnTriggeredAtCap && !_PathTracer.HasDenoisedFilm() )
       {

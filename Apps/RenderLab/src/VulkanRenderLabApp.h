@@ -12,6 +12,7 @@
 #include <RTRT/Render/GpuScene.h>
 #include <RTRT/Render/PathTracerPipeline.h>
 #include <RTRT/Render/SelectionOutlinePass.h>
+#include <RTRT/Render/SkyAtmosphere.h>
 #include <RTRT/Render/SoftwareBlitPass.h>
 #include <RTRT/World/EntityWorld.h>
 
@@ -114,6 +115,9 @@ private:
   Render::PathTracerPipeline    _PathTracer;
   Render::SelectionOutlinePass  _SelectionOutline;
   Render::DlssUpscaler          _Dlss;
+  Render::SkyAtmosphere         _SkyAtmosphere;
+  uint64_t                      _LastSkyVersion    = 0u;
+  bool                          _LastSkyAtmoActive = false;
 
   // Decoupled CPU SoftwareRasterizer + Vulkan SoftwareBlitPass
   std::unique_ptr<Scene>              _SoftScene;

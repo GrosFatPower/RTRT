@@ -124,6 +124,7 @@ void EntityWorld::Clear()
   _Cameras.Clear();
   _Terrains.Clear();
   _WaterSurfaces.Clear();
+  _SkyAtmospheres.Clear();
 
   _DirtyRenderables.clear();
   _RemovedRenderables.clear();
@@ -196,6 +197,7 @@ void EntityWorld::DestroySubtree( Core::EntityHandle iEntity )
   _Cameras.Remove(iEntity);
   _Terrains.Remove(iEntity);
   _WaterSurfaces.Remove(iEntity);
+  _SkyAtmospheres.Remove(iEntity);
 
   _EntityAllocator.Release(iEntity);
 }
@@ -434,6 +436,11 @@ TerrainComponent & EntityWorld::AddTerrain( Core::EntityHandle iEntity, TerrainC
 WaterSurfaceComponent & EntityWorld::AddWaterSurface( Core::EntityHandle iEntity, WaterSurfaceComponent iWater )
 {
   return _WaterSurfaces.Emplace(iEntity, std::move(iWater));
+}
+
+SkyAtmosphereComponent & EntityWorld::AddSkyAtmosphere( Core::EntityHandle iEntity, SkyAtmosphereComponent iSky )
+{
+  return _SkyAtmospheres.Emplace(iEntity, std::move(iSky));
 }
 
 // ----------------------------------------------------------------------------

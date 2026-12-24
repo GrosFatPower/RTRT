@@ -10,6 +10,7 @@
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/OceanSimulation.h"
 #include "RTRT/Render/OidnDenoiser.h"
+#include "RTRT/Render/SkyAtmosphere.h"
 
 #include "MathUtil.h"
 
@@ -119,7 +120,8 @@ public:
     const PathTracerSettings &   iSettings,
     uint32_t                     iWidth,
     uint32_t                     iHeight,
-    OceanSimulation *            iOcean = nullptr );
+    OceanSimulation *            iOcean = nullptr,
+    SkyAtmosphere *              iSky   = nullptr );
 
   // Records real-time GPU spatial denoising passes (Bilateral / Wavelet / Edge-Aware A-Trous)
   void RecordDenoise(
@@ -188,7 +190,8 @@ public:
     uint32_t                     iFrameCount,
     std::vector<float> &         oLinearRgba32f,
     std::vector<uint8_t> *       oSrgbRgba8 = nullptr,
-    OceanSimulation *            iOcean     = nullptr );
+    OceanSimulation *            iOcean     = nullptr,
+    SkyAtmosphere *              iSky       = nullptr );
 
   Gpu::BufferHandle GetAccumRadianceBuffer() const { return _AccumRadianceBuf[_HistoryWriteIdx]; }
   Gpu::BufferHandle GetAlbedoAovBuffer()     const { return _AlbedoAovBuf; }

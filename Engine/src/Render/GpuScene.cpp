@@ -236,7 +236,9 @@ void GpuScene::ClearScene()
   _CpuMeshHeaders.clear();
   _CpuMaterials.clear();
   _CpuInstances.clear();
+  _BaseCpuLights.clear();
   _CpuLights.clear();
+  _HasInjectedSunLight = false;
   _CpuBoneMatrices.clear();
   _PendingSkinJobs.clear();
   _WaterSurfaces.clear();
@@ -314,7 +316,9 @@ void GpuScene::Shutdown()
   _CpuMeshHeaders.clear();
   _CpuMaterials.clear();
   _CpuInstances.clear();
+  _BaseCpuLights.clear();
   _CpuLights.clear();
+  _HasInjectedSunLight = false;
   _CpuBoneMatrices.clear();
   _PendingSkinJobs.clear();
   _WaterSurfaces.clear();
@@ -494,8 +498,8 @@ bool GpuScene::SyncFromFramePacket(
   // 6. Lights -> GpuLightData SSBO
   if ( iPacket._LightsDirty )
   {
-    _CpuLights.clear();
-    _CpuLights.reserve(iPacket._Lights.size());
+    _BaseCpuLights.clear();
+    _BaseCpuLights.reserve(iPacket._Lights.size());
     for ( const LightSnapshot & l : iPacket._Lights )
     {
       GpuLightData gl;
@@ -519,9 +523,9 @@ bool GpuScene::SyncFromFramePacket(
       gl._DirV[2]     = l._DirV.z;
       gl._Area        = l._Area;
 
-      _CpuLights.push_back(gl);
+      _BaseCpuLights.push_back(gl);
     }
-    _LightsDirty = true;
+    RebuildEffectiveLights();
   }
 
   FlushGpuBuffers();
@@ -956,10 +960,10 @@ bool GpuScene::SyncFromLegacyScene(
   SyncWaterSurfaces(iScene);
 
   // 6. Lights
-  if ( dirtyLights || ( _CpuLights.size() != static_cast<size_t>(std::max(0, srcLightCnt)) ) )
+  if ( dirtyLights || ( _BaseCpuLights.size() != static_cast<size_t>(std::max(0, srcLightCnt)) ) )
   {
-    _CpuLights.clear();
-    _CpuLights.reserve(static_cast<size_t>(std::max(0, srcLightCnt)));
+    _BaseCpuLights.clear();
+    _BaseCpuLights.reserve(static_cast<size_t>(std::max(0, srcLightCnt)));
     for ( int i = 0; i < srcLightCnt; ++i )
     {
       const RTRT::Light * sl = iScene.GetLight(static_cast<unsigned int>(i));
@@ -983,9 +987,9 @@ bool GpuScene::SyncFromLegacyScene(
       gl._DirV[1]     = sl->_DirV.y;
       gl._DirV[2]     = sl->_DirV.z;
       gl._Area        = sl->_Area;
-      _CpuLights.push_back(gl);
+      _BaseCpuLights.push_back(gl);
     }
-    _LightsDirty = true;
+    RebuildEffectiveLights();
   }
 
   FlushGpuBuffers();
@@ -1543,6 +1547,57 @@ void GpuScene::RefreshAddresses()
   _Addresses._EnvMapTexIdx      = _EnvMapTexture.IsValid()    ? _Device->GetBindlessTextureIndex(_EnvMapTexture)    : Gpu::Device::kInvalidBindlessIndex;
   _Addresses._EnvMapCdfTexIdx   = _EnvMapCdfTexture.IsValid() ? _Device->GetBindlessTextureIndex(_EnvMapCdfTexture) : Gpu::Device::kInvalidBindlessIndex;
   _Addresses._DefaultSamplerIdx = _DefaultSampler.IsValid()   ? _Device->GetBindlessSamplerIndex(_DefaultSampler)   : 0u;
+}
+
+void GpuScene::RebuildEffectiveLights()
+{
+  _CpuLights.clear();
+  _CpuLights.reserve(_BaseCpuLights.size() + ( _HasInjectedSunLight ? 1u : 0u ));
+  if ( _HasInjectedSunLight )
+    _CpuLights.push_back(_InjectedSunLight);
+  _CpuLights.insert(_CpuLights.end(), _BaseCpuLights.begin(), _BaseCpuLights.end());
+  _LightsDirty = true;
+}
+
+void GpuScene::SetInjectedSunLight( const RTRT::Light * iSunLight )
+{
+  if ( !iSunLight )
+  {
+    if ( !_HasInjectedSunLight )
+      return;
+    _HasInjectedSunLight = false;
+    RebuildEffectiveLights();
+    FlushGpuBuffers();
+    RefreshAddresses();
+    return;
+  }
+
+  GpuLightData gl;
+  gl._Position[0] = iSunLight->_Pos.x;
+  gl._Position[1] = iSunLight->_Pos.y;
+  gl._Position[2] = iSunLight->_Pos.z;
+  gl._Type        = static_cast<uint32_t>(std::max(0, static_cast<int>(iSunLight->_Type + 0.5f)));
+  gl._Emission[0] = iSunLight->_Emission.x;
+  gl._Emission[1] = iSunLight->_Emission.y;
+  gl._Emission[2] = iSunLight->_Emission.z;
+  gl._Intensity   = iSunLight->_Intensity;
+  gl._DirU[0]     = iSunLight->_DirU.x;
+  gl._DirU[1]     = iSunLight->_DirU.y;
+  gl._DirU[2]     = iSunLight->_DirU.z;
+  gl._Radius      = iSunLight->_Radius;
+  gl._DirV[0]     = iSunLight->_DirV.x;
+  gl._DirV[1]     = iSunLight->_DirV.y;
+  gl._DirV[2]     = iSunLight->_DirV.z;
+  gl._Area        = iSunLight->_Area;
+
+  if ( _HasInjectedSunLight && ( std::memcmp(&_InjectedSunLight, &gl, sizeof(GpuLightData)) == 0 ) )
+    return;
+
+  _HasInjectedSunLight = true;
+  _InjectedSunLight    = gl;
+  RebuildEffectiveLights();
+  FlushGpuBuffers();
+  RefreshAddresses();
 }
 
 } // namespace RTRT::Render

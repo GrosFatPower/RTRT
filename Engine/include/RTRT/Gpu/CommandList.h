@@ -56,6 +56,8 @@ public:
   void CopyBuffer( BufferHandle iSrc, BufferHandle iDst, uint64_t iSize, uint64_t iSrcOffset = 0, uint64_t iDstOffset = 0 );
   void CopyBufferToTexture( BufferHandle iSrcBuffer, TextureHandle iDstTexture, uint64_t iBufferOffset = 0 );
   void CopyTextureToBuffer( TextureHandle iSrcTexture, BufferHandle iDstBuffer, uint64_t iBufferOffset = 0 );
+  // Generates mip levels 1..N-1 from mip 0 (expects all mips in TransferDst and leaves all mips in TransferDst).
+  void GenerateMipmaps( TextureHandle iTexture );
 
   // --- Synchronization2 Barriers ---
   void Barrier( TextureHandle iTexture, ResourceState iBefore, ResourceState iAfter );

@@ -86,6 +86,10 @@ public:
   WaterSurfaceComponent       * GetWaterSurface( Core::EntityHandle iEntity ) noexcept { return _WaterSurfaces.TryGet(iEntity); }
   const WaterSurfaceComponent * GetWaterSurface( Core::EntityHandle iEntity ) const noexcept { return _WaterSurfaces.TryGet(iEntity); }
 
+  SkyAtmosphereComponent       & AddSkyAtmosphere( Core::EntityHandle iEntity, SkyAtmosphereComponent iSky = {} );
+  SkyAtmosphereComponent       * GetSkyAtmosphere( Core::EntityHandle iEntity ) noexcept { return _SkyAtmospheres.TryGet(iEntity); }
+  const SkyAtmosphereComponent * GetSkyAtmosphere( Core::EntityHandle iEntity ) const noexcept { return _SkyAtmospheres.TryGet(iEntity); }
+
   // Dense Pool Accessors for Systems & Render::Extractor
   const Core::SparseSet<TagComponent>          & Tags()          const noexcept { return _Tags;          }
   const Core::SparseSet<TransformComponent>    & Transforms()    const noexcept { return _Transforms;    }
@@ -95,7 +99,8 @@ public:
   const Core::SparseSet<LightComponent>        & Lights()        const noexcept { return _Lights;        }
   const Core::SparseSet<CameraComponent>       & Cameras()       const noexcept { return _Cameras;       }
   const Core::SparseSet<TerrainComponent>      & Terrains()      const noexcept { return _Terrains;      }
-  const Core::SparseSet<WaterSurfaceComponent> & WaterSurfaces() const noexcept { return _WaterSurfaces; }
+  const Core::SparseSet<WaterSurfaceComponent>  & WaterSurfaces()  const noexcept { return _WaterSurfaces;  }
+  const Core::SparseSet<SkyAtmosphereComponent> & SkyAtmospheres() const noexcept { return _SkyAtmospheres; }
 
   // Frame Systems
   void SnapshotPreviousTransforms();
@@ -126,7 +131,8 @@ private:
   Core::SparseSet<LightComponent>         _Lights;
   Core::SparseSet<CameraComponent>        _Cameras;
   Core::SparseSet<TerrainComponent>       _Terrains;
-  Core::SparseSet<WaterSurfaceComponent>  _WaterSurfaces;
+  Core::SparseSet<WaterSurfaceComponent>   _WaterSurfaces;
+  Core::SparseSet<SkyAtmosphereComponent>  _SkyAtmospheres;
 
   std::unordered_set<Core::EntityHandle>  _DirtyRenderables;
   std::vector<Core::EntityHandle>         _RemovedRenderables;

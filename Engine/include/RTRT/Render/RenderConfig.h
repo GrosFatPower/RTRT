@@ -53,12 +53,13 @@ struct DisplaySettings
 
 struct EnvironmentSettings
 {
-  Vec3  _BackgroundColor    = { 0.0f, 0.0f, 0.0f };
-  Vec3  _UniformLightCol    = { 0.3f, 0.3f, 0.3f };
-  bool  _EnableBackground   = true;
-  bool  _EnableSkybox       = true;
-  bool  _EnableUniformLight = true;
-  float _SkyBoxRotation     = 0.0f;
+  Vec3                  _BackgroundColor    = { 0.0f, 0.0f, 0.0f };
+  Vec3                  _UniformLightCol    = { 0.3f, 0.3f, 0.3f };
+  bool                  _EnableBackground   = true;
+  bool                  _EnableSkybox       = true;
+  bool                  _EnableUniformLight = true;
+  float                 _SkyBoxRotation     = 0.0f;
+  SkyAtmosphereSettings _SkyAtmosphere;
 };
 
 struct PostProcessSettings
@@ -190,6 +191,7 @@ struct RenderConfig
     cfg._Environment._EnableSkybox       = iLegacy._EnableSkybox;
     cfg._Environment._EnableUniformLight = iLegacy._EnableUniformLight;
     cfg._Environment._SkyBoxRotation     = iLegacy._SkyBoxRotation;
+    cfg._Environment._SkyAtmosphere      = iLegacy._SkyAtmosphere;
 
     cfg._PostProcess._ToneMapping = iLegacy._ToneMapping;
     cfg._PostProcess._FXAA        = iLegacy._FXAA;
@@ -283,6 +285,7 @@ struct RenderConfig
     oLegacy._EnableSkybox           = _Environment._EnableSkybox;
     oLegacy._EnableUniformLight     = _Environment._EnableUniformLight;
     oLegacy._SkyBoxRotation         = _Environment._SkyBoxRotation;
+    oLegacy._SkyAtmosphere          = _Environment._SkyAtmosphere;
 
     oLegacy._ToneMapping            = _PostProcess._ToneMapping;
     oLegacy._FXAA                   = _PostProcess._FXAA;

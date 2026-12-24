@@ -160,7 +160,23 @@ public void EvaluateLightSample(
   if ( iLight._Type == 2u ) // DistantLight
   {
     float lenSq = dot(iLight._Position, iLight._Position);
-    oLightDir   = ( lenSq > 1e-8f ) ? ( iLight._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+    float3 baseDir = ( lenSq > 1e-8f ) ? ( iLight._Position * rsqrt(lenSq) ) : float3(0.0f, 1.0f, 0.0f);
+    if ( iSampleSphereCone && ( iLight._Radius > 1e-4f ) )
+    {
+      float sinMax = clamp(iLight._Radius, 0.0f, 0.5f);
+      float cosMax = sqrt(max(1.0f - sinMax * sinMax, 0.0f));
+      float cosTheta = lerp(cosMax, 1.0f, iAreaUv.x);
+      float sinTheta = sqrt(max(1.0f - cosTheta * cosTheta, 0.0f));
+      float phi      = 2.0f * kPi * iAreaUv.y;
+      float3 upRef   = ( abs(baseDir.y) < 0.99f ) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+      float3 T       = normalize(cross(upRef, baseDir));
+      float3 B       = cross(baseDir, T);
+      oLightDir      = normalize(T * (cos(phi) * sinTheta) + B * (sin(phi) * sinTheta) + baseDir * cosTheta);
+    }
+    else
+    {
+      oLightDir = baseDir;
+    }
     oRadiance   = iLight._Emission * iLight._Intensity;
     oMaxShadowT = 1e20f;
     return;

@@ -3,6 +3,7 @@
 #endif
 
 #include "FpsGameEditor.h"
+#include <RTRT/Framework/Editor/EditorPanels.h>
 
 #include "DroppedFileUtils.h"
 #include "FpsGameMap.h"
@@ -1244,6 +1245,8 @@ void FpsGameEditor::SyncMapFromRuntimeSettings( FpsGameEditorContext & ioContext
 
   FpsMapRenderSettings & renderSettings = ioContext._Map._RenderSettings;
   renderSettings._HasRenderSettings = true;
+  ioContext._Map._HasSkyAtmosphere = true;
+  ioContext._Map._SkyAtmosphere    = ioContext._Settings._SkyAtmosphere;
   renderSettings._RendererMode = ioContext._GameSettings._RendererMode;
   renderSettings._CameraZNear = ioContext._GameSettings._CameraZNear;
   renderSettings._CameraZFar = ioContext._GameSettings._CameraZFar;
@@ -3286,6 +3289,16 @@ int FpsGameEditor::DrawRenderSettingsUI( FpsGameEditorContext & ioContext )
     ioContext._Renderer -> Notify(DirtyState::RenderSettings);
     MarkDirty();
   };
+
+  if ( ImGui::CollapsingHeader("Sky & Time of Day", ImGuiTreeNodeFlags_DefaultOpen) )
+  {
+    if ( RTRT::Framework::EditorPanels::DrawSkyAtmosphereControls(ioContext._Settings._SkyAtmosphere) )
+    {
+      ioContext._Map._HasSkyAtmosphere = true;
+      ioContext._Map._SkyAtmosphere    = ioContext._Settings._SkyAtmosphere;
+      notifyPersistedRenderSettingsChanged();
+    }
+  }
 
   int renderScale = ioContext._Settings._RenderScale;
   if ( ImGui::SliderInt("Render scale", &renderScale, 25, 150) )

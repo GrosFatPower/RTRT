@@ -2,6 +2,7 @@
 #define _RenderSettings_
 
 #include "MathUtil.h"
+#include "SkyAtmosphereSettings.h"
 
 namespace RTRT
 {
@@ -113,7 +114,8 @@ struct RenderSettings
   float        _DenoiserPositionPhi   = 0.6f;                   // PathTracer
   unsigned int _DenoisingWaveletScale = 1;                      // PathTracer
   unsigned int _DenoisingMethod       = 0;                      // PathTracer. 0: Bilateral, 1: Wavelet, 2: Edge-aware, 3: OIDN (AI)
-  unsigned int _NbThreads             = 1;                      // Raster
+  unsigned int          _NbThreads             = 1;                      // Raster
+  SkyAtmosphereSettings _SkyAtmosphere;
 
 };
 

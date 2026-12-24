@@ -623,6 +623,25 @@ void CommandList::CopyTextureToBuffer( TextureHandle iSrcTexture, BufferHandle i
     bytesPerImage);
 }
 
+void CommandList::GenerateMipmaps( TextureHandle iTexture )
+{
+  if ( !IsValid() )
+    return;
+
+  Device::Impl * impl = _Device->GetImpl();
+  auto * ctx = static_cast<MetalCommandContext *>(_NativeCmd);
+  if ( !impl || !ctx || !impl->_TextureAlloc.IsAlive(iTexture) )
+    return;
+
+  const GpuTextureRecord * rec = impl->_Textures.TryGet(iTexture);
+  if ( !rec || !rec->_Texture || ( rec->_Desc._MipLevels <= 1u ) )
+    return;
+
+  MTL::BlitCommandEncoder * blit = EnsureBlitEncoder(ctx, impl);
+  if ( blit )
+    blit->generateMipmaps(rec->_Texture);
+}
+
 void CommandList::Barrier( TextureHandle iTexture, ResourceState iBefore, ResourceState iAfter )
 {
   (void)iTexture; (void)iBefore; (void)iAfter;

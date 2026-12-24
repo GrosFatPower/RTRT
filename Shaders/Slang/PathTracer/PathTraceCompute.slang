@@ -6,6 +6,7 @@ import GpuScene;
 import PBR;
 import Sampling;
 import RayTracing;
+import SkyAtmosphereCommon;
 #if USE_HW_RAY_QUERY
 import HwRayQueryTracer;
 #else
@@ -75,8 +76,7 @@ struct PathTracerParamsGpu
 
   float             _CameraNear;
   float             _CameraFar;
-  uint              _Pad0;
-  uint              _Pad1;
+  uint64_t          _SkyParamsAddr;
 
   uint              _OceanHasWater;
   uint              _OceanNormFoamTexIdx0;
@@ -385,7 +385,12 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
       {
         float3 envRad = iP._BackgroundColor;
         float  misWeight = 1.0f;
-        if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
+        if ( ( bounce == 0u ) && ( iP._SkyParamsAddr != 0u ) )
+        {
+          SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)iP._SkyParamsAddr)[0];
+          envRad = EvaluateSkyRadiance(skyP, ray._Direction, true);
+        }
+        else if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
         {
           SamplerState envSamp = GetBindlessSampler(iP._DefaultSamplerIdx);
           Texture2D    envTex  = GetBindlessTexture(iP._EnvMapTexIdx);
@@ -819,6 +824,14 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
   }
 
   float3 sampleRad = totalRadiance / float(max(iP._SamplesPerFrame, 1u));
+
+  if ( ( iP._SkyParamsAddr != 0u ) && ( primaryDepth < 1e20f ) )
+  {
+    SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)iP._SkyParamsAddr)[0];
+    float2 screenUv = (float2(iPixel) + 0.5f) / float2(float(iP._Width), float(iP._Height));
+    float4 ap = EvaluateAerialPerspective(skyP, screenUv, primaryDepth);
+    sampleRad = sampleRad * ap.a + ap.rgb;
+  }
 
   if ( iP._DlssActive != 0u )
   {

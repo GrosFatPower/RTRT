@@ -14,6 +14,7 @@
 #include "Unit/VulkanPathTracerTests.h"
 #include "Unit/VulkanHybridRtTests.h"
 #include "Unit/AppHostVulkanTests.h"
+#include "Unit/SkyAtmosphereTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1561,6 +1562,24 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
 
   if ( !RunUnitTest("apphost_vulkan_window_and_imgui_loop", []() { return TestAppHostVulkanWindowAndImGuiLoop(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_sun_direction_time_of_day", []() { return TestSkySunDirectionTimeOfDay(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_cpu_transmittance_and_presets", []() { return TestSkyCpuTransmittanceAndPresets(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_gpu_lut_validation", []() { return TestSkyAtmosphereGpuLutValidation(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_deferred_vs_pathtracer_parity", []() { return TestSkyAtmosphereDeferredVsPathTracerParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_software_rasterizer", []() { return TestSkyAtmosphereSoftwareRasterizer(); }) )
+    return 1;
+
+  if ( !RunUnitTest("fps_game_map_sky_serialization", []() { return TestFpsGameMapSkySerialization(); }) )
     return 1;
 
   if ( !RunUnitTest("ocean_water", [iQuiet]() {

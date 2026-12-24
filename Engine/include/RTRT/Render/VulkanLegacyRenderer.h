@@ -11,6 +11,7 @@
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/Render/OceanSimulation.h"
 #include "RTRT/Render/PathTracerPipeline.h"
+#include "RTRT/Render/SkyAtmosphere.h"
 
 #include "Renderer.h"
 
@@ -68,6 +69,8 @@ public:
   const GpuAccelStruct & GetAccelStruct()   const { return _Accel; }
   OceanSimulation &    GetOceanSimulation()       { return _Ocean; }
   const OceanSimulation & GetOceanSimulation() const { return _Ocean; }
+  SkyAtmosphere &      GetSkyAtmosphere()         { return _SkyAtmosphere; }
+  const SkyAtmosphere & GetSkyAtmosphere()   const { return _SkyAtmosphere; }
 
 private:
 
@@ -82,6 +85,7 @@ private:
   GpuScene             _GpuScene;
   GpuAccelStruct       _Accel;
   OceanSimulation      _Ocean;
+  SkyAtmosphere        _SkyAtmosphere;
 };
 
 // ----------------------------------------------------------------------------
@@ -212,6 +216,8 @@ private:
   int                 _LastBounces              = -1;
   int                 _LastSpp                  = -1;
   float               _LastSkyRot               = 0.0f;
+  uint64_t            _LastSkyVersion           = 0u;
+  bool                _LastSkyAtmoActive        = false;
   bool                _LastTemporalReproj       = false;
   bool                _InstancesMovedThisFrame  = false;
   InitProgressCallback _InitProgress;

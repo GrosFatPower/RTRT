@@ -84,8 +84,7 @@ struct alignas(16) PathTracerParamsGpu
 
   float    _CameraNear            = 0.05f;
   float    _CameraFar             = 500.0f;
-  uint32_t _Pad0                  = 0u;
-  uint32_t _Pad1                  = 0u;
+  uint64_t _SkyParamsAddr         = 0u;
 
   uint32_t _OceanHasWater         = 0u;
   uint32_t _OceanNormFoamTexIdx0  = 0xFFFFFFFFu;
@@ -237,7 +236,7 @@ bool PathTracerPipeline::Initialize(
     compiler = &localCompiler;
   }
 
-  const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/PathTracer" };
+  const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/PathTracer", "Shaders/Slang/Sky" };
 
   // 1. Always compile permanent ComputeBvhTracer variant
   report(0.0f, "Compiling path tracer shaders (Compute BVH)...");
@@ -612,10 +611,14 @@ bool PathTracerPipeline::RecordFrame(
   const PathTracerSettings &   iSettings,
   uint32_t                     iWidth,
   uint32_t                     iHeight,
-  OceanSimulation *            iOcean )
+  OceanSimulation *            iOcean,
+  SkyAtmosphere *              iSky )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
+
+  const SkyAtmosphereGpuInfo skyInfo = ( iSky && iSky->IsActive() ) ? iSky->GetGpuInfo() : SkyAtmosphereGpuInfo{};
+  const bool useSkyAtmo = skyInfo._Active;
 
   if ( !EnsureFilmBuffers(iWidth, iHeight) )
     return false;
@@ -679,11 +682,11 @@ bool PathTracerPipeline::RecordFrame(
   params._AccumRadianceAddr  = _Device->GetBufferDeviceAddress(_AccumRadianceBuf[curIdx]);
   params._AlbedoAovAddr      = _Device->GetBufferDeviceAddress(_AlbedoAovBuf);
   params._NormalAovAddr      = _Device->GetBufferDeviceAddress(_NormalAovBuf[curIdx]);
-  params._EnvMapTexIdx       = iCamera._EnableSkybox ? sceneAddr._EnvMapTexIdx : 0xFFFFFFFFu;
-  params._SkyRotationRad     = iCamera._SkyRotationRadians;
+  params._EnvMapTexIdx       = useSkyAtmo ? skyInfo._SkyLightEnvTexIdx : ( iCamera._EnableSkybox ? sceneAddr._EnvMapTexIdx : 0xFFFFFFFFu );
+  params._SkyRotationRad     = useSkyAtmo ? 0.0f : iCamera._SkyRotationRadians;
   params._Orthographic       = iCamera._Orthographic ? 1u : 0u;
   params._OrthoHeight        = iCamera._OrthoHeight;
-  params._EnvMapCdfTexIdx    = iCamera._EnableSkybox ? sceneAddr._EnvMapCdfTexIdx : 0xFFFFFFFFu;
+  params._EnvMapCdfTexIdx    = useSkyAtmo ? skyInfo._SkyLightCdfTexIdx : ( iCamera._EnableSkybox ? sceneAddr._EnvMapCdfTexIdx : 0xFFFFFFFFu );
   params._ShowLights         = iSettings._ShowLights ? 1u : 0u;
 
   const PathTracerCameraData & prevCam = useReprojHistory ? _PrevCamera : iCamera;
@@ -719,6 +722,7 @@ bool PathTracerPipeline::RecordFrame(
   params._DlssGuide1Addr         = iSettings._DlssActive ? _Device->GetBufferDeviceAddress(_DlssGuideBuf[1]) : 0u;
   params._CameraNear             = std::max(0.001f, iSettings._CameraNear);
   params._CameraFar              = std::max(params._CameraNear + 1.0f, iSettings._CameraFar);
+  params._SkyParamsAddr          = useSkyAtmo ? skyInfo._ParamsBufAddr : 0u;
 
   OceanSurfaceGpuInfo oceanInfo;
   const RTRT::WaterSurface * activeWater = nullptr;
@@ -779,6 +783,14 @@ bool PathTracerPipeline::RecordFrame(
   {
     accesses.push_back(Gpu::PassResourceAccess::WriteBuffer(_DlssGuideBuf[0], Gpu::ResourceState::StorageReadWrite));
     accesses.push_back(Gpu::PassResourceAccess::WriteBuffer(_DlssGuideBuf[1], Gpu::ResourceState::StorageReadWrite));
+  }
+  if ( useSkyAtmo )
+  {
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._TransmittanceLutTex, Gpu::ResourceState::ShaderRead));
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyViewLutTex,       Gpu::ResourceState::ShaderRead));
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._AerialPerspLutTex,   Gpu::ResourceState::ShaderRead));
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyLightEnvTex,      Gpu::ResourceState::ShaderRead));
+    accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyLightCdfTex,      Gpu::ResourceState::ShaderRead));
   }
   if ( useReprojHistory )
   {
@@ -1225,7 +1237,8 @@ bool PathTracerPipeline::RenderToCpuImage(
   uint32_t                     iFrameCount,
   std::vector<float> &         oLinearRgba32f,
   std::vector<uint8_t> *       oSrgbRgba8,
-  OceanSimulation *            iOcean )
+  OceanSimulation *            iOcean,
+  SkyAtmosphere *              iSky )
 {
   if ( !_Initialized || !_Device || ( iFrameCount == 0u ) )
     return false;
@@ -1235,7 +1248,7 @@ bool PathTracerPipeline::RenderToCpuImage(
   for ( uint32_t f = 0u; f < iFrameCount; ++f )
   {
     Gpu::RenderGraph graph;
-    if ( !RecordFrame(graph, iScene, iAccel, iCamera, iSettings, iWidth, iHeight, iOcean) )
+    if ( !RecordFrame(graph, iScene, iAccel, iCamera, iSettings, iWidth, iHeight, iOcean, iSky) )
       return false;
 
     if ( f + 1u == iFrameCount )

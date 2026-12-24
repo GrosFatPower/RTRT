@@ -86,6 +86,9 @@ static const char * GetWeaponReloadSoundId( int iSlot )
 // ----------------------------------------------------------------------------
 static void ApplyMapRenderSettings( const FpsGameMap & iMap, FpsGameSettings & ioGameSettings, RenderSettings & ioRenderSettings )
 {
+  if ( iMap._HasSkyAtmosphere )
+    ioRenderSettings._SkyAtmosphere = iMap._SkyAtmosphere;
+
   if ( !iMap._RenderSettings._HasRenderSettings )
     return;
 
@@ -1456,6 +1459,8 @@ int FpsGameApp::InitializeScene()
   else
   {
     std::cout << "Test6 : Failed to load FPS map, using fallback arena" << std::endl;
+    _Settings._SkyAtmosphere = SkyAtmosphereSettings{};
+    _Settings._SkyAtmosphere._Mode = SkyMode::Atmosphere;
     if ( 0 != _GameWorld.Initialize(_GameSettings) )
       return 1;
   }
@@ -3146,7 +3151,7 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
 
 void FpsGameApp::OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime )
 {
-  (void)iDeltaTime;
+  AdvanceTimeOfDay(_Settings._SkyAtmosphere, iDeltaTime);
   UpdateCPUTime();
   ResetCpuTimings();
 

@@ -1212,6 +1212,21 @@ int SoftwareRasterizer::ReloadEnvMap()
 // ----------------------------------------------------------------------------
 Vec4 SoftwareRasterizer::SampleEnvMap(const Vec3& iDir)
 {
+  if ( _Settings._SkyAtmosphere.IsAtmosphereActive() )
+  {
+    Vec3 sky = EvaluateCpuAnalyticalSky(_Settings._SkyAtmosphere, iDir, true);
+    if ( _Settings._ToneMapping )
+    {
+      sky *= std::max(_Settings._Exposure, 0.01f);
+      sky = sky / ( Vec3(1.f) + sky );
+      const float invGamma = 1.f / std::max(_Settings._Gamma, 1.f);
+      sky = Vec3(std::pow(std::max(sky.x, 0.f), invGamma),
+                 std::pow(std::max(sky.y, 0.f), invGamma),
+                 std::pow(std::max(sky.z, 0.f), invGamma));
+    }
+    return Vec4(glm::clamp(sky, 0.f, 1.f), 1.f);
+  }
+
   if ((_Scene.GetEnvMap().IsInitialized()))
   {
     float theta = std::asin(iDir.y);
@@ -2914,6 +2929,13 @@ int SoftwareRasterizer::ProcessFragments()
   uniforms._Sampling = _Settings._Sampling;
   uniforms._Materials = &_Scene.GetMaterials();
   uniforms._Textures = &_Scene.GetTextures();
+  if ( _Settings._SkyAtmosphere.IsAtmosphereActive() )
+  {
+    uniforms._SkyAtmosphere = &_Settings._SkyAtmosphere;
+    uniforms._SkyHorizonHaze = EvaluateCpuHorizonHazeColor(_Settings._SkyAtmosphere);
+    if ( _Settings._SkyAtmosphere._DriveSunLight )
+      uniforms._Lights.push_back(BuildAtmosphereSunLight(_Settings._SkyAtmosphere, uniforms._CameraPos.y));
+  }
   for (int i = 0; i < _Scene.GetNbLights(); ++i)
     uniforms._Lights.push_back(*_Scene.GetLight(i));
 
@@ -2968,7 +2990,14 @@ int SoftwareRasterizer::ProcessTransparentFragments()
   uniforms._EnvMapRotation = _Settings._SkyBoxRotation;
   uniforms._SpecularIBLIntensity = _Settings._SpecularIBLIntensity;
   uniforms._SpecularIBLMaxRoughness = _Settings._SpecularIBLMaxRoughness;
-  uniforms._EnableEnvMap = _Settings._EnableSkybox && _Scene.GetEnvMap().IsInitialized();
+  uniforms._EnableEnvMap = _Settings._EnableSkybox && ( _Scene.GetEnvMap().IsInitialized() || _Settings._SkyAtmosphere.IsAtmosphereActive() );
+  if ( _Settings._SkyAtmosphere.IsAtmosphereActive() )
+  {
+    uniforms._SkyAtmosphere = &_Settings._SkyAtmosphere;
+    uniforms._SkyHorizonHaze = EvaluateCpuHorizonHazeColor(_Settings._SkyAtmosphere);
+    if ( _Settings._SkyAtmosphere._DriveSunLight )
+      uniforms._Lights.push_back(BuildAtmosphereSunLight(_Settings._SkyAtmosphere, uniforms._CameraPos.y));
+  }
   for ( int i = 0; i < _Scene.GetNbLights(); ++i )
     uniforms._Lights.push_back(*_Scene.GetLight(i));
 

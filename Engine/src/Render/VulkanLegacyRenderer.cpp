@@ -70,6 +70,10 @@ bool VulkanSceneBridge::Initialize(
   if ( !_Ocean.Initialize(iDevice, iCompiler, &oceanErr) )
     std::cerr << "VulkanSceneBridge: OceanSimulation initialization failed (falling back to flat water): " << oceanErr << std::endl;
 
+  std::string skyErr;
+  if ( !_SkyAtmosphere.Initialize(iDevice, iCompiler, &skyErr) )
+    std::cerr << "VulkanSceneBridge: SkyAtmosphere initialization failed: " << skyErr << std::endl;
+
   _Initialized       = true;
   _SceneBoundOnce    = false;
   _SkinnedDirtyForRt = false;
@@ -88,6 +92,7 @@ void VulkanSceneBridge::ResetScene()
 
 void VulkanSceneBridge::Shutdown()
 {
+  _SkyAtmosphere.Shutdown();
   _Ocean.Shutdown();
   _Accel.Shutdown();
   _GpuScene.Shutdown();
@@ -335,6 +340,27 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
 
   _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
 
+  SkyAtmosphere * activeSky = nullptr;
+  if ( _Settings._SkyAtmosphere.IsAtmosphereActive() && _Bridge.GetSkyAtmosphere().IsInitialized() )
+  {
+    _Bridge.GetSkyAtmosphere().RecordUpdate(ioGraph, _Settings._SkyAtmosphere, camData._InvViewProj, camData._CameraPos);
+    activeSky = &_Bridge.GetSkyAtmosphere();
+    if ( _Settings._SkyAtmosphere._DriveSunLight )
+    {
+      const RTRT::Light sunLight = RTRT::BuildAtmosphereSunLight(_Settings._SkyAtmosphere, camData._CameraPos.y);
+      _Bridge.GetGpuScene().SetInjectedSunLight(&sunLight);
+    }
+    else
+    {
+      _Bridge.GetGpuScene().SetInjectedSunLight(nullptr);
+    }
+  }
+  else
+  {
+    _Bridge.GetSkyAtmosphere().SetInactive();
+    _Bridge.GetGpuScene().SetInjectedSunLight(nullptr);
+  }
+
   _Pipeline.RecordFrame(
     ioGraph,
     _Bridge.GetGpuScene(),
@@ -350,7 +376,8 @@ void VulkanDeferredRenderer::RecordVulkanFrame(
     useDlss ? _Settings._DlssMode : DlssMode::Off,
     dlssReset,
     &_Bridge.GetOceanSimulation(),
-    useDlssRr);
+    useDlssRr,
+    activeSky);
 }
 
 int VulkanDeferredRenderer::ReadbackFinalColor( RenderImage & oImage )
@@ -630,6 +657,49 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
 
   _Bridge.GetGpuScene().SyncWaterSurfaces(_Scene);
 
+  SkyAtmosphere * activeSky = nullptr;
+  const bool wantSkyAtmo = _Settings._SkyAtmosphere.IsAtmosphereActive() && _Bridge.GetSkyAtmosphere().IsInitialized();
+  if ( wantSkyAtmo )
+  {
+    const float aspect = static_cast<float>(renderW) / static_cast<float>(std::max(1u, renderH));
+    const Mat4x4 viewM = glm::lookAt(camData._CameraPos, camData._CameraPos + camData._CameraForward, camData._CameraUp);
+    Mat4x4 projM = camData._Orthographic
+      ? glm::orthoRH_ZO(-0.5f * camData._OrthoHeight * aspect, 0.5f * camData._OrthoHeight * aspect, -0.5f * camData._OrthoHeight, 0.5f * camData._OrthoHeight, zNear, zFar)
+      : glm::perspectiveRH_ZO(glm::radians(camData._FovYDegrees), aspect, zNear, zFar);
+    projM[1][1] *= -1.0f; // Vulkan NDC Y-down
+    const Mat4x4 invViewProj = glm::inverse(projM * viewM);
+
+    _Bridge.GetSkyAtmosphere().RecordUpdate(ioGraph, _Settings._SkyAtmosphere, invViewProj, camData._CameraPos);
+    activeSky = &_Bridge.GetSkyAtmosphere();
+    if ( _Settings._SkyAtmosphere._DriveSunLight )
+    {
+      const RTRT::Light sunLight = RTRT::BuildAtmosphereSunLight(_Settings._SkyAtmosphere, camData._CameraPos.y);
+      _Bridge.GetGpuScene().SetInjectedSunLight(&sunLight);
+    }
+    else
+    {
+      _Bridge.GetGpuScene().SetInjectedSunLight(nullptr);
+    }
+
+    const uint64_t skyVer = _Bridge.GetSkyAtmosphere().GetVersion();
+    if ( !_LastSkyAtmoActive || ( skyVer != _LastSkyVersion ) )
+    {
+      _Pipeline.ResetAccumulation();
+      _LastSkyVersion    = skyVer;
+      _LastSkyAtmoActive = true;
+    }
+  }
+  else
+  {
+    _Bridge.GetSkyAtmosphere().SetInactive();
+    _Bridge.GetGpuScene().SetInjectedSunLight(nullptr);
+    if ( _LastSkyAtmoActive )
+    {
+      _Pipeline.ResetAccumulation();
+      _LastSkyAtmoActive = false;
+    }
+  }
+
   if ( !_PauseAccumulation )
   {
     PathTracerSettings settings;
@@ -656,7 +726,8 @@ void VulkanPathTracerRenderer::RecordVulkanFrame(
       settings,
       renderW,
       renderH,
-      &_Bridge.GetOceanSimulation());
+      &_Bridge.GetOceanSimulation(),
+      activeSky);
   }
 
   if ( _Settings._Denoise && !useRr )

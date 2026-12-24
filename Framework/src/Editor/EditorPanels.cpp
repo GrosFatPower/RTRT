@@ -256,6 +256,126 @@ EditorPanelFlags EditorPanels::DrawMaterialsPanel(
 }
 
 // ----------------------------------------------------------------------------
+// DrawSkyAtmosphereControls
+// Reusable Unreal-style Sky Atmosphere & Time-of-Day ImGui controls.
+// ----------------------------------------------------------------------------
+
+bool EditorPanels::DrawSkyAtmosphereControls( SkyAtmosphereSettings & ioSky )
+{
+  bool changed = false;
+
+  const char * modeItems[] = { "HDR EnvMap", "Sky Atmosphere" };
+  int modeIdx = ( ioSky._Mode == SkyMode::Atmosphere ) ? 1 : 0;
+  if ( ImGui::Combo("Sky Mode", &modeIdx, modeItems, 2) )
+  {
+    ioSky._Mode = ( modeIdx == 1 ) ? SkyMode::Atmosphere : SkyMode::EnvMap;
+    changed = true;
+  }
+
+  if ( !ioSky.IsAtmosphereActive() )
+    return changed;
+
+  ImGui::Separator();
+  ImGui::TextDisabled("Presets");
+  if ( ImGui::Button("Clear Earth") )  { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::ClearEarth);  changed = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("Golden Hour") )  { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::GoldenHour);  changed = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("Hazy/Dusty") )   { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::HazyDusty);   changed = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("Mars") )         { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::Mars);        changed = true; }
+
+  ImGui::Separator();
+  if ( ImGui::Checkbox("Drive Sun Directional Light", &ioSky._DriveSunLight) )
+    changed = true;
+
+  if ( ImGui::Checkbox("Use Direct Sun Angles", &ioSky._UseDirectSunAngles) )
+    changed = true;
+
+  if ( !ioSky._UseDirectSunAngles )
+  {
+    const int hours = static_cast<int>(ioSky._TimeOfDayHours) % 24;
+    const int mins  = static_cast<int>((ioSky._TimeOfDayHours - std::floor(ioSky._TimeOfDayHours)) * 60.0f);
+    char todLabel[32];
+    std::snprintf(todLabel, sizeof(todLabel), "%02d:%02d (%.2fh)", hours, mins, ioSky._TimeOfDayHours);
+    if ( ImGui::SliderFloat("Time of Day", &ioSky._TimeOfDayHours, 0.0f, 24.0f, todLabel) )
+      changed = true;
+    if ( ImGui::SliderFloat("Compass Azimuth", &ioSky._SunAzimuthDeg, 0.0f, 360.0f, "%.1f deg") )
+      changed = true;
+    if ( ImGui::SliderFloat("Latitude / Tilt", &ioSky._LatitudeDeg, -85.0f, 85.0f, "%.1f deg") )
+      changed = true;
+    if ( ImGui::SliderFloat("Day Cycle Speed", &ioSky._DayCycleSpeed, 0.0f, 4.0f, "%.2f h/s") )
+      changed = true;
+  }
+  else
+  {
+    if ( ImGui::SliderFloat("Sun Elevation", &ioSky._DirectSunElevationDeg, -15.0f, 90.0f, "%.1f deg") )
+      changed = true;
+    if ( ImGui::SliderFloat("Sun Azimuth", &ioSky._DirectSunAzimuthDeg, 0.0f, 360.0f, "%.1f deg") )
+      changed = true;
+  }
+
+  if ( ImGui::SliderFloat("Sun Illuminance", &ioSky._SunIlluminance, 0.0f, 60.0f, "%.1f") )
+    changed = true;
+  if ( ImGui::ColorEdit3("Sun Tint", &ioSky._SunTint.x) )
+    changed = true;
+  if ( ImGui::SliderFloat("Sun Angular Radius", &ioSky._SunAngularRadiusDeg, 0.1f, 5.0f, "%.2f deg") )
+    changed = true;
+  if ( ImGui::SliderFloat("Sky Luminance", &ioSky._SkyLuminanceFactor, 0.0f, 4.0f, "%.2f") )
+    changed = true;
+  if ( ImGui::SliderFloat("Aerial Perspective", &ioSky._AerialPerspectiveScale, 0.0f, 4.0f, "%.2f") )
+    changed = true;
+
+  if ( ImGui::TreeNode("Advanced Atmosphere Parameters") )
+  {
+    if ( ImGui::DragFloat("Planet Radius (km)", &ioSky._PlanetRadiusKm, 10.0f, 500.0f, 20000.0f, "%.1f") )
+      changed = true;
+    if ( ImGui::DragFloat("Atmosphere Height (km)", &ioSky._AtmosphereHeightKm, 1.0f, 10.0f, 300.0f, "%.1f") )
+      changed = true;
+    if ( ImGui::DragFloat("Camera Altitude Offset (km)", &ioSky._CameraAltitudeOffsetKm, 0.01f, 0.001f, 50.0f, "%.3f") )
+      changed = true;
+    if ( ImGui::DragFloat("World Unit Scale (km/unit)", &ioSky._WorldUnitScaleKm, 0.0001f, 0.00001f, 0.1f, "%.5f") )
+      changed = true;
+    if ( ImGui::ColorEdit3("Ground Albedo", &ioSky._GroundAlbedo.x) )
+      changed = true;
+
+    ImGui::Separator();
+    if ( ImGui::DragFloat3("Rayleigh Scattering (1/km)", &ioSky._RayleighScattering.x, 0.0005f, 0.0f, 0.2f, "%.5f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Rayleigh Scale Height (km)", &ioSky._RayleighScaleHeightKm, 0.5f, 30.0f, "%.2f") )
+      changed = true;
+
+    ImGui::Separator();
+    if ( ImGui::DragFloat3("Mie Scattering (1/km)", &ioSky._MieScattering.x, 0.0005f, 0.0f, 0.2f, "%.5f") )
+      changed = true;
+    if ( ImGui::DragFloat3("Mie Absorption (1/km)", &ioSky._MieAbsorption.x, 0.0002f, 0.0f, 0.2f, "%.5f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Mie Anisotropy (g)", &ioSky._MieAnisotropy, 0.0f, 0.99f, "%.3f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Mie Scale Height (km)", &ioSky._MieScaleHeightKm, 0.1f, 15.0f, "%.2f") )
+      changed = true;
+
+    ImGui::Separator();
+    if ( ImGui::DragFloat3("Ozone Absorption (1/km)", &ioSky._OzoneAbsorption.x, 0.0001f, 0.0f, 0.05f, "%.5f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Ozone Center Altitude (km)", &ioSky._OzoneCenterAltitudeKm, 5.0f, 60.0f, "%.1f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Ozone Width (km)", &ioSky._OzoneWidthKm, 1.0f, 40.0f, "%.1f") )
+      changed = true;
+
+    ImGui::Separator();
+    if ( ImGui::SliderFloat("Multi-Scattering Factor", &ioSky._MultiScatteringFactor, 0.0f, 3.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Aerial Perspective Max (km)", &ioSky._AerialPerspectiveMaxKm, 1.0f, 128.0f, "%.1f") )
+      changed = true;
+
+    ImGui::TreePop();
+  }
+
+  return changed;
+}
+
+// ----------------------------------------------------------------------------
 // DrawBackgroundPanel
 // ----------------------------------------------------------------------------
 
@@ -268,13 +388,24 @@ EditorPanelFlags EditorPanels::DrawBackgroundPanel(
     return flags;
 
   ImGui::SetNextWindowPos(ImVec2(400.0f, 32.0f), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSize(ImVec2(340.0f, 230.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(380.0f, 420.0f), ImGuiCond_FirstUseEver);
 
   if ( !ImGui::Begin("Background", &ioOpen) )
   {
     ImGui::End();
     return flags;
   }
+
+  if ( DrawSkyAtmosphereControls(ioState._SkyAtmosphere) )
+    flags._BackgroundModified = true;
+
+  if ( ioState._SkyAtmosphere.IsAtmosphereActive() )
+  {
+    ImGui::End();
+    return flags;
+  }
+
+  ImGui::Separator();
 
   if ( ImGui::Checkbox("Enable HDR Skybox / Environment Map", &ioState._EnableSkybox) )
     flags._BackgroundModified = true;

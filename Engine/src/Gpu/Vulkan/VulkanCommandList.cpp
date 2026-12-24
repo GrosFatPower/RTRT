@@ -371,6 +371,89 @@ void CommandList::CopyTextureToBuffer( TextureHandle iSrcTexture, BufferHandle i
 #endif
 }
 
+void CommandList::GenerateMipmaps( TextureHandle iTexture )
+{
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( !IsValid() )
+    return;
+  Device::Impl * impl = _Device->GetImpl();
+  if ( !impl->_TextureAlloc.IsAlive(iTexture) )
+    return;
+  const GpuTextureRecord * rec = impl->_Textures.TryGet(iTexture);
+  if ( !rec || ( rec->_Desc._MipLevels <= 1u ) )
+    return;
+
+  VkCommandBuffer vkCmd = static_cast<VkCommandBuffer>(_NativeCmd);
+  const VkImageAspectFlags aspect = GetImageAspectMask(rec->_Desc._Format);
+
+  auto mipBarrier = [&]( uint32_t iMip, VkImageLayout iOld, VkImageLayout iNew,
+                         VkPipelineStageFlags2 iSrcStage, VkAccessFlags2 iSrcAccess,
+                         VkPipelineStageFlags2 iDstStage, VkAccessFlags2 iDstAccess )
+  {
+    VkImageMemoryBarrier2 b = {};
+    b.sType                           = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    b.srcStageMask                    = iSrcStage;
+    b.srcAccessMask                   = iSrcAccess;
+    b.dstStageMask                    = iDstStage;
+    b.dstAccessMask                   = iDstAccess;
+    b.oldLayout                       = iOld;
+    b.newLayout                       = iNew;
+    b.srcQueueFamilyIndex             = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex             = VK_QUEUE_FAMILY_IGNORED;
+    b.image                           = rec->_Image;
+    b.subresourceRange.aspectMask     = aspect;
+    b.subresourceRange.baseMipLevel   = iMip;
+    b.subresourceRange.levelCount     = 1u;
+    b.subresourceRange.baseArrayLayer = 0u;
+    b.subresourceRange.layerCount     = 1u;
+    VkDependencyInfo dep = {};
+    dep.sType                    = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dep.imageMemoryBarrierCount  = 1u;
+    dep.pImageMemoryBarriers     = &b;
+    vkCmdPipelineBarrier2(vkCmd, &dep);
+  };
+
+  int32_t mipW = static_cast<int32_t>(rec->_Desc._Width);
+  int32_t mipH = static_cast<int32_t>(rec->_Desc._Height);
+
+  for ( uint32_t mip = 1u; mip < rec->_Desc._MipLevels; ++mip )
+  {
+    mipBarrier(mip - 1u, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+               VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+               VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+
+    const int32_t nextW = ( mipW > 1 ) ? ( mipW / 2 ) : 1;
+    const int32_t nextH = ( mipH > 1 ) ? ( mipH / 2 ) : 1;
+
+    VkImageBlit blit = {};
+    blit.srcOffsets[0]                 = { 0, 0, 0 };
+    blit.srcOffsets[1]                 = { mipW, mipH, 1 };
+    blit.srcSubresource.aspectMask     = aspect;
+    blit.srcSubresource.mipLevel       = mip - 1u;
+    blit.srcSubresource.baseArrayLayer = 0u;
+    blit.srcSubresource.layerCount     = 1u;
+    blit.dstOffsets[0]                 = { 0, 0, 0 };
+    blit.dstOffsets[1]                 = { nextW, nextH, 1 };
+    blit.dstSubresource.aspectMask     = aspect;
+    blit.dstSubresource.mipLevel       = mip;
+    blit.dstSubresource.baseArrayLayer = 0u;
+    blit.dstSubresource.layerCount     = 1u;
+
+    vkCmdBlitImage(vkCmd, rec->_Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   rec->_Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &blit, VK_FILTER_LINEAR);
+
+    mipBarrier(mip - 1u, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+               VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+               VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+
+    mipW = nextW;
+    mipH = nextH;
+  }
+#else
+  (void)iTexture;
+#endif
+}
+
 void CommandList::Barrier( TextureHandle iTexture, ResourceState iBefore, ResourceState iAfter )
 {
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN

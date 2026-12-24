@@ -4,6 +4,7 @@ import Bindless;
 import ClipSpace;
 import GpuScene;
 import PBR;
+import SkyAtmosphereCommon;
 
 struct DeferredCameraGpu
 {
@@ -22,6 +23,9 @@ struct DeferredCameraGpu
   uint     _EnvMapSamplerIdx;
   float    _SkyRotationRad;
   uint     _ShowLights;
+  float4x4 _UnjitteredViewProj;
+  uint64_t _SkyParamsAddr;
+  uint64_t _SkyPad;
 };
 
 struct LightingPushParams
@@ -78,6 +82,15 @@ float4 FSMain( VSOut iIn ) : SV_Target0
       float  lightDist;
       if ( TraceVisibleLight(gPush._Lights, gPush._LightCount, nearPos, rayDir, 1e20f, lightCol, lightDist) )
         return float4(lightCol, 1.0f);
+    }
+
+    if ( cam._SkyParamsAddr != 0u )
+    {
+      SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
+      float3 farPos = ReconstructWorldPosFromDepth(iIn._Uv, 1.0f, cam._InvViewProj);
+      float3 skyDir = normalize(farPos - cam._CameraPos);
+      float3 skyRad = EvaluateSkyRadiance(skyP, skyDir, true);
+      return float4(skyRad, 1.0f);
     }
 
     if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
@@ -214,6 +227,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   {
     float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
     color += refl * specSingle;
+  }
+
+  if ( cam._SkyParamsAddr != 0u )
+  {
+    SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
+    float viewDist = length(worldPos - cam._CameraPos);
+    float4 ap = EvaluateAerialPerspective(skyP, iIn._Uv, viewDist);
+    color = color * ap.a + ap.rgb;
   }
 
   return float4(color, 1.0f);

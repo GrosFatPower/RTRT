@@ -11,6 +11,7 @@
 #include "RTRT/Render/NrdDenoiser.h"
 #include "RTRT/Render/OceanSimulation.h"
 #include "RTRT/Render/PathTracerPipeline.h"
+#include "RTRT/Render/SkyAtmosphere.h"
 
 #include "MathUtil.h"
 
@@ -102,7 +103,8 @@ public:
     DlssMode                       iDlssMode     = DlssMode::Off,
     bool                           iDlssReset    = false,
     OceanSimulation *              iOcean        = nullptr,
-    bool                           iUseDlssRr    = false );
+    bool                           iUseDlssRr    = false,
+    SkyAtmosphere *                iSky          = nullptr );
 
   // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(
@@ -113,7 +115,8 @@ public:
     std::vector<uint8_t> &         oRgba8,
     const GpuAccelStruct *         iAccel  = nullptr,
     const DeferredHybridSettings * iHybrid = nullptr,
-    OceanSimulation *              iOcean  = nullptr );
+    OceanSimulation *              iOcean  = nullptr,
+    SkyAtmosphere *                iSky    = nullptr );
 
   // Headless linear HDR float32 readback (requires pipeline initialized with Format::RGBA32Float)
   bool RenderToLinearCpuImage(
@@ -124,7 +127,8 @@ public:
     std::vector<float> &           oLinearRgba32f,
     const GpuAccelStruct *         iAccel  = nullptr,
     const DeferredHybridSettings * iHybrid = nullptr,
-    OceanSimulation *              iOcean  = nullptr );
+    OceanSimulation *              iOcean  = nullptr,
+    SkyAtmosphere *                iSky    = nullptr );
 
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
 

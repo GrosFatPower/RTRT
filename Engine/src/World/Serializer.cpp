@@ -287,6 +287,43 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
       };
     }
 
+    if ( const SkyAtmosphereComponent * sky = iWorld.GetSkyAtmosphere(entity) )
+    {
+      const SkyAtmosphereSettings & s = sky->_Settings;
+      e["skyAtmosphere"] = {
+        { "mode",                   static_cast<int>(s._Mode)       },
+        { "driveSunLight",          s._DriveSunLight                },
+        { "useDirectSunAngles",     s._UseDirectSunAngles           },
+        { "timeOfDayHours",         s._TimeOfDayHours               },
+        { "sunAzimuthDeg",          s._SunAzimuthDeg                },
+        { "latitudeDeg",            s._LatitudeDeg                  },
+        { "dayCycleSpeed",          s._DayCycleSpeed                },
+        { "directSunElevationDeg",  s._DirectSunElevationDeg        },
+        { "directSunAzimuthDeg",    s._DirectSunAzimuthDeg          },
+        { "sunIlluminance",         s._SunIlluminance               },
+        { "sunTint",                Vec3ToJson(s._SunTint)          },
+        { "sunAngularRadiusDeg",    s._SunAngularRadiusDeg          },
+        { "planetRadiusKm",         s._PlanetRadiusKm               },
+        { "atmosphereHeightKm",     s._AtmosphereHeightKm           },
+        { "cameraAltitudeOffsetKm", s._CameraAltitudeOffsetKm       },
+        { "worldUnitScaleKm",       s._WorldUnitScaleKm             },
+        { "groundAlbedo",           Vec3ToJson(s._GroundAlbedo)     },
+        { "rayleighScattering",     Vec3ToJson(s._RayleighScattering) },
+        { "rayleighScaleHeightKm",  s._RayleighScaleHeightKm        },
+        { "mieScattering",          Vec3ToJson(s._MieScattering)    },
+        { "mieAbsorption",          Vec3ToJson(s._MieAbsorption)    },
+        { "mieAnisotropy",          s._MieAnisotropy                },
+        { "mieScaleHeightKm",       s._MieScaleHeightKm             },
+        { "ozoneAbsorption",        Vec3ToJson(s._OzoneAbsorption)  },
+        { "ozoneCenterAltitudeKm",  s._OzoneCenterAltitudeKm        },
+        { "ozoneWidthKm",           s._OzoneWidthKm                 },
+        { "multiScatteringFactor",  s._MultiScatteringFactor        },
+        { "skyLuminanceFactor",     s._SkyLuminanceFactor           },
+        { "aerialPerspectiveScale", s._AerialPerspectiveScale       },
+        { "aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm       }
+      };
+    }
+
     entitiesJson.push_back(std::move(e));
   }
 
@@ -489,6 +526,44 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       water._PatchSize0   = wj.value("patchSize0", water._PatchSize0);
       water._PatchSize1   = wj.value("patchSize1", water._PatchSize1);
       ioWorld.AddWaterSurface(entity, water);
+    }
+
+    if ( ej.contains("skyAtmosphere") && ej["skyAtmosphere"].is_object() )
+    {
+      const Json & sj = ej["skyAtmosphere"];
+      SkyAtmosphereComponent sky;
+      SkyAtmosphereSettings & s = sky._Settings;
+      s._Mode                   = static_cast<SkyMode>(sj.value("mode", static_cast<int>(s._Mode)));
+      s._DriveSunLight          = sj.value("driveSunLight", s._DriveSunLight);
+      s._UseDirectSunAngles     = sj.value("useDirectSunAngles", s._UseDirectSunAngles);
+      s._TimeOfDayHours         = sj.value("timeOfDayHours", s._TimeOfDayHours);
+      s._SunAzimuthDeg          = sj.value("sunAzimuthDeg", s._SunAzimuthDeg);
+      s._LatitudeDeg            = sj.value("latitudeDeg", s._LatitudeDeg);
+      s._DayCycleSpeed          = sj.value("dayCycleSpeed", s._DayCycleSpeed);
+      s._DirectSunElevationDeg  = sj.value("directSunElevationDeg", s._DirectSunElevationDeg);
+      s._DirectSunAzimuthDeg    = sj.value("directSunAzimuthDeg", s._DirectSunAzimuthDeg);
+      s._SunIlluminance         = sj.value("sunIlluminance", s._SunIlluminance);
+      s._SunTint                = JsonToVec3(sj.value("sunTint", Json{}), s._SunTint);
+      s._SunAngularRadiusDeg    = sj.value("sunAngularRadiusDeg", s._SunAngularRadiusDeg);
+      s._PlanetRadiusKm         = sj.value("planetRadiusKm", s._PlanetRadiusKm);
+      s._AtmosphereHeightKm     = sj.value("atmosphereHeightKm", s._AtmosphereHeightKm);
+      s._CameraAltitudeOffsetKm = sj.value("cameraAltitudeOffsetKm", s._CameraAltitudeOffsetKm);
+      s._WorldUnitScaleKm       = sj.value("worldUnitScaleKm", s._WorldUnitScaleKm);
+      s._GroundAlbedo           = JsonToVec3(sj.value("groundAlbedo", Json{}), s._GroundAlbedo);
+      s._RayleighScattering     = JsonToVec3(sj.value("rayleighScattering", Json{}), s._RayleighScattering);
+      s._RayleighScaleHeightKm  = sj.value("rayleighScaleHeightKm", s._RayleighScaleHeightKm);
+      s._MieScattering          = JsonToVec3(sj.value("mieScattering", Json{}), s._MieScattering);
+      s._MieAbsorption          = JsonToVec3(sj.value("mieAbsorption", Json{}), s._MieAbsorption);
+      s._MieAnisotropy          = sj.value("mieAnisotropy", s._MieAnisotropy);
+      s._MieScaleHeightKm       = sj.value("mieScaleHeightKm", s._MieScaleHeightKm);
+      s._OzoneAbsorption        = JsonToVec3(sj.value("ozoneAbsorption", Json{}), s._OzoneAbsorption);
+      s._OzoneCenterAltitudeKm  = sj.value("ozoneCenterAltitudeKm", s._OzoneCenterAltitudeKm);
+      s._OzoneWidthKm           = sj.value("ozoneWidthKm", s._OzoneWidthKm);
+      s._MultiScatteringFactor  = sj.value("multiScatteringFactor", s._MultiScatteringFactor);
+      s._SkyLuminanceFactor     = sj.value("skyLuminanceFactor", s._SkyLuminanceFactor);
+      s._AerialPerspectiveScale = sj.value("aerialPerspectiveScale", s._AerialPerspectiveScale);
+      s._AerialPerspectiveMaxKm = sj.value("aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm);
+      ioWorld.AddSkyAtmosphere(entity, sky);
     }
   }
 

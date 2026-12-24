@@ -32,8 +32,10 @@ struct alignas(16) DeferredCameraGpu
   float    _SkyRotationRad     = 0.0f;
   uint32_t _ShowLights         = 0u;
   Mat4x4   _UnjitteredViewProj = Mat4x4(1.0f);
+  uint64_t _SkyParamsAddr      = 0u;
+  uint64_t _SkyPad             = 0u;
 };
-static_assert(sizeof(DeferredCameraGpu) == 320u, "DeferredCameraGpu layout check");
+static_assert(sizeof(DeferredCameraGpu) == 336u, "DeferredCameraGpu layout check");
 
 struct GBufferPushParams
 {
@@ -268,7 +270,7 @@ bool DeferredPipeline::Initialize(
     compiler = &localCompiler;
   }
 
-  const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/Deferred" };
+  const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/Deferred", "Shaders/Slang/Sky" };
 
   // 1. G-Buffer MRT Pipeline
   report(0.0f, "Compiling G-Buffer shaders...");
@@ -715,10 +717,14 @@ void DeferredPipeline::RecordFrame(
   DlssMode                       iDlssMode,
   bool                           iDlssReset,
   OceanSimulation *              iOcean,
-  bool                           iUseDlssRr )
+  bool                           iUseDlssRr,
+  SkyAtmosphere *                iSky )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
+
+  const SkyAtmosphereGpuInfo skyInfo = ( iSky && iSky->IsActive() ) ? iSky->GetGpuInfo() : SkyAtmosphereGpuInfo{};
+  const bool useSkyAtmo = skyInfo._Active;
 
   const uint32_t ringSlot = _ParamRingIndex;
   _ParamRingIndex = ( _ParamRingIndex + 1u ) % kParamRingSize;
@@ -748,12 +754,13 @@ void DeferredPipeline::RecordFrame(
   camGpu._ToneMapping        = iCamera._ToneMapping ? 1u : 0u;
   camGpu._Width              = iWidth;
   camGpu._Height             = iHeight;
-  camGpu._EnvMapTexIdx       = iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu;
-  camGpu._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
-  camGpu._SkyRotationRad     = iCamera._SkyRotationRadians;
+  camGpu._EnvMapTexIdx       = useSkyAtmo ? skyInfo._SkyLightEnvTexIdx : ( iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu );
+  camGpu._EnvMapSamplerIdx   = useSkyAtmo ? skyInfo._EnvSamplerIdx : addr._DefaultSamplerIdx;
+  camGpu._SkyRotationRad     = useSkyAtmo ? 0.0f : iCamera._SkyRotationRadians;
   camGpu._ShowLights         = iCamera._ShowLights ? 1u : 0u;
   const bool hasUnjittered   = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) );
   camGpu._UnjitteredViewProj = hasUnjittered ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
+  camGpu._SkyParamsAddr      = useSkyAtmo ? skyInfo._ParamsBufAddr : 0u;
   _Device->UploadBuffer(cameraBuf, &camGpu, sizeof(camGpu));
 
   iScene.RecordSkinningPasses(ioGraph);
@@ -1011,9 +1018,9 @@ void DeferredPipeline::RecordFrame(
       gp._SamplerIdx         = pointSamplerIdx;
       gp._LightCount         = addr._LightCount;
       gp._FrameIndex         = iHybrid->_FrameIndex;
-      gp._EnvMapTexIdx       = iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu;
-      gp._EnvMapSamplerIdx   = addr._DefaultSamplerIdx;
-      gp._SkyRotationRad     = iCamera._SkyRotationRadians;
+      gp._EnvMapTexIdx       = useSkyAtmo ? skyInfo._SkyLightEnvTexIdx : ( iCamera._EnableSkybox ? addr._EnvMapTexIdx : 0xFFFFFFFFu );
+      gp._EnvMapSamplerIdx   = useSkyAtmo ? skyInfo._EnvSamplerIdx : addr._DefaultSamplerIdx;
+      gp._SkyRotationRad     = useSkyAtmo ? 0.0f : iCamera._SkyRotationRadians;
       gp._VerticesAddr       = addr._VerticesAddr;
       gp._IndicesAddr        = addr._IndicesAddr;
       gp._InstancesAddr      = addr._InstancesAddr;
@@ -1028,14 +1035,18 @@ void DeferredPipeline::RecordFrame(
       ParamsAddrPush push { _Device->GetBufferDeviceAddress(giReflParamsBuf) };
       const Gpu::PipelineHandle pipe = useHw ? _RtGiReflHwPipe : _RtGiReflComputePipe;
 
+      std::vector<Gpu::PassResourceAccess> giAccesses = {
+        Gpu::PassResourceAccess::ReadTexture(rtDepth,       Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::ReadTexture(rtNormalRough, Gpu::ResourceState::ShaderRead),
+        Gpu::PassResourceAccess::WriteBuffer(_DiffuseGiRawBuffer,    Gpu::ResourceState::StorageReadWrite),
+        Gpu::PassResourceAccess::WriteBuffer(_SpecularReflRawBuffer, Gpu::ResourceState::StorageReadWrite)
+      };
+      if ( useSkyAtmo )
+        giAccesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyLightEnvTex, Gpu::ResourceState::ShaderRead));
+
       ioGraph.AddComputePass(
         "HybridRT_GiReflections",
-        {
-          Gpu::PassResourceAccess::ReadTexture(rtDepth,       Gpu::ResourceState::ShaderRead),
-          Gpu::PassResourceAccess::ReadTexture(rtNormalRough, Gpu::ResourceState::ShaderRead),
-          Gpu::PassResourceAccess::WriteBuffer(_DiffuseGiRawBuffer,    Gpu::ResourceState::StorageReadWrite),
-          Gpu::PassResourceAccess::WriteBuffer(_SpecularReflRawBuffer, Gpu::ResourceState::StorageReadWrite)
-        },
+        std::move(giAccesses),
         [pipe, push, gx, gy]( Gpu::CommandList & ioCmd ) {
           ioCmd.BindPipeline(pipe);
           ioCmd.BindBindlessSet(pipe, 0u);
@@ -1111,6 +1122,13 @@ void DeferredPipeline::RecordFrame(
     {
       accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalGiBuf,   Gpu::ResourceState::ShaderRead));
       accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalReflBuf, Gpu::ResourceState::ShaderRead));
+    }
+    if ( useSkyAtmo )
+    {
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._TransmittanceLutTex, Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyViewLutTex,       Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._AerialPerspLutTex,   Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(skyInfo._SkyLightEnvTex,      Gpu::ResourceState::ShaderRead));
     }
 
     ioGraph.AddGraphicsPass(
@@ -1488,7 +1506,8 @@ bool DeferredPipeline::RenderToCpuImage(
   std::vector<uint8_t> &         oRgba8,
   const GpuAccelStruct *         iAccel,
   const DeferredHybridSettings * iHybrid,
-  OceanSimulation *              iOcean )
+  OceanSimulation *              iOcean,
+  SkyAtmosphere *                iSky )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1517,7 +1536,7 @@ bool DeferredPipeline::RenderToCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky);
   graph.AddTransferPass(
     "ReadbackCopy",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },
@@ -1553,7 +1572,8 @@ bool DeferredPipeline::RenderToLinearCpuImage(
   std::vector<float> &           oLinearRgba32f,
   const GpuAccelStruct *         iAccel,
   const DeferredHybridSettings * iHybrid,
-  OceanSimulation *              iOcean )
+  OceanSimulation *              iOcean,
+  SkyAtmosphere *                iSky )
 {
   if ( !_Initialized || !_Device || ( _OutputFormat != Gpu::Format::RGBA32Float ) || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1583,7 +1603,7 @@ bool DeferredPipeline::RenderToLinearCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky);
   graph.AddTransferPass(
     "ReadbackCopyLinear",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },

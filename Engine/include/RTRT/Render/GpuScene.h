@@ -61,6 +61,10 @@ public:
 
   void SyncWaterSurfaces( const RTRT::Scene & iScene );
 
+  // Injects (or clears when nullptr) an atmosphere-driven DistantLight at GPU light index 0
+  // without mutating Scene::_Lights.
+  void SetInjectedSunLight( const RTRT::Light * iSunLight );
+
   // Enqueues GPU compute skinning for active skinned instances this frame
   void RecordSkinningPasses( Gpu::RenderGraph & ioGraph );
 
@@ -152,6 +156,8 @@ private:
   Gpu::TextureHandle   _EnvMapCdfTexture;
   Core::EnvMapHandle   _CurrentEnvMap;
 
+  void RebuildEffectiveLights();
+
   // CPU mirrors for incremental packing & upload
   std::vector<GpuVertex>       _CpuVertices;
   std::vector<uint32_t>        _CpuIndices;
@@ -159,7 +165,10 @@ private:
   std::vector<GpuMeshHeader>   _CpuMeshHeaders;
   std::vector<GpuMaterialData> _CpuMaterials;
   std::vector<GpuInstanceData> _CpuInstances;
+  std::vector<GpuLightData>      _BaseCpuLights;
   std::vector<GpuLightData>      _CpuLights;
+  bool                           _HasInjectedSunLight = false;
+  GpuLightData                   _InjectedSunLight;
   std::vector<Mat4x4>            _CpuBoneMatrices;
   std::vector<SkinJob>           _PendingSkinJobs;
   std::vector<RTRT::WaterSurface> _WaterSurfaces;

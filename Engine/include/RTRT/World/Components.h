@@ -5,6 +5,7 @@
 
 #include "Light.h"
 #include "MathUtil.h"
+#include "SkyAtmosphereSettings.h"
 
 #include <cstdint>
 #include <string>
@@ -165,6 +166,14 @@ struct WaterSurfaceComponent
   float              _PatchSize1     = 17.28f;
   float              _Time           = 0.0f;
   Core::EntityHandle _BoundTerrainEntity;
+};
+
+// ----------------------------------------------------------------------------
+// SkyAtmosphereComponent
+// ----------------------------------------------------------------------------
+struct SkyAtmosphereComponent
+{
+  SkyAtmosphereSettings _Settings;
 };
 
 } // namespace RTRT::World

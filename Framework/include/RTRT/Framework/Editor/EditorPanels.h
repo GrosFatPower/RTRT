@@ -7,6 +7,7 @@
 
 #include "Camera.h"
 #include "MathUtil.h"
+#include "SkyAtmosphereSettings.h"
 
 #include <string>
 #include <vector>
@@ -50,6 +51,7 @@ struct BackgroundPanelState
   std::string              _CurrentEnvMapPath;
   bool                     _LoadEnvMapRequested = false;
   std::string              _RequestedEnvMapPath;
+  SkyAtmosphereSettings    _SkyAtmosphere;
 };
 
 struct CameraPanelState
@@ -79,6 +81,7 @@ public:
   ~EditorPanels() = default;
 
   static void DiscoverEnvMaps( BackgroundPanelState & ioState );
+  static bool DrawSkyAtmosphereControls( SkyAtmosphereSettings & ioSky );
 
   EditorPanelFlags DrawMaterialsPanel(
     bool &               ioOpen,
