@@ -390,7 +390,7 @@ bool TestVulkanSelectionOutlinePass()
   graph.AddGraphicsPass(
     "ClearTarget",
     { Gpu::PassResourceAccess::WriteTexture(outTex, Gpu::ResourceState::ColorAttachment) },
-    [outTex, kW, kH]( Gpu::CommandList & ioCmd ) {
+    [outTex]( Gpu::CommandList & ioCmd ) {
       Gpu::RenderPassColorAttachment att;
       att._Texture       = outTex;
       att._LoadOp        = Gpu::LoadOp::Clear;
