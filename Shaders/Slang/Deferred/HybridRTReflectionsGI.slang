@@ -93,7 +93,7 @@ float3 ShadeSecondaryHit<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, R
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 
-  float3 ambient = albedo * 0.04f;
+  float3 ambient = float3(0.0f);
   if ( iP._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = GetBindlessSampler(iP._EnvMapSamplerIdx);

@@ -141,7 +141,7 @@ float3 TraceGlassReflection<T : IRayTracer>(
   if ( dot(N, iRay._Direction) > 0.0f )
     N = -N;
 
-  float3 ambient = albedo * 0.05f;
+  float3 ambient = float3(0.0f);
   if ( iCam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     float3 envIrr = SampleSkyEnvironment(iCam, N, 1.0f);
@@ -276,7 +276,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float  reflFade    = saturate(1.0f - roughness * 0.75f);
   float3 envSpecular = reflCol * F * reflFade;
 
-  float3 ambient = albedo * 0.04f;
+  float3 ambient = float3(0.0f);
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     float3 envIrr = SampleSkyEnvironment(cam, N, 1.0f);

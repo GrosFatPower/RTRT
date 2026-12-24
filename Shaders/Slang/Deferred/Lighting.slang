@@ -138,7 +138,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 kS        = saturate(specSingle + specMulti);
   float3 kD        = (float3(1.0f) - kS) * (1.0f - metallic);
 
-  float3 ambient = albedo * kD * 0.03f;
+  float3 ambient = float3(0.0f);
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     SamplerState envSamp = GetBindlessSampler(cam._EnvMapSamplerIdx);
