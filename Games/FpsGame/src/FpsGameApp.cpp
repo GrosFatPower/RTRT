@@ -1659,7 +1659,7 @@ int FpsGameApp::RefreshMapBoids()
 // ----------------------------------------------------------------------------
 // InitializeRenderer
 // ----------------------------------------------------------------------------
-int FpsGameApp::InitializeRenderer()
+int FpsGameApp::InitializeRenderer( const Framework::AppContext::InitProgressCallback & iProgress )
 {
   if ( !_Scene )
     return 1;
@@ -1685,6 +1685,7 @@ int FpsGameApp::InitializeRenderer()
   if ( FpsRendererMode::PathTracer == _GameSettings._RendererMode )
   {
     auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
+    vkPt->SetInitProgressCallback(iProgress);
     _VkPathTracerPtr = vkPt;
     newRenderer      = vkPt;
   }
@@ -1701,6 +1702,7 @@ int FpsGameApp::InitializeRenderer()
   else
   {
     auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
+    vkDef->SetInitProgressCallback(iProgress);
     _VkDeferredPtr = vkDef;
     newRenderer    = vkDef;
   }
@@ -1710,6 +1712,10 @@ int FpsGameApp::InitializeRenderer()
 
   _Renderer.reset(newRenderer);
   _Renderer -> Initialize();
+  if ( _VkDeferredPtr )
+    _VkDeferredPtr->SetInitProgressCallback({});
+  if ( _VkPathTracerPtr )
+    _VkPathTracerPtr->SetInitProgressCallback({});
 
   if ( _AutomaticBenchmark )
   {
@@ -3064,18 +3070,11 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
 
   _UseVulkan = true;
 
-  std::string err;
-  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
-  {
-    std::cerr << "FpsGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
-    return 1;
-  }
-
-  if ( !_SelectionOutline.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
-  {
-    std::cerr << "FpsGameApp::OnInitVulkan: SelectionOutlinePass failed: " << err << std::endl;
-    return 1;
-  }
+  auto subRange = [&]( float iStart, float iEnd ) {
+    return [&ioContext, iStart, iEnd]( float iLocalPct, const char * iMsg ) {
+      ioContext.ReportInitProgress(iStart + ( iEnd - iStart ) * std::clamp(iLocalPct, 0.0f, 1.0f), iMsg);
+    };
+  };
 
   ImGuiIO & io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -3084,8 +3083,49 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
   _Hud.Initialize();
 
   GLFWwindow * win = _MainWindow.get();
-  ImGui_ImplGlfw_RestoreCallbacks(win);
   glfwSetWindowTitle(win, "RTRT - FPS Game (Vulkan 1.3)");
+  glfwSetWindowSize(win, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
+  SyncFramebufferResolution();
+
+  std::string err;
+  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err, subRange(0.05f, 0.22f)) )
+  {
+    std::cerr << "FpsGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
+    return 1;
+  }
+
+  ioContext.ReportInitProgress(0.24f, "Compiling editor overlay shaders...");
+  if ( !_SelectionOutline.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
+  {
+    std::cerr << "FpsGameApp::OnInitVulkan: SelectionOutlinePass failed: " << err << std::endl;
+    return 1;
+  }
+
+  _Preferences.LoadFromFile(UserPreferences::GetDefaultFilePath("fps_preferences.json"));
+  Loc::SetLanguage(_Preferences._Language);
+  _Preferences.ApplyTo(_Settings, &_Audio);
+
+  ioContext.ReportInitProgress(0.28f, "Loading map, weapons & physics...");
+  if ( 0 != InitializeScene() )
+  {
+    std::cerr << "ERROR: FpsGameApp Vulkan scene initialization failed!" << std::endl;
+    return 1;
+  }
+
+  if ( 0 != InitializeRenderer(subRange(0.45f, 0.85f)) || !_Renderer )
+  {
+    std::cerr << "ERROR: FpsGameApp Vulkan renderer initialization failed!" << std::endl;
+    return 1;
+  }
+
+  ioContext.ReportInitProgress(0.87f, "Uploading scene & building ray tracing structures...");
+  _Renderer->Update();
+
+  ioContext.ReportInitProgress(0.94f, "Initializing audio...");
+  _Audio.Initialize();
+  InitializeSoundBank();
+
+  ImGui_ImplGlfw_RestoreCallbacks(win);
   glfwSetWindowUserPointer(win, this);
   glfwSetFramebufferSizeCallback(win, FpsGameApp::FramebufferSizeCallback);
   glfwSetMouseButtonCallback(win, FpsGameApp::MouseButtonCallback);
@@ -3093,28 +3133,6 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
   glfwSetKeyCallback(win, FpsGameApp::KeyCallback);
   glfwSetDropCallback(win, FpsGameApp::DropCallback);
   ImGui_ImplGlfw_InstallCallbacks(win);
-
-  glfwSetWindowSize(win, _Settings._WindowResolution.x, _Settings._WindowResolution.y);
-  SyncFramebufferResolution();
-
-  _Preferences.LoadFromFile(UserPreferences::GetDefaultFilePath("fps_preferences.json"));
-  Loc::SetLanguage(_Preferences._Language);
-  _Preferences.ApplyTo(_Settings, &_Audio);
-
-  if ( 0 != InitializeScene() )
-  {
-    std::cerr << "ERROR: FpsGameApp Vulkan scene initialization failed!" << std::endl;
-    return 1;
-  }
-
-  if ( 0 != InitializeRenderer() || !_Renderer )
-  {
-    std::cerr << "ERROR: FpsGameApp Vulkan renderer initialization failed!" << std::endl;
-    return 1;
-  }
-
-  _Audio.Initialize();
-  InitializeSoundBank();
 
   if ( _StartInGameRequested || _SmokePhotoMode )
     StartGame();

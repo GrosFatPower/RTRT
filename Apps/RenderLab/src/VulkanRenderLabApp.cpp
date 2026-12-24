@@ -68,30 +68,39 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   const Gpu::Format swapchainFmt = ioContext._GpuSwapchain->GetFormat();
   std::string err;
 
+  auto subRange = [&]( float iStart, float iEnd ) {
+    return [&ioContext, iStart, iEnd]( float iLocalPct, const char * iMsg ) {
+      ioContext.ReportInitProgress(iStart + ( iEnd - iStart ) * std::clamp(iLocalPct, 0.0f, 1.0f), iMsg);
+    };
+  };
+
+  ioContext.ReportInitProgress(0.05f, "Initializing GPU scene resources...");
   if ( !_GpuScene.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err) )
   {
     std::cerr << "VulkanRenderLabApp: GpuScene::Initialize failed: " << err << std::endl;
     return 1;
   }
 
+  ioContext.ReportInitProgress(0.10f, "Initializing ray tracing acceleration...");
   if ( !_Accel.Initialize(*ioContext._GpuDevice, &err) )
   {
     std::cerr << "VulkanRenderLabApp: GpuAccelStruct::Initialize failed: " << err << std::endl;
     return 1;
   }
 
-  if ( !_Deferred.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, swapchainFmt) )
+  if ( !_Deferred.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, swapchainFmt, subRange(0.14f, 0.52f)) )
   {
     std::cerr << "VulkanRenderLabApp: DeferredPipeline::Initialize failed: " << err << std::endl;
     return 1;
   }
 
-  if ( !_PathTracer.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, swapchainFmt) )
+  if ( !_PathTracer.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, swapchainFmt, subRange(0.52f, 0.76f)) )
   {
     std::cerr << "VulkanRenderLabApp: PathTracerPipeline::Initialize failed: " << err << std::endl;
     return 1;
   }
 
+  ioContext.ReportInitProgress(0.78f, "Compiling utility shaders...");
   if ( !_SoftBlit.InitializeVulkan(*ioContext._GpuDevice, ioContext._SlangCompiler, swapchainFmt, &err) )
   {
     std::cerr << "VulkanRenderLabApp: SoftwareBlitPass::InitializeVulkan failed: " << err << std::endl;
@@ -104,6 +113,7 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     return 1;
   }
 
+  ioContext.ReportInitProgress(0.83f, "Initializing upscaler...");
   _Dlss.Initialize(*ioContext._GpuDevice, 0u);
 
   _HybridSettings._EnableRtShadows       = true;
@@ -123,6 +133,7 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     glfwSetDropCallback(ioContext._Window.get(), &VulkanRenderLabApp::DropCallback);
   }
 
+  ioContext.ReportInitProgress(0.87f, "Scanning scenes & environment maps...");
   DiscoverScenes();
   Framework::EditorPanels::DiscoverEnvMaps(_BgState);
 
@@ -131,7 +142,10 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     startupScene = _SceneFiles[static_cast<size_t>(_CurrentSceneIdx)];
 
   if ( !startupScene.empty() )
+  {
+    ioContext.ReportInitProgress(0.92f, "Loading startup scene & building BVH...");
     LoadSceneByPath(startupScene);
+  }
 
   return 0;
 }

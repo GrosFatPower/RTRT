@@ -1387,7 +1387,7 @@ int TetrisGameApp::InitializeScene()
 // ----------------------------------------------------------------------------
 // InitializeRenderer
 // ----------------------------------------------------------------------------
-int TetrisGameApp::InitializeRenderer()
+int TetrisGameApp::InitializeRenderer( const Framework::AppContext::InitProgressCallback & iProgress )
 {
   if ( !_Scene )
     return 1;
@@ -1402,6 +1402,7 @@ int TetrisGameApp::InitializeRenderer()
   if ( TetrisRendererMode::PathTracer == _RendererMode )
   {
     auto * vkPt = new Render::VulkanPathTracerRenderer(*_Scene, _Settings, _VkBridge);
+    vkPt->SetInitProgressCallback(iProgress);
     _VkPathTracerPtr = vkPt;
     newRenderer      = vkPt;
   }
@@ -1418,6 +1419,7 @@ int TetrisGameApp::InitializeRenderer()
   else
   {
     auto * vkDef = new Render::VulkanDeferredRenderer(*_Scene, _Settings, _VkBridge);
+    vkDef->SetInitProgressCallback(iProgress);
     _VkDeferredPtr = vkDef;
     newRenderer    = vkDef;
   }
@@ -1427,6 +1429,10 @@ int TetrisGameApp::InitializeRenderer()
 
   _Renderer.reset(newRenderer);
   _Renderer->Initialize();
+  if ( _VkDeferredPtr )
+    _VkDeferredPtr->SetInitProgressCallback({});
+  if ( _VkPathTracerPtr )
+    _VkPathTracerPtr->SetInitProgressCallback({});
   _DirtyTrackingValid = false;
 
   return 0;
@@ -2202,12 +2208,11 @@ int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
 
   _UseVulkan = true;
 
-  std::string err;
-  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err) )
-  {
-    std::cerr << "TetrisGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
-    return 1;
-  }
+  auto subRange = [&]( float iStart, float iEnd ) {
+    return [&ioContext, iStart, iEnd]( float iLocalPct, const char * iMsg ) {
+      ioContext.ReportInitProgress(iStart + ( iEnd - iStart ) * std::clamp(iLocalPct, 0.0f, 1.0f), iMsg);
+    };
+  };
 
   ImGuiIO & io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -2218,18 +2223,18 @@ int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
   _Hud.SetNetSession(&_NetSession);
   _Hud.SetAudioEngine(&_Audio);
 
-  GLFWwindow * win = _MainWindow.get();
-  ImGui_ImplGlfw_RestoreCallbacks(win);
-  glfwSetWindowUserPointer(win, this);
-  glfwSetKeyCallback(win, KeyCallback);
-  glfwSetMouseButtonCallback(win, MouseButtonCallback);
-  glfwSetScrollCallback(win, MouseScrollCallback);
-  glfwSetFramebufferSizeCallback(win, FramebufferSizeCallback);
-  ImGui_ImplGlfw_InstallCallbacks(win);
+  std::string err;
+  if ( !_VkBridge.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, ioContext._GpuSwapchain->GetFormat(), &err, subRange(0.05f, 0.25f)) )
+  {
+    std::cerr << "TetrisGameApp::OnInitVulkan: VulkanSceneBridge failed: " << err << std::endl;
+    return 1;
+  }
 
+  ioContext.ReportInitProgress(0.28f, "Building 3D arena & loading environment...");
   if ( 0 != InitializeScene() )
     return 1;
 
+  ioContext.ReportInitProgress(0.42f, "Initializing audio...");
   _Audio.Initialize();
   InitializeSoundBank();
 
@@ -2242,8 +2247,21 @@ int TetrisGameApp::OnInitVulkan( Framework::AppContext & ioContext )
       SetFullscreen( true );
   }
 
-  if ( 0 != InitializeRenderer() )
+  if ( 0 != InitializeRenderer(subRange(0.48f, 0.88f)) )
     return 1;
+
+  ioContext.ReportInitProgress(0.90f, "Uploading scene & building ray tracing structures...");
+  if ( _Renderer )
+    _Renderer->Update();
+
+  GLFWwindow * win = _MainWindow.get();
+  ImGui_ImplGlfw_RestoreCallbacks(win);
+  glfwSetWindowUserPointer(win, this);
+  glfwSetKeyCallback(win, KeyCallback);
+  glfwSetMouseButtonCallback(win, MouseButtonCallback);
+  glfwSetScrollCallback(win, MouseScrollCallback);
+  glfwSetFramebufferSizeCallback(win, FramebufferSizeCallback);
+  ImGui_ImplGlfw_InstallCallbacks(win);
 
   SyncFramebufferResolution(true);
   _LastTime = glfwGetTime();

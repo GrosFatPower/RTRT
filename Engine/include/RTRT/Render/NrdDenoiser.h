@@ -61,10 +61,13 @@ public:
 
 private:
 
+  static constexpr uint32_t kParamRingSize = 4u;
+
   Gpu::Device *       _Device      = nullptr;
   bool                _Initialized = false;
   Gpu::PipelineHandle _DenoisePipeline;
-  Gpu::BufferHandle   _ParamsBuffer;
+  Gpu::BufferHandle   _ParamsBuffers[kParamRingSize];
+  uint32_t            _ParamRingIndex = 0u;
 };
 
 } // namespace RTRT::Render

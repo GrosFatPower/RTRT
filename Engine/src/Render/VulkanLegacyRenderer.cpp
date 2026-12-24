@@ -34,29 +34,38 @@ VulkanSceneBridge::~VulkanSceneBridge()
 }
 
 bool VulkanSceneBridge::Initialize(
-  Gpu::Device &        iDevice,
-  Gpu::SlangCompiler * iCompiler,
-  Gpu::Format          iSwapchainFormat,
-  std::string *        oError )
+  Gpu::Device &                iDevice,
+  Gpu::SlangCompiler *         iCompiler,
+  Gpu::Format                  iSwapchainFormat,
+  std::string *                oError,
+  const InitProgressCallback & iProgress )
 {
+  auto report = [&]( float iPct, const char * iMsg ) {
+    if ( iProgress )
+      iProgress(iPct, iMsg);
+  };
+
   Shutdown();
 
   _Device          = &iDevice;
   _Compiler        = iCompiler;
   _SwapchainFormat = iSwapchainFormat;
 
+  report(0.0f, "Initializing GPU scene resources...");
   if ( !_GpuScene.Initialize(iDevice, iCompiler, oError) )
   {
     Shutdown();
     return false;
   }
 
+  report(0.35f, "Initializing ray tracing acceleration...");
   if ( !_Accel.Initialize(iDevice, oError) )
   {
     Shutdown();
     return false;
   }
 
+  report(0.65f, "Compiling ocean simulation shaders...");
   std::string oceanErr;
   if ( !_Ocean.Initialize(iDevice, iCompiler, &oceanErr) )
     std::cerr << "VulkanSceneBridge: OceanSimulation initialization failed (falling back to flat water): " << oceanErr << std::endl;
@@ -158,12 +167,18 @@ int VulkanDeferredRenderer::Initialize()
     return 1;
 
   std::string err;
-  if ( !_Pipeline.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), &err, _Bridge.GetSwapchainFormat()) )
+  auto pipeProgress = [this]( float iPct, const char * iMsg ) {
+    if ( _InitProgress )
+      _InitProgress(iPct * 0.90f, iMsg);
+  };
+  if ( !_Pipeline.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), &err, _Bridge.GetSwapchainFormat(), pipeProgress) )
   {
     std::cerr << "VulkanDeferredRenderer::Initialize failed: " << err << std::endl;
     return 1;
   }
 
+  if ( _InitProgress )
+    _InitProgress(0.92f, "Initializing upscaler...");
   _Dlss.Initialize(*_Bridge.GetDevice(), 0u);
   _LastDlssMode = DlssMode::Off;
   _DirtyStates  = 0xFFFFFFFFul;
@@ -446,12 +461,18 @@ int VulkanPathTracerRenderer::Initialize()
     return 1;
 
   std::string err;
-  if ( !_Pipeline.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), &err, _Bridge.GetSwapchainFormat()) )
+  auto pipeProgress = [this]( float iPct, const char * iMsg ) {
+    if ( _InitProgress )
+      _InitProgress(iPct * 0.85f, iMsg);
+  };
+  if ( !_Pipeline.Initialize(*_Bridge.GetDevice(), _Bridge.GetCompiler(), &err, _Bridge.GetSwapchainFormat(), pipeProgress) )
   {
     std::cerr << "VulkanPathTracerRenderer::Initialize failed: " << err << std::endl;
     return 1;
   }
 
+  if ( _InitProgress )
+    _InitProgress(0.88f, "Initializing upscaler...");
   _Dlss.Initialize(*_Bridge.GetDevice(), 1u);
   _LastDlssMode            = DlssMode::Off;
   _LastDlssRr              = true;

@@ -4,6 +4,7 @@
 #include <RTRT/Gpu/GpuTypes.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 struct GLFWwindow;
@@ -38,6 +39,16 @@ struct AppContext
   Gpu::SlangCompiler *        _SlangCompiler       = nullptr;
   Gpu::TextureHandle          _SwapchainImage;
   uint32_t                    _SwapchainImageIndex = 0u;
+
+  // Populated by AppHost during IApplication::OnInit() to display loading progress.
+  using InitProgressCallback = std::function<void( float iProgress, const char * iStatus )>;
+  InitProgressCallback        _ReportInitProgress;
+
+  void ReportInitProgress( float iProgress, const char * iStatus ) const
+  {
+    if ( _ReportInitProgress )
+      _ReportInitProgress(iProgress, iStatus);
+  }
 };
 
 // ----------------------------------------------------------------------------

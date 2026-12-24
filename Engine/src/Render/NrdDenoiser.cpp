@@ -94,12 +94,16 @@ bool NrdDenoiser::Initialize( Gpu::Device & iDevice, Gpu::SlangCompiler * iCompi
   bufDesc._Size        = sizeof(HybridDenoiserParamsGpu);
   bufDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
   bufDesc._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
-  _ParamsBuffer = _Device->CreateBuffer(bufDesc);
-  if ( !_ParamsBuffer.IsValid() )
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
   {
-    Shutdown();
-    return false;
+    _ParamsBuffers[i] = _Device->CreateBuffer(bufDesc);
+    if ( !_ParamsBuffers[i].IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
   }
+  _ParamRingIndex = 0u;
 
   _Initialized = true;
   return true;
@@ -111,10 +115,15 @@ void NrdDenoiser::Shutdown()
   {
     _Device->WaitIdle();
     if ( _DenoisePipeline.IsValid() ) _Device->DestroyPipeline(_DenoisePipeline);
-    if ( _ParamsBuffer.IsValid() )    _Device->DestroyBuffer(_ParamsBuffer);
+    for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+    {
+      if ( _ParamsBuffers[i].IsValid() ) _Device->DestroyBuffer(_ParamsBuffers[i]);
+    }
   }
   _DenoisePipeline = Gpu::PipelineHandle::Invalid();
-  _ParamsBuffer    = Gpu::BufferHandle::Invalid();
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+    _ParamsBuffers[i] = Gpu::BufferHandle::Invalid();
+  _ParamRingIndex  = 0u;
   _Device          = nullptr;
   _Initialized     = false;
 }
@@ -146,10 +155,14 @@ void NrdDenoiser::RecordDenoise( Gpu::RenderGraph & ioGraph, const NrdDenoiserIn
   params._SpecularReflInAddr  = iInputs._SpecularReflIn.IsValid()  ? _Device->GetBufferDeviceAddress(iInputs._SpecularReflIn)  : 0u;
   params._SpecularReflOutAddr = iInputs._SpecularReflOut.IsValid() ? _Device->GetBufferDeviceAddress(iInputs._SpecularReflOut) : 0u;
 
-  _Device->UploadBuffer(_ParamsBuffer, &params, sizeof(params));
+  const uint32_t ringSlot = _ParamRingIndex;
+  _ParamRingIndex = ( _ParamRingIndex + 1u ) % kParamRingSize;
+  const Gpu::BufferHandle paramsBuf = _ParamsBuffers[ringSlot];
+
+  _Device->UploadBuffer(paramsBuf, &params, sizeof(params));
 
   HybridDenoiserPush push;
-  push._ParamsAddr = _Device->GetBufferDeviceAddress(_ParamsBuffer);
+  push._ParamsAddr = _Device->GetBufferDeviceAddress(paramsBuf);
 
   std::vector<Gpu::PassResourceAccess> accesses;
   accesses.push_back(Gpu::PassResourceAccess::ReadTexture(iInputs._NormalRoughTexture,   Gpu::ResourceState::ShaderRead));

@@ -50,6 +50,7 @@ public:
 private:
   bool InitializeWindowAndContext();
   bool InitializeVulkanBackend();
+  void RenderLoadingFrame( float iProgress, const char * iStatus );
   void ShutdownVulkanBackend();
   void ShutdownWindowAndContext();
 

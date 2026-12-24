@@ -220,11 +220,17 @@ DeferredPipeline::~DeferredPipeline()
 }
 
 bool DeferredPipeline::Initialize(
-  Gpu::Device &        iDevice,
-  Gpu::SlangCompiler * iCompiler,
-  std::string *        oError,
-  Gpu::Format          iOutputFormat )
+  Gpu::Device &                iDevice,
+  Gpu::SlangCompiler *         iCompiler,
+  std::string *                oError,
+  Gpu::Format                  iOutputFormat,
+  const InitProgressCallback & iProgress )
 {
+  auto report = [&]( float iPct, const char * iMsg ) {
+    if ( iProgress )
+      iProgress(iPct, iMsg);
+  };
+
   if ( !iDevice.IsInitialized() )
   {
     if ( oError )
@@ -248,6 +254,7 @@ bool DeferredPipeline::Initialize(
   const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/Deferred" };
 
   // 1. G-Buffer MRT Pipeline
+  report(0.0f, "Compiling G-Buffer shaders...");
   {
     const auto vs = compiler->CompileFile("Shaders/Slang/Deferred/GBuffer.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto fs = compiler->CompileFile("Shaders/Slang/Deferred/GBuffer.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
@@ -286,6 +293,7 @@ bool DeferredPipeline::Initialize(
   }
 
   // 2. Deferred PBR Lighting Pipeline
+  report(0.15f, "Compiling deferred lighting shaders...");
   {
     const auto vs = compiler->CompileFile("Shaders/Slang/Deferred/Lighting.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto fs = compiler->CompileFile("Shaders/Slang/Deferred/Lighting.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
@@ -317,6 +325,7 @@ bool DeferredPipeline::Initialize(
   }
 
   // 3. Forward Transparency & Dielectric Glass Reflection Pipelines (Dual-RT)
+  report(0.30f, "Compiling transparency shaders...");
   auto compileTransparentPipe = [&]( bool iHw, Gpu::PipelineHandle & oPipe ) -> bool {
     const std::vector<Gpu::SlangMacro> macros = {
       { "USE_HW_RAY_QUERY", iHw ? "1" : "0" }
@@ -364,6 +373,7 @@ bool DeferredPipeline::Initialize(
   }
 
   // 4. Post-Process Pipeline
+  report(0.45f, "Compiling post-process shaders...");
   {
     const auto vs = compiler->CompileFile("Shaders/Slang/Deferred/PostProcess.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto fs = compiler->CompileFile("Shaders/Slang/Deferred/PostProcess.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
@@ -395,6 +405,7 @@ bool DeferredPipeline::Initialize(
   }
 
   // 4. Dual-RT Hybrid Compute Pipelines (Shadows + GI/Reflections) + NrdDenoiser
+  report(0.55f, "Compiling hybrid ray tracing shaders...");
   auto compileRtCompute = [&]( const char * iFile, bool iHw, Gpu::PipelineHandle & oPipe ) -> bool {
     const auto res = compiler->CompileFile(
       iFile,
@@ -432,6 +443,7 @@ bool DeferredPipeline::Initialize(
     }
   }
 
+  report(0.75f, "Compiling denoiser shaders...");
   if ( !_Denoiser.Initialize(*_Device, compiler, oError) )
   {
     Shutdown();
@@ -447,13 +459,18 @@ bool DeferredPipeline::Initialize(
     return _Device->CreateBuffer(d);
   };
 
-  _CameraBuffer            = makeCpuBuffer(sizeof(DeferredCameraGpu));
-  _BvhAddrBuffer           = makeCpuBuffer(sizeof(GpuComputeBvhAddresses));
-  _ShadowParamsBuffer      = makeCpuBuffer(sizeof(HybridShadowParamsGpu));
-  _GiReflParamsBuffer      = makeCpuBuffer(sizeof(HybridGiReflParamsGpu));
-  _TransparentParamsBuffer = makeCpuBuffer(sizeof(TransparentParamsGpu));
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+  {
+    _CameraBuffers[i]            = makeCpuBuffer(sizeof(DeferredCameraGpu));
+    _BvhAddrBuffers[i]           = makeCpuBuffer(sizeof(GpuComputeBvhAddresses));
+    _ShadowParamsBuffers[i]      = makeCpuBuffer(sizeof(HybridShadowParamsGpu));
+    _GiReflParamsBuffers[i]      = makeCpuBuffer(sizeof(HybridGiReflParamsGpu));
+    _TransparentParamsBuffers[i] = makeCpuBuffer(sizeof(TransparentParamsGpu));
+  }
+  _ParamRingIndex = 0u;
 
   // 5b. Ocean Water Copy + Displaced Grid Pipelines
+  report(0.88f, "Compiling ocean water shaders...");
   {
     const auto copyVs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "CopyVSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto copyFs = compiler->CompileFile("Shaders/Slang/Deferred/OceanWater.slang", "CopyFSMain", Gpu::ShaderStage::Fragment, searchPaths);
@@ -492,7 +509,8 @@ bool DeferredPipeline::Initialize(
     obd._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress | Gpu::BufferUsage::TransferDst;
     obd._MemoryUsage = Gpu::MemoryUsage::CpuToGpu;
     obd._DebugName   = "Deferred_OceanParams";
-    _OceanParamsBuffer = _Device->CreateBuffer(obd);
+    for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+      _OceanParamsBuffers[i] = _Device->CreateBuffer(obd);
   }
 
   Gpu::SamplerDesc sampDesc;
@@ -504,7 +522,11 @@ bool DeferredPipeline::Initialize(
   sampDesc._AddressW  = Gpu::AddressMode::ClampToEdge;
   _PointSampler = _Device->CreateSampler(sampDesc);
 
-  if ( !_CameraBuffer.IsValid() || !_PointSampler.IsValid() )
+  bool cameraBufsValid = true;
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+    cameraBufsValid = cameraBufsValid && _CameraBuffers[i].IsValid();
+
+  if ( !cameraBufsValid || !_PointSampler.IsValid() )
   {
     Shutdown();
     return false;
@@ -532,12 +554,15 @@ void DeferredPipeline::Shutdown()
     if ( _RtShadowHwPipe.IsValid() )             _Device->DestroyPipeline(_RtShadowHwPipe);
     if ( _RtGiReflComputePipe.IsValid() )        _Device->DestroyPipeline(_RtGiReflComputePipe);
     if ( _RtGiReflHwPipe.IsValid() )             _Device->DestroyPipeline(_RtGiReflHwPipe);
-    if ( _CameraBuffer.IsValid() )               _Device->DestroyBuffer(_CameraBuffer);
-    if ( _BvhAddrBuffer.IsValid() )              _Device->DestroyBuffer(_BvhAddrBuffer);
-    if ( _ShadowParamsBuffer.IsValid() )         _Device->DestroyBuffer(_ShadowParamsBuffer);
-    if ( _GiReflParamsBuffer.IsValid() )         _Device->DestroyBuffer(_GiReflParamsBuffer);
-    if ( _TransparentParamsBuffer.IsValid() )    _Device->DestroyBuffer(_TransparentParamsBuffer);
-    if ( _OceanParamsBuffer.IsValid() )          _Device->DestroyBuffer(_OceanParamsBuffer);
+    for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+    {
+      if ( _CameraBuffers[i].IsValid() )            _Device->DestroyBuffer(_CameraBuffers[i]);
+      if ( _BvhAddrBuffers[i].IsValid() )           _Device->DestroyBuffer(_BvhAddrBuffers[i]);
+      if ( _ShadowParamsBuffers[i].IsValid() )      _Device->DestroyBuffer(_ShadowParamsBuffers[i]);
+      if ( _GiReflParamsBuffers[i].IsValid() )      _Device->DestroyBuffer(_GiReflParamsBuffers[i]);
+      if ( _TransparentParamsBuffers[i].IsValid() ) _Device->DestroyBuffer(_TransparentParamsBuffers[i]);
+      if ( _OceanParamsBuffers[i].IsValid() )       _Device->DestroyBuffer(_OceanParamsBuffers[i]);
+    }
     if ( _ShadowRawBuffer.IsValid() )            _Device->DestroyBuffer(_ShadowRawBuffer);
     if ( _ShadowDenoisedBuffer.IsValid() )       _Device->DestroyBuffer(_ShadowDenoisedBuffer);
     if ( _DiffuseGiRawBuffer.IsValid() )         _Device->DestroyBuffer(_DiffuseGiRawBuffer);
@@ -558,12 +583,16 @@ void DeferredPipeline::Shutdown()
   _RtShadowHwPipe             = Gpu::PipelineHandle::Invalid();
   _RtGiReflComputePipe        = Gpu::PipelineHandle::Invalid();
   _RtGiReflHwPipe             = Gpu::PipelineHandle::Invalid();
-  _CameraBuffer               = Gpu::BufferHandle::Invalid();
-  _BvhAddrBuffer              = Gpu::BufferHandle::Invalid();
-  _ShadowParamsBuffer         = Gpu::BufferHandle::Invalid();
-  _GiReflParamsBuffer         = Gpu::BufferHandle::Invalid();
-  _TransparentParamsBuffer    = Gpu::BufferHandle::Invalid();
-  _OceanParamsBuffer          = Gpu::BufferHandle::Invalid();
+  for ( uint32_t i = 0u; i < kParamRingSize; ++i )
+  {
+    _CameraBuffers[i]            = Gpu::BufferHandle::Invalid();
+    _BvhAddrBuffers[i]           = Gpu::BufferHandle::Invalid();
+    _ShadowParamsBuffers[i]      = Gpu::BufferHandle::Invalid();
+    _GiReflParamsBuffers[i]      = Gpu::BufferHandle::Invalid();
+    _TransparentParamsBuffers[i] = Gpu::BufferHandle::Invalid();
+    _OceanParamsBuffers[i]       = Gpu::BufferHandle::Invalid();
+  }
+  _ParamRingIndex              = 0u;
   _ShadowRawBuffer            = Gpu::BufferHandle::Invalid();
   _ShadowDenoisedBuffer       = Gpu::BufferHandle::Invalid();
   _DiffuseGiRawBuffer         = Gpu::BufferHandle::Invalid();
@@ -640,6 +669,16 @@ void DeferredPipeline::RecordFrame(
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
 
+  const uint32_t ringSlot = _ParamRingIndex;
+  _ParamRingIndex = ( _ParamRingIndex + 1u ) % kParamRingSize;
+
+  const Gpu::BufferHandle cameraBuf            = _CameraBuffers[ringSlot];
+  const Gpu::BufferHandle bvhAddrBuf           = _BvhAddrBuffers[ringSlot];
+  const Gpu::BufferHandle shadowParamsBuf      = _ShadowParamsBuffers[ringSlot];
+  const Gpu::BufferHandle giReflParamsBuf      = _GiReflParamsBuffers[ringSlot];
+  const Gpu::BufferHandle transparentParamsBuf = _TransparentParamsBuffers[ringSlot];
+  const Gpu::BufferHandle oceanParamsBuf       = _OceanParamsBuffers[ringSlot];
+
   const GpuSceneAddresses & addr = iScene.GetAddresses();
 
   DeferredCameraGpu camGpu;
@@ -664,7 +703,7 @@ void DeferredPipeline::RecordFrame(
   camGpu._ShowLights         = iCamera._ShowLights ? 1u : 0u;
   const bool hasUnjittered   = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) );
   camGpu._UnjitteredViewProj = hasUnjittered ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
-  _Device->UploadBuffer(_CameraBuffer, &camGpu, sizeof(camGpu));
+  _Device->UploadBuffer(cameraBuf, &camGpu, sizeof(camGpu));
 
   iScene.RecordSkinningPasses(ioGraph);
 
@@ -683,7 +722,7 @@ void DeferredPipeline::RecordFrame(
     && iOcean->IsInitialized()
     && _OceanCopyPipeline.IsValid()
     && _OceanWaterPipeline.IsValid()
-    && _OceanParamsBuffer.IsValid()
+    && oceanParamsBuf.IsValid()
     && iOcean->RecordUpdate(ioGraph, *activeWater);
 
   auto makeTargetDesc = [&]( Gpu::Format iFmt, Gpu::TextureUsage iUsage, const char * iName ) {
@@ -703,7 +742,7 @@ void DeferredPipeline::RecordFrame(
   const Gpu::TextureHandle rtDepth         = ioGraph.CreateTransientTexture(*_Device, "GBufferDepth",         makeTargetDesc(Gpu::Format::D32Float,    Gpu::TextureUsage::DepthStencilAttachment, "GBufferDepth"));
   const Gpu::TextureHandle rtHdr           = ioGraph.CreateTransientTexture(*_Device, "DeferredHDR",          makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "DeferredHDR"));
 
-  const uint64_t cameraAddr      = _Device->GetBufferDeviceAddress(_CameraBuffer);
+  const uint64_t cameraAddr      = _Device->GetBufferDeviceAddress(cameraBuf);
   const uint32_t pointSamplerIdx = _Device->GetBindlessSamplerIndex(_PointSampler);
 
   const std::vector<GpuInstanceData> & cpuInstances = iScene.GetCpuInstances();
@@ -835,8 +874,8 @@ void DeferredPipeline::RecordFrame(
       iAccel->EnsureComputeBvh(iScene);
 
     const GpuComputeBvhAddresses bvhAddr = iAccel->GetComputeBvhAddresses();
-    _Device->UploadBuffer(_BvhAddrBuffer, &bvhAddr, sizeof(bvhAddr));
-    bvhBufAddr = _Device->GetBufferDeviceAddress(_BvhAddrBuffer);
+    _Device->UploadBuffer(bvhAddrBuf, &bvhAddr, sizeof(bvhAddr));
+    bvhBufAddr = _Device->GetBufferDeviceAddress(bvhAddrBuf);
   }
 
   // Optional Hybrid RT Passes (Shadows + Reflections + NrdDenoiser)
@@ -875,9 +914,9 @@ void DeferredPipeline::RecordFrame(
       sp._LightsAddr        = addr._LightsAddr;
       sp._BvhAddr           = bvhBufAddr;
       sp._ShadowOutAddr     = _Device->GetBufferDeviceAddress(_ShadowRawBuffer);
-      _Device->UploadBuffer(_ShadowParamsBuffer, &sp, sizeof(sp));
+      _Device->UploadBuffer(shadowParamsBuf, &sp, sizeof(sp));
 
-      ParamsAddrPush push { _Device->GetBufferDeviceAddress(_ShadowParamsBuffer) };
+      ParamsAddrPush push { _Device->GetBufferDeviceAddress(shadowParamsBuf) };
       const Gpu::PipelineHandle pipe = useHw ? _RtShadowHwPipe : _RtShadowComputePipe;
 
       ioGraph.AddComputePass(
@@ -925,9 +964,9 @@ void DeferredPipeline::RecordFrame(
       gp._BvhAddr            = bvhBufAddr;
       gp._DiffuseGiOutAddr   = _Device->GetBufferDeviceAddress(_DiffuseGiRawBuffer);
       gp._SpecularReflOutAddr = _Device->GetBufferDeviceAddress(_SpecularReflRawBuffer);
-      _Device->UploadBuffer(_GiReflParamsBuffer, &gp, sizeof(gp));
+      _Device->UploadBuffer(giReflParamsBuf, &gp, sizeof(gp));
 
-      ParamsAddrPush push { _Device->GetBufferDeviceAddress(_GiReflParamsBuffer) };
+      ParamsAddrPush push { _Device->GetBufferDeviceAddress(giReflParamsBuf) };
       const Gpu::PipelineHandle pipe = useHw ? _RtGiReflHwPipe : _RtGiReflComputePipe;
 
       ioGraph.AddComputePass(
@@ -1090,9 +1129,9 @@ void DeferredPipeline::RecordFrame(
       op._RefractionStrength = ws._RefractionStrength;
 
       op._SceneColorTexIdx = _Device->GetBindlessTextureIndex(rtOpaqueColor);
-      _Device->UploadBuffer(_OceanParamsBuffer, &op, sizeof(op));
+      _Device->UploadBuffer(oceanParamsBuf, &op, sizeof(op));
 
-      const uint64_t opAddr = _Device->GetBufferDeviceAddress(_OceanParamsBuffer);
+      const uint64_t opAddr = _Device->GetBufferDeviceAddress(oceanParamsBuf);
       const uint32_t hdrTexIdx = _Device->GetBindlessTextureIndex(rtHdr);
       const Gpu::PipelineHandle copyPipe   = _OceanCopyPipeline;
       const Gpu::PipelineHandle oceanPipe  = _OceanWaterPipeline;
@@ -1152,7 +1191,7 @@ void DeferredPipeline::RecordFrame(
   }
 
   // Pass 2b: Forward Transparency & Dielectric Glass Reflection Pass (back-to-front over rtHdr)
-  if ( !transparentOrder.empty() && _TransparentParamsBuffer.IsValid() )
+  if ( !transparentOrder.empty() && transparentParamsBuf.IsValid() )
   {
     TransparentParamsGpu tp;
     tp._VerticesAddr      = addr._VerticesAddr;
@@ -1164,9 +1203,9 @@ void DeferredPipeline::RecordFrame(
     tp._BvhAddr           = bvhBufAddr;
     tp._LightCount        = addr._LightCount;
     tp._DefaultSamplerIdx = addr._DefaultSamplerIdx;
-    _Device->UploadBuffer(_TransparentParamsBuffer, &tp, sizeof(tp));
+    _Device->UploadBuffer(transparentParamsBuf, &tp, sizeof(tp));
 
-    const uint64_t tpAddr = _Device->GetBufferDeviceAddress(_TransparentParamsBuffer);
+    const uint64_t tpAddr = _Device->GetBufferDeviceAddress(transparentParamsBuf);
     const Gpu::PipelineHandle pipe = ( useHwRt && _TransparentHwPipe.IsValid() )
       ? _TransparentHwPipe
       : _TransparentComputePipe;

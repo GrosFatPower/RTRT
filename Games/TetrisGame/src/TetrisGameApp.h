@@ -109,7 +109,7 @@ protected:
 
 protected:
   int InitializeScene();
-  int InitializeRenderer();
+  int InitializeRenderer( const Framework::AppContext::InitProgressCallback & iProgress = {} );
   void InitializeSoundBank();
 
   int ProcessInput();

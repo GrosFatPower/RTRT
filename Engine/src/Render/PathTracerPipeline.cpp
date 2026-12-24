@@ -207,11 +207,17 @@ PathTracerPipeline::~PathTracerPipeline()
 }
 
 bool PathTracerPipeline::Initialize(
-  Gpu::Device &        iDevice,
-  Gpu::SlangCompiler * iCompiler,
-  std::string *        oError,
-  Gpu::Format          iPresentFormat )
+  Gpu::Device &                iDevice,
+  Gpu::SlangCompiler *         iCompiler,
+  std::string *                oError,
+  Gpu::Format                  iPresentFormat,
+  const InitProgressCallback & iProgress )
 {
+  auto report = [&]( float iPct, const char * iMsg ) {
+    if ( iProgress )
+      iProgress(iPct, iMsg);
+  };
+
   if ( !iDevice.IsInitialized() )
   {
     if ( oError )
@@ -234,6 +240,7 @@ bool PathTracerPipeline::Initialize(
   const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/PathTracer" };
 
   // 1. Always compile permanent ComputeBvhTracer variant
+  report(0.0f, "Compiling path tracer shaders (Compute BVH)...");
   {
     const auto compRes = compiler->CompileFile(
       "Shaders/Slang/PathTracer/PathTraceCompute.slang",
@@ -265,6 +272,7 @@ bool PathTracerPipeline::Initialize(
   // 2. Compile HwRayQueryTracer variant when GPU supports VK_KHR_ray_query
   if ( _Device->GetFeatures()._HasHardwareRayQuery )
   {
+    report(0.28f, "Compiling path tracer shaders (Hardware RT)...");
     const auto hwRes = compiler->CompileFile(
       "Shaders/Slang/PathTracer/PathTraceCompute.slang",
       "CSMain",
@@ -293,6 +301,7 @@ bool PathTracerPipeline::Initialize(
   }
 
   // 3. Real-time GPU Denoiser pipeline (DenoiseCompute.slang)
+  report(0.55f, "Compiling path tracer denoiser...");
   {
     const auto denoiseRes = compiler->CompileFile(
       "Shaders/Slang/PathTracer/DenoiseCompute.slang",
@@ -321,6 +330,7 @@ bool PathTracerPipeline::Initialize(
   }
 
   // 4. Fullscreen GPU presentation pipeline (PresentAccum.slang)
+  report(0.72f, "Compiling path tracer presentation...");
   {
     const auto vs = compiler->CompileFile("Shaders/Slang/PathTracer/PresentAccum.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto fs = compiler->CompileFile("Shaders/Slang/PathTracer/PresentAccum.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
@@ -353,6 +363,7 @@ bool PathTracerPipeline::Initialize(
   // 5. Optional DLSS AOV Pack + Texture Present pipelines (compiled only when GPU supports DLSS)
   if ( _Device->GetFeatures()._HasDlssSr || _Device->GetFeatures()._HasDlssRr )
   {
+    report(0.85f, "Compiling DLSS guide shaders...");
     const auto packVs = compiler->CompileFile("Shaders/Slang/PathTracer/PackDlssGuides.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
     const auto packFs = compiler->CompileFile("Shaders/Slang/PathTracer/PackDlssGuides.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
     if ( packVs._Success && packFs._Success )

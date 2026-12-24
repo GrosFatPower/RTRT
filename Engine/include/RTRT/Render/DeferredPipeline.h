@@ -15,6 +15,7 @@
 #include "MathUtil.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -73,11 +74,14 @@ public:
   DeferredPipeline( const DeferredPipeline & ) = delete;
   DeferredPipeline & operator=( const DeferredPipeline & ) = delete;
 
+  using InitProgressCallback = std::function<void( float, const char * )>;
+
   bool Initialize(
-    Gpu::Device &        iDevice,
-    Gpu::SlangCompiler * iCompiler     = nullptr,
-    std::string *        oError        = nullptr,
-    Gpu::Format          iOutputFormat = Gpu::Format::RGBA8Unorm );
+    Gpu::Device &                iDevice,
+    Gpu::SlangCompiler *         iCompiler     = nullptr,
+    std::string *                oError        = nullptr,
+    Gpu::Format                  iOutputFormat = Gpu::Format::RGBA8Unorm,
+    const InitProgressCallback & iProgress     = {} );
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 
@@ -143,12 +147,15 @@ private:
   Gpu::PipelineHandle          _RtGiReflComputePipe;
   Gpu::PipelineHandle          _RtGiReflHwPipe;
 
-  Gpu::BufferHandle            _CameraBuffer;
-  Gpu::BufferHandle            _BvhAddrBuffer;
-  Gpu::BufferHandle            _ShadowParamsBuffer;
-  Gpu::BufferHandle            _GiReflParamsBuffer;
-  Gpu::BufferHandle            _TransparentParamsBuffer;
-  Gpu::BufferHandle            _OceanParamsBuffer;
+  static constexpr uint32_t    kParamRingSize = 4u;
+
+  Gpu::BufferHandle            _CameraBuffers[kParamRingSize];
+  Gpu::BufferHandle            _BvhAddrBuffers[kParamRingSize];
+  Gpu::BufferHandle            _ShadowParamsBuffers[kParamRingSize];
+  Gpu::BufferHandle            _GiReflParamsBuffers[kParamRingSize];
+  Gpu::BufferHandle            _TransparentParamsBuffers[kParamRingSize];
+  Gpu::BufferHandle            _OceanParamsBuffers[kParamRingSize];
+  uint32_t                     _ParamRingIndex = 0u;
 
   Gpu::BufferHandle            _ShadowRawBuffer;
   Gpu::BufferHandle            _ShadowDenoisedBuffer;

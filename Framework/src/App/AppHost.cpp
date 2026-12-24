@@ -69,7 +69,7 @@ bool AppHost::InitializeWindowAndContext()
   _GlfwInitialized = true;
 
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  glfwWindowHint(GLFW_VISIBLE, _Config._Visible ? GLFW_TRUE : GLFW_FALSE);
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 
   GLFWwindow * rawWindow = glfwCreateWindow(_Config._Width, _Config._Height, _Config._Title.c_str(), nullptr, nullptr);
   if ( !rawWindow )
@@ -94,7 +94,185 @@ bool AppHost::InitializeWindowAndContext()
     return false;
   }
 
+  if ( _Config._Visible )
+  {
+    glfwShowWindow(rawWindow);
+    glfwGetFramebufferSize(rawWindow, &_Context._Width, &_Context._Height);
+    RenderLoadingFrame(0.02f, "Initializing graphics context...");
+  }
+
   return true;
+}
+
+// ----------------------------------------------------------------------------
+// RenderLoadingFrame
+// Renders a lightweight ImGui progress overlay during OnInit so the window
+// stays responsive and displays initialization progress.
+// ----------------------------------------------------------------------------
+void AppHost::RenderLoadingFrame( float iProgress, const char * iStatus )
+{
+#if ( defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN ) || ( defined(RTRT_HAS_METAL) && RTRT_HAS_METAL )
+  if ( !_Config._Visible || !_ImGuiVulkanInitialized || !_GpuSwapchain || !_Context._Window || _Context._ShouldQuit )
+    return;
+
+  glfwPollEvents();
+  if ( glfwWindowShouldClose(_Context._Window.get()) )
+  {
+    _Context._ShouldQuit = true;
+    return;
+  }
+
+  glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
+  if ( ( _Context._Width <= 0 ) || ( _Context._Height <= 0 ) )
+    return;
+
+  _GpuSwapchain->WaitForCurrentFrame();
+
+  if ( ( static_cast<uint32_t>(_Context._Width) != _GpuSwapchain->GetWidth() )
+    || ( static_cast<uint32_t>(_Context._Height) != _GpuSwapchain->GetHeight() ) )
+  {
+    _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
+  }
+
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  ImGui_ImplVulkan_NewFrame();
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+  AppHostMetal_NewFrameImGui(_GpuSwapchain->GetNativePixelFormat());
+#endif
+  ImGui_ImplGlfw_NewFrame();
+  ImGui::NewFrame();
+
+  const float progress = std::clamp(iProgress, 0.0f, 1.0f);
+  const char * statusText = ( iStatus && iStatus[0] ) ? iStatus : "Loading...";
+
+  const ImGuiViewport * viewport = ImGui::GetMainViewport();
+  const ImVec2 vpPos  = viewport->Pos;
+  const ImVec2 vpSize = viewport->Size;
+
+  ImGui::SetNextWindowPos(vpPos);
+  ImGui::SetNextWindowSize(vpSize);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f, 0.065f, 0.095f, 1.0f));
+
+  const ImGuiWindowFlags flags =
+    ImGuiWindowFlags_NoDecoration |
+    ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoResize |
+    ImGuiWindowFlags_NoSavedSettings |
+    ImGuiWindowFlags_NoBringToFrontOnFocus |
+    ImGuiWindowFlags_NoInputs;
+
+  if ( ImGui::Begin("##RTRT_LoadingScreen", nullptr, flags) )
+  {
+    ImDrawList * drawList = ImGui::GetWindowDrawList();
+
+    const float barWidth  = std::clamp(vpSize.x * 0.42f, 280.0f, 520.0f);
+    const float barHeight = 14.0f;
+    const float centerX   = vpPos.x + vpSize.x * 0.5f;
+    const float centerY   = vpPos.y + vpSize.y * 0.5f;
+    const float barLeft   = centerX - barWidth * 0.5f;
+    const float barTop    = centerY + 8.0f;
+
+    // Application title
+    ImGui::SetWindowFontScale(1.45f);
+    const ImVec2 titleSize = ImGui::CalcTextSize(_Config._Title.c_str());
+    ImGui::SetCursorScreenPos(ImVec2(centerX - titleSize.x * 0.5f, barTop - 58.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.94f, 0.98f, 1.0f));
+    ImGui::TextUnformatted(_Config._Title.c_str());
+    ImGui::PopStyleColor();
+    ImGui::SetWindowFontScale(1.0f);
+
+    // Status label (left) and percentage (right)
+    char pctBuf[16];
+    std::snprintf(pctBuf, sizeof(pctBuf), "%d%%", static_cast<int>(progress * 100.0f + 0.5f));
+    const ImVec2 pctSize = ImGui::CalcTextSize(pctBuf);
+
+    ImGui::SetCursorScreenPos(ImVec2(barLeft, barTop - 24.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.68f, 0.74f, 0.84f, 1.0f));
+    ImGui::TextUnformatted(statusText);
+    ImGui::SetCursorScreenPos(ImVec2(barLeft + barWidth - pctSize.x, barTop - 24.0f));
+    ImGui::TextUnformatted(pctBuf);
+    ImGui::PopStyleColor();
+
+    // Progress bar track + fill
+    const float rounding = barHeight * 0.5f;
+    const ImVec2 barMin(barLeft, barTop);
+    const ImVec2 barMax(barLeft + barWidth, barTop + barHeight);
+    drawList->AddRectFilled(barMin, barMax, IM_COL32(26, 31, 46, 255), rounding);
+    drawList->AddRect(barMin, barMax, IM_COL32(52, 62, 88, 255), rounding, 0, 1.0f);
+
+    const float fillWidth = barWidth * progress;
+    if ( fillWidth > 1.0f )
+    {
+      const ImVec2 fillMax(barLeft + std::max(fillWidth, barHeight), barTop + barHeight);
+      const ImVec2 clampedMax(std::min(fillMax.x, barMax.x), barMax.y);
+      drawList->AddRectFilled(barMin, clampedMax, IM_COL32(66, 142, 245, 255), rounding);
+    }
+  }
+  ImGui::End();
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(2);
+
+  ImGui::Render();
+
+  uint32_t imageIndex = 0u;
+  bool needsResize = false;
+  if ( _GpuSwapchain->AcquireNextImage(imageIndex, &needsResize) )
+  {
+    _Context._SwapchainImageIndex = imageIndex;
+    _Context._SwapchainImage      = _GpuSwapchain->GetImageTexture(imageIndex);
+
+    _RenderGraph->Reset();
+    _RenderGraph->ImportTexture("SwapchainBackbuffer", _Context._SwapchainImage, Gpu::ResourceState::Undefined);
+
+    const Gpu::TextureHandle backbuffer = _Context._SwapchainImage;
+    const uint32_t scW = _GpuSwapchain->GetWidth();
+    const uint32_t scH = _GpuSwapchain->GetHeight();
+
+    _RenderGraph->AddGraphicsPass(
+      "ImGui_Loading",
+      { Gpu::PassResourceAccess::WriteTexture(backbuffer, Gpu::ResourceState::ColorAttachment) },
+      [backbuffer, scW, scH]( Gpu::CommandList & ioCmd ) {
+        Gpu::RenderPassColorAttachment att;
+        att._Texture = backbuffer;
+        att._LoadOp  = Gpu::LoadOp::Clear;
+        att._StoreOp = Gpu::StoreOp::Store;
+        att._ClearColor[0] = 0.055f;
+        att._ClearColor[1] = 0.065f;
+        att._ClearColor[2] = 0.095f;
+        att._ClearColor[3] = 1.0f;
+
+        ioCmd.BeginRendering(scW, scH, { att });
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle()));
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+        AppHostMetal_RenderImGui(ImGui::GetDrawData(), ioCmd.GetNativeCommandBuffer(), ioCmd.GetNativeRenderEncoder());
+#endif
+        ioCmd.EndRendering();
+      });
+
+    _RenderGraph->Compile();
+
+    bool presentResize = false;
+    _GpuSwapchain->SubmitAndPresent(imageIndex, [&]( Gpu::CommandList & ioCmd ) {
+      _RenderGraph->Execute(*_GpuDevice, ioCmd, true);
+      ioCmd.Barrier(backbuffer, Gpu::ResourceState::ColorAttachment, Gpu::ResourceState::Present);
+    }, &presentResize);
+
+    needsResize = needsResize || presentResize;
+  }
+
+  if ( needsResize )
+  {
+    glfwGetFramebufferSize(_Context._Window.get(), &_Context._Width, &_Context._Height);
+    if ( ( _Context._Width > 0 ) && ( _Context._Height > 0 ) )
+      _GpuSwapchain->Resize(static_cast<uint32_t>(_Context._Width), static_cast<uint32_t>(_Context._Height));
+  }
+#else
+  (void)iProgress;
+  (void)iStatus;
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -279,7 +457,16 @@ int AppHost::Run( IApplication & ioApp )
 
   if ( !ioApp.RunCustomLoop(_Context, exitCode) )
   {
+    _Context._ReportInitProgress = [this]( float iProgress, const char * iStatus ) {
+      RenderLoadingFrame(iProgress, iStatus);
+    };
+
     exitCode = ioApp.OnInit(_Context);
+
+    if ( 0 == exitCode )
+      RenderLoadingFrame(1.0f, "Ready");
+    _Context._ReportInitProgress = nullptr;
+
     if ( 0 == exitCode )
     {
       double prevTime    = glfwGetTime();

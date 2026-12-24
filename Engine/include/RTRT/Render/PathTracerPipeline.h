@@ -14,6 +14,7 @@
 #include "MathUtil.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -90,11 +91,14 @@ public:
   PathTracerPipeline( const PathTracerPipeline & ) = delete;
   PathTracerPipeline & operator=( const PathTracerPipeline & ) = delete;
 
+  using InitProgressCallback = std::function<void( float, const char * )>;
+
   bool Initialize(
-    Gpu::Device &        iDevice,
-    Gpu::SlangCompiler * iCompiler      = nullptr,
-    std::string *        oError         = nullptr,
-    Gpu::Format          iPresentFormat = Gpu::Format::RGBA8Unorm );
+    Gpu::Device &                iDevice,
+    Gpu::SlangCompiler *         iCompiler      = nullptr,
+    std::string *                oError         = nullptr,
+    Gpu::Format                  iPresentFormat = Gpu::Format::RGBA8Unorm,
+    const InitProgressCallback & iProgress      = {} );
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 

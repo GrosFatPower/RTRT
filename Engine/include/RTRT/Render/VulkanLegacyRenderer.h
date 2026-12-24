@@ -15,6 +15,7 @@
 #include "Renderer.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -38,11 +39,14 @@ public:
   VulkanSceneBridge( const VulkanSceneBridge & ) = delete;
   VulkanSceneBridge & operator=( const VulkanSceneBridge & ) = delete;
 
+  using InitProgressCallback = std::function<void( float, const char * )>;
+
   bool Initialize(
-    Gpu::Device &        iDevice,
-    Gpu::SlangCompiler * iCompiler,
-    Gpu::Format          iSwapchainFormat,
-    std::string *        oError = nullptr );
+    Gpu::Device &                iDevice,
+    Gpu::SlangCompiler *         iCompiler,
+    Gpu::Format                  iSwapchainFormat,
+    std::string *                oError    = nullptr,
+    const InitProgressCallback & iProgress = {} );
 
   void ResetScene();
   void Shutdown();
@@ -118,6 +122,9 @@ public:
   void SetRtBackend( RayTraceBackend iBackend ) { _RtBackend = iBackend; }
   RayTraceBackend GetRtBackend() const { return _RtBackend; }
 
+  using InitProgressCallback = std::function<void( float, const char * )>;
+  void SetInitProgressCallback( InitProgressCallback iCallback ) { _InitProgress = std::move(iCallback); }
+
   DeferredPipeline & GetPipeline() { return _Pipeline; }
 
 private:
@@ -133,6 +140,7 @@ private:
   bool                             _PrevValid      = false;
   uint32_t                         _FrameCounter   = 0u;
   mutable std::vector<std::string> _TimingNames;
+  InitProgressCallback             _InitProgress;
 };
 
 // ----------------------------------------------------------------------------
@@ -181,6 +189,9 @@ public:
   void SetRtBackend( RayTraceBackend iBackend );
   RayTraceBackend GetRtBackend() const { return _RtBackend; }
 
+  using InitProgressCallback = std::function<void( float, const char * )>;
+  void SetInitProgressCallback( InitProgressCallback iCallback ) { _InitProgress = std::move(iCallback); }
+
   PathTracerPipeline & GetPipeline() { return _Pipeline; }
 
 private:
@@ -203,6 +214,7 @@ private:
   float               _LastSkyRot               = 0.0f;
   bool                _LastTemporalReproj       = false;
   bool                _InstancesMovedThisFrame  = false;
+  InitProgressCallback _InitProgress;
 };
 
 } // namespace RTRT::Render
