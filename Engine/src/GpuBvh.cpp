@@ -96,7 +96,7 @@ int GpuTLAS::Build( std::vector<Mesh*> & iMeshes, std::vector<MeshInstance> & iM
     if ( !iMeshes[meshInstance._MeshID] )
       continue;
 
-      visibleInstances.push_back(meshInstance);
+    visibleInstances.push_back(meshInstance);
   }
 
   // 1. Compute BVH
@@ -154,7 +154,7 @@ int GpuTLAS::Build( std::vector<Mesh*> & iMeshes, std::vector<MeshInstance> & iM
   const int * PackedInstances = bvh -> GetIndices();
   if ( PackedInstances )
   {
-    for ( int i = 0; i < nbPackedInstance; ++i )
+    for ( size_t i = 0; i < nbPackedInstance; ++i )
     {
       int instanceId = PackedInstances[i];
       _PackedMeshInstances.push_back(visibleInstances[instanceId]);
@@ -281,7 +281,7 @@ int GpuBLAS::Build( Mesh & iMesh )
 
   if ( bvh.triIdx )
   {
-    for ( int i = 0; i < nbPackedTriangles; ++i )
+    for ( size_t i = 0; i < nbPackedTriangles; ++i )
     {
       unsigned int triangleIdx = bvh.triIdx[i];
 
@@ -328,7 +328,7 @@ int GpuBLAS::Build( Mesh & iMesh )
   const int * TrianglesIdx = bvh -> GetIndices();
   if ( TrianglesIdx )
   {
-    for ( int i = 0; i < nbPackedTriangles; ++i )
+    for ( size_t i = 0; i < nbPackedTriangles; ++i )
     {
       int triangleIdx = TrianglesIdx[i];
 

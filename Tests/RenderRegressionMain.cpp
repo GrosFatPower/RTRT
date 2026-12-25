@@ -1,7 +1,6 @@
 #include "RenderTestFramework.h"
 #include "RenderTestOutputUtil.h"
 
-#include "DeferredRenderer.h"
 #include "FpsGame.h"
 #include "FpsGameMap.h"
 #include "Loader.h"
@@ -10,11 +9,18 @@
 #include "Scene.h"
 #include "SoftwareRasterizer.h"
 
+#include <RTRT/Gpu/Device.h>
+#include <RTRT/Gpu/SlangCompiler.h>
+#include <RTRT/Render/DeferredPipeline.h>
+#include <RTRT/Render/ISoftwarePresenter.h>
+#include <RTRT/Render/PathTracerPipeline.h>
+#include <RTRT/Render/VulkanLegacyRenderer.h>
+
 #if defined(_WIN32)
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -85,42 +91,46 @@ private:
   std::unique_ptr<RTRT::ScopedOutputRedirect> _Redirect;
 };
 
-class GLTestContext
+class VulkanTestContext
 {
 public:
-  ~GLTestContext()
+  ~VulkanTestContext()
   {
-    if ( _Window )
-      glfwDestroyWindow(_Window);
-    if ( _Initialized )
-      glfwTerminate();
+    _PathTracer.Shutdown();
+    _Deferred.Shutdown();
+    _Bridge.Shutdown();
+    _Compiler.Shutdown();
+    _Device.Shutdown();
   }
 
-  bool Initialize()
+  bool Initialize( std::string & oError )
   {
-    if ( !glfwInit() )
-      return false;
-    _Initialized = true;
-
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    _Window = glfwCreateWindow(64, 64, "RenderRegression", nullptr, nullptr);
-    if ( !_Window )
+    RTRT::Gpu::DeviceCreateInfo ci;
+    ci._AppName  = "RenderRegression";
+    ci._Headless = true;
+    if ( !_Device.Initialize(ci, &oError) )
       return false;
 
-    glfwMakeContextCurrent(_Window);
-    glfwSwapInterval(0);
-    glewExperimental = GL_TRUE;
-    if ( GLEW_OK != glewInit() )
+    if ( !_Compiler.Initialize(&oError) )
       return false;
-    glGetError();
+
+    if ( !_Bridge.Initialize(_Device, &_Compiler, RTRT::Gpu::Format::RGBA32Float, &oError) )
+      return false;
+
+    if ( !_Deferred.Initialize(_Device, &_Compiler, &oError, RTRT::Gpu::Format::RGBA32Float) )
+      return false;
+
+    if ( !_PathTracer.Initialize(_Device, &_Compiler, &oError, RTRT::Gpu::Format::RGBA8Unorm) )
+      return false;
+
     return true;
   }
 
-private:
-  GLFWwindow * _Window = nullptr;
-  bool _Initialized = false;
+  RTRT::Gpu::Device               _Device;
+  RTRT::Gpu::SlangCompiler        _Compiler;
+  RTRT::Render::VulkanSceneBridge _Bridge;
+  RTRT::Render::DeferredPipeline  _Deferred;
+  RTRT::Render::PathTracerPipeline _PathTracer;
 };
 
 void PrintUsage( const char * iExeName )
@@ -143,7 +153,11 @@ bool WriteMetrics( const fs::path & iPath, const RTRT::Tests::ImageMetrics & iMe
   return output.good();
 }
 
-RenderCaseOutcome RunRenderCase( const RTRT::Tests::RenderTestCase & iTestCase, bool iUpdateBaselines, const fs::path & iArtifactsDir )
+RenderCaseOutcome RunRenderCase(
+  const RTRT::Tests::RenderTestCase & iTestCase,
+  bool iUpdateBaselines,
+  const fs::path & iArtifactsDir,
+  VulkanTestContext * ioVulkanCtx )
 {
   RenderCaseOutcome outcome;
   RTRT::Scene scene;
@@ -209,77 +223,223 @@ RenderCaseOutcome RunRenderCase( const RTRT::Tests::RenderTestCase & iTestCase, 
     outcome._Reason = "environment map load failed";
     return outcome;
   }
-  std::unique_ptr<RTRT::Renderer> renderer = RTRT::CreateRenderer(iTestCase._Backend, scene, settings);
-  if ( !renderer )
+  RTRT::RenderImage actual;
+  int result = 0;
+
+  const bool useVulkanGpu = ( ioVulkanCtx != nullptr )
+    && ( ( RTRT::RendererBackend::DeferredRenderer == iTestCase._Backend )
+      || ( RTRT::RendererBackend::PathTracer == iTestCase._Backend ) );
+
+  if ( useVulkanGpu )
   {
-    std::cerr << "Failed to create renderer for " << iTestCase._Name << std::endl;
-    outcome._Reason = "renderer creation failed";
-    return outcome;
-  }
-  if ( iTestCase._SoftwareOptimized )
-  {
-    settings._TiledRendering = true;
-    settings._TileResolution = Vec2i(64, 64);
-    if ( RTRT::SoftwareRasterizer * software = renderer -> AsSoftwareRasterizer() )
+    const uint32_t w = static_cast<uint32_t>(std::max(1, settings._WindowResolution.x));
+    const uint32_t h = static_cast<uint32_t>(std::max(1, settings._WindowResolution.y));
+    const float aspect = static_cast<float>(w) / static_cast<float>(h);
+
+    const unsigned long allDirty =
+      static_cast<unsigned long>(RTRT::DirtyState::SceneCamera) |
+      static_cast<unsigned long>(RTRT::DirtyState::SceneLights) |
+      static_cast<unsigned long>(RTRT::DirtyState::SceneMaterials) |
+      static_cast<unsigned long>(RTRT::DirtyState::SceneInstances) |
+      static_cast<unsigned long>(RTRT::DirtyState::SceneEnvMap) |
+      static_cast<unsigned long>(RTRT::DirtyState::Textures) |
+      static_cast<unsigned long>(RTRT::DirtyState::SceneMeshData);
+
+    ioVulkanCtx->_Bridge.ResetScene();
+    if ( !ioVulkanCtx->_Bridge.SyncScene(scene, allDirty, true) )
     {
-      software -> SetEnableSIMD(false);
-      software -> SetEnableIncrementalRefresh(true);
-      software -> SetEnableCompactHits(true);
-      software -> SetEnableDirectColorWrites(true);
-      software -> SetEnableFrustumCulling(true);
-      software -> SetEnablePBOUpload(true);
+      std::cerr << "Failed to sync Vulkan scene for " << iTestCase._Name << std::endl;
+      outcome._Reason = "vulkan scene sync failed";
+      return outcome;
+    }
+
+    RTRT::Camera & cam = scene.GetCamera();
+    const float hFovRad = cam.GetFOV();
+    const float vFovRad = ( aspect > 1.0f )
+      ? ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) / aspect) )
+      : ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) * aspect) );
+
+    if ( RTRT::RendererBackend::DeferredRenderer == iTestCase._Backend )
+    {
+      Mat4x4 view(1.0f);
+      cam.ComputeLookAtMatrix(view);
+      float zNear = 0.1f;
+      float zFar  = 200.0f;
+      cam.GetZNearFar(zNear, zFar);
+
+      Mat4x4 proj(1.0f);
+      if ( cam.IsOrthographic() )
+      {
+        const float halfH = cam.GetOrthographicHeight() * 0.5f;
+        const float halfW = halfH * aspect;
+        proj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, std::max(0.005f, zNear), std::max(1.0f, zFar));
+      }
+      else
+      {
+        proj = glm::perspectiveRH_ZO(vFovRad, aspect, std::max(0.005f, zNear), std::max(1.0f, zFar));
+      }
+      proj[1][1] *= -1.0f;
+      const Mat4x4 viewProj = proj * view;
+
+      RTRT::Render::DeferredCameraData dCam;
+      dCam._ViewProj           = viewProj;
+      dCam._InvViewProj        = glm::inverse(viewProj);
+      dCam._PrevViewProj       = viewProj;
+      dCam._CameraPos          = cam.GetPos();
+      dCam._Near               = zNear;
+      dCam._Far                = zFar;
+      dCam._BackgroundColor    = settings._EnableBackGround ? settings._BackgroundColor : Vec3(0.0f);
+      dCam._Exposure           = ( settings._Exposure > 0.0f ) ? settings._Exposure : 1.0f;
+      dCam._ToneMapping        = settings._ToneMapping;
+      dCam._EnableSkybox       = settings._EnableSkybox && settings._EnableBackGround;
+      dCam._SkyRotationRadians = RTRT::MathUtil::ToRadians(settings._SkyBoxRotation);
+
+      RTRT::Render::DeferredHybridSettings hybrid;
+      hybrid._EnableRtShadows       = settings._ShadowMapping;
+      hybrid._EnableRtGiReflections = settings._SSR;
+      hybrid._EnableDenoiser        = true;
+      hybrid._RtBackend             = RTRT::Render::RayTraceBackend::Auto;
+      hybrid._FrameIndex            = 0u;
+
+      std::vector<float> linearRgba;
+      if ( !ioVulkanCtx->_Deferred.RenderToLinearCpuImage(
+             ioVulkanCtx->_Bridge.GetGpuScene(),
+             dCam,
+             w,
+             h,
+             linearRgba,
+             &ioVulkanCtx->_Bridge.GetAccelStruct(),
+             &hybrid,
+             &ioVulkanCtx->_Bridge.GetOceanSimulation()) )
+      {
+        std::cerr << "Vulkan Deferred render failed for " << iTestCase._Name << std::endl;
+        outcome._Reason = "vulkan deferred render failed";
+        return outcome;
+      }
+
+      actual._Width  = static_cast<int>(w);
+      actual._Height = static_cast<int>(h);
+      actual._Pixels = std::move(linearRgba);
+    }
+    else
+    {
+      RTRT::Render::PathTracerCameraData ptCam;
+      ptCam._CameraPos          = cam.GetPos();
+      ptCam._CameraForward      = glm::normalize(cam.GetForward());
+      ptCam._CameraRight        = glm::normalize(cam.GetRight());
+      ptCam._CameraUp           = glm::normalize(cam.GetUp());
+      ptCam._FovYDegrees        = RTRT::MathUtil::ToDegrees(vFovRad);
+      ptCam._BackgroundColor    = settings._EnableBackGround ? settings._BackgroundColor : Vec3(0.0f);
+      ptCam._Exposure           = ( settings._Exposure > 0.0f ) ? settings._Exposure : 1.0f;
+      ptCam._ToneMapping        = settings._ToneMapping;
+      ptCam._EnableSkybox       = settings._EnableSkybox && settings._EnableBackGround;
+      ptCam._SkyRotationRadians = RTRT::MathUtil::ToRadians(settings._SkyBoxRotation);
+      ptCam._Orthographic       = cam.IsOrthographic();
+      ptCam._OrthoHeight        = cam.GetOrthographicHeight();
+
+      RTRT::Render::PathTracerSettings ptSettings;
+      ptSettings._Backend         = RTRT::Render::RayTraceBackend::Auto;
+      ptSettings._MaxBounces      = static_cast<uint32_t>(std::clamp(settings._Bounces, 1, 16));
+      ptSettings._SamplesPerFrame = static_cast<uint32_t>(std::clamp(settings._NbSamplesPerPixel, 1, 16));
+      ptSettings._EnableOidn      = settings._Denoise;
+
+      std::vector<float> linearRgba;
+      const uint32_t frameCount = static_cast<uint32_t>(std::max(1, iTestCase._FrameCount));
+      ioVulkanCtx->_PathTracer.ResetAccumulation();
+      if ( !ioVulkanCtx->_PathTracer.RenderToCpuImage(
+             ioVulkanCtx->_Bridge.GetGpuScene(),
+             ioVulkanCtx->_Bridge.GetAccelStruct(),
+             ptCam,
+             ptSettings,
+             w,
+             h,
+             frameCount,
+             linearRgba,
+             nullptr,
+             &ioVulkanCtx->_Bridge.GetOceanSimulation()) )
+      {
+        std::cerr << "Vulkan PathTracer render failed for " << iTestCase._Name << std::endl;
+        outcome._Reason = "vulkan pathtracer render failed";
+        return outcome;
+      }
+
+      actual._Width  = static_cast<int>(w);
+      actual._Height = static_cast<int>(h);
+      actual._Pixels = std::move(linearRgba);
     }
   }
-  if ( RTRT::SoftwareRasterizer * software = renderer -> AsSoftwareRasterizer() )
+  else
   {
-    software -> SetEnableSIMD(iTestCase._SoftwareSIMD);
-    if ( iTestCase._SoftwareFallback )
+    std::unique_ptr<RTRT::Renderer> renderer = RTRT::CreateRenderer(iTestCase._Backend, scene, settings);
+    if ( !renderer )
+    {
+      std::cerr << "Failed to create renderer for " << iTestCase._Name << std::endl;
+      outcome._Reason = "renderer creation failed";
+      return outcome;
+    }
+    if ( iTestCase._SoftwareOptimized )
     {
       settings._TiledRendering = true;
       settings._TileResolution = Vec2i(64, 64);
-      software -> SetEnableCompactHits(false);
-      software -> SetEnableDirectColorWrites(false);
+      if ( RTRT::SoftwareRasterizer * software = renderer -> AsSoftwareRasterizer() )
+      {
+        software -> SetEnableSIMD(false);
+        software -> SetEnableIncrementalRefresh(true);
+        software -> SetEnableCompactHits(true);
+        software -> SetEnableDirectColorWrites(true);
+        software -> SetEnableFrustumCulling(true);
+        software -> SetEnablePBOUpload(true);
+      }
     }
-  }
-  int debugMode = iTestCase._DebugMode;
-  if ( iTestCase._DiagnosticOnly && ( RTRT::RendererBackend::DeferredRenderer == iTestCase._Backend ) )
-    debugMode |= (int)RTRT::DeferredDebugModes::Diagnostic;
-  renderer->SetDebugMode(debugMode);
-  if ( 0 != renderer->Initialize() )
-  {
-    std::cerr << "Failed to initialize renderer for " << iTestCase._Name << std::endl;
-    outcome._Reason = "renderer initialization failed";
-    return outcome;
-  }
-
-  int result = 0;
-  for ( int frame = 0; frame < iTestCase._FrameCount; ++frame )
-  {
-    if ( ( 0 != renderer->Update() ) || ( 0 != renderer->RenderToTexture() ) )
+    if ( RTRT::SoftwareRasterizer * software = renderer -> AsSoftwareRasterizer() )
     {
-      std::cerr << "Failed to render frame " << frame << " for " << iTestCase._Name << std::endl;
-      outcome._Reason = "render failed at frame " + std::to_string(frame);
-      result = 1;
-      break;
+      if ( ioVulkanCtx != nullptr )
+        software -> SetPresenter(std::make_unique<RTRT::Render::NullSoftwarePresenter>());
+      software -> SetEnableSIMD(iTestCase._SoftwareSIMD);
+      if ( iTestCase._SoftwareFallback )
+      {
+        settings._TiledRendering = true;
+        settings._TileResolution = Vec2i(64, 64);
+        software -> SetEnableCompactHits(false);
+        software -> SetEnableDirectColorWrites(false);
+      }
     }
-
-    // The non-visible GLFW context has no swap operation to submit queued GPU work.
-    glFlush();
-    if ( 0 != renderer->Done() )
+    int debugMode = iTestCase._DebugMode;
+    if ( iTestCase._DiagnosticOnly && ( RTRT::RendererBackend::DeferredRenderer == iTestCase._Backend ) )
+      debugMode |= (int)RTRT::DeferredDebugModes::Diagnostic;
+    renderer->SetDebugMode(debugMode);
+    if ( 0 != renderer->Initialize() )
     {
-      std::cerr << "Failed to finalize frame " << frame << " for " << iTestCase._Name << std::endl;
-      outcome._Reason = "finalization failed at frame " + std::to_string(frame);
-      result = 1;
-      break;
+      std::cerr << "Failed to initialize renderer for " << iTestCase._Name << std::endl;
+      outcome._Reason = "renderer initialization failed";
+      return outcome;
     }
-  }
 
-  RTRT::RenderImage actual;
-  if ( ( 0 == result ) && ( 0 != renderer->ReadbackFinalColor(actual) ) )
-  {
-    std::cerr << "Failed to read back final color for " << iTestCase._Name << std::endl;
-    outcome._Reason = "final color readback failed";
-    result = 1;
+    for ( int frame = 0; frame < iTestCase._FrameCount; ++frame )
+    {
+      if ( ( 0 != renderer->Update() ) || ( 0 != renderer->RenderToTexture() ) )
+      {
+        std::cerr << "Failed to render frame " << frame << " for " << iTestCase._Name << std::endl;
+        outcome._Reason = "render failed at frame " + std::to_string(frame);
+        result = 1;
+        break;
+      }
+
+      if ( 0 != renderer->Done() )
+      {
+        std::cerr << "Failed to finalize frame " << frame << " for " << iTestCase._Name << std::endl;
+        outcome._Reason = "finalization failed at frame " + std::to_string(frame);
+        result = 1;
+        break;
+      }
+    }
+
+    if ( ( 0 == result ) && ( 0 != renderer->ReadbackFinalColor(actual) ) )
+    {
+      std::cerr << "Failed to read back final color for " << iTestCase._Name << std::endl;
+      outcome._Reason = "final color readback failed";
+      result = 1;
+    }
   }
 
   if ( 0 != result )
@@ -433,6 +593,8 @@ int main( int iArgc, char ** iArgv )
       runUnitTests = true;
     else if ( "--all" == argument )
       runAll = true;
+    else if ( "--vulkan" == argument )
+      ; // No-op alias: Vulkan 1.3 is the only GPU backend.
     else if ( "--update-baselines" == argument )
       updateBaselines = true;
     else if ( "--case" == argument && ( i + 1 < iArgc ) )
@@ -518,10 +680,11 @@ int main( int iArgc, char ** iArgv )
   if ( selectedCases.empty() )
     return 0;
 
-  GLTestContext context;
-  if ( !context.Initialize() )
+  std::unique_ptr<VulkanTestContext> vkContext = std::make_unique<VulkanTestContext>();
+  std::string vkErr;
+  if ( !vkContext->Initialize(vkErr) )
   {
-    std::cerr << "Skipped render tests: no compatible OpenGL context." << std::endl;
+    std::cerr << "Skipped render tests: Vulkan 1.3 headless init failed: " << vkErr << std::endl;
     return S_SkipReturnCode;
   }
 
@@ -542,7 +705,7 @@ int main( int iArgc, char ** iArgv )
         outcome._Reason = "unable to create trace log";
       }
       else
-        outcome = RunRenderCase(testCase, updateBaselines, artifactsDir);
+        outcome = RunRenderCase(testCase, updateBaselines, artifactsDir, vkContext.get());
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     PrintCaseStatus(testCase, outcome, seconds, artifactsDir, useColor);

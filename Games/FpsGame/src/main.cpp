@@ -3,13 +3,12 @@
 #include "Localization.h"
 #include "UserPreferences.h"
 #include "MathUtil.h"
-
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
+#include <RTRT/Framework/App/AppHost.h>
 
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 #include <algorithm>
 #include <cstdlib>
 
@@ -28,6 +27,9 @@ static void PrintUsage( const char * iExeName )
 
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
+  std::cout << "  --start-in-game      Skip Title Screen and deploy directly into gameplay" << std::endl;
+  std::cout << "  --smoke-frames <N>   Exit automatically after presenting N frames (headless/CI)" << std::endl;
+  std::cout << "  --smoke-photo-mode   Verify zero-reload Vulkan Photo Mode + OIDN 2.5 during smoke run" << std::endl;
   std::cout << "  --unit-tests" << std::endl;
   std::cout << "  --benchmark-software-control" << std::endl;
   std::cout << "  --benchmark-software LABEL [scalar|simd] TILE_SIZE [OPTIMIZATION] [fixed|ground|sky]" << std::endl;
@@ -38,12 +40,61 @@ static void PrintUsage( const char * iExeName )
 }
 
 // ----------------------------------------------------------------------------
-// glfw_error_callback
+// FpsHostApplication
 // ----------------------------------------------------------------------------
-static void glfw_error_callback( int error, const char * description )
+class FpsHostApplication final : public RTRT::Framework::IApplication
 {
-  fprintf(stderr, "GLFW Error %d: %s\n", error, description);
-}
+public:
+  bool         _StartInGame    = false;
+  bool         _SmokePhotoMode = false;
+  uint32_t     _SmokeFrames    = 0u;
+  bool         _AutoBench      = false;
+  std::string  _BenchLabel;
+  bool         _BenchSIMD      = false;
+  unsigned int _BenchTile      = 64u;
+  std::string  _BenchOpt       = "none";
+  std::string  _BenchPose      = "fixed";
+
+  std::unique_ptr<FPS::FpsGameApp> _VkApp;
+
+  int OnInit( RTRT::Framework::AppContext & ioContext ) override
+  {
+    _VkApp = std::make_unique<FPS::FpsGameApp>(ioContext._Window, ioContext._Width, ioContext._Height);
+    _VkApp->SetStartInGame(_StartInGame);
+    _VkApp->SetSmokeFrameLimit(_SmokeFrames);
+    _VkApp->SetSmokePhotoMode(_SmokePhotoMode);
+    if ( _AutoBench )
+      _VkApp->EnableAutomaticSoftwareBenchmark(_BenchLabel, _BenchSIMD, _BenchTile, _BenchOpt, _BenchPose);
+    return _VkApp->OnInitVulkan(ioContext);
+  }
+
+  void OnUpdate( RTRT::Framework::AppContext & ioContext, float iDeltaTime ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnUpdateVulkan(ioContext, iDeltaTime);
+  }
+
+  void OnRenderUI( RTRT::Framework::AppContext & ioContext ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnRenderUIVulkan(ioContext);
+  }
+
+  void OnRenderVulkan( RTRT::Framework::AppContext & ioContext, RTRT::Gpu::RenderGraph & ioGraph ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnRenderVulkan(ioContext, ioGraph);
+  }
+
+  void OnShutdown( RTRT::Framework::AppContext & ioContext ) override
+  {
+    if ( _VkApp )
+    {
+      _VkApp->OnShutdownVulkan(ioContext);
+      _VkApp.reset();
+    }
+  }
+};
 
 // ----------------------------------------------------------------------------
 // main
@@ -60,20 +111,48 @@ int main( int iArgc, char ** iArgv )
 
   RTRT::PathUtils::Initialize( ( iArgv ) ? ( iArgv[0] ) : nullptr );
 
-  if ( iArgc == 2 )
+  bool startInGame = false;
+  bool smokePhotoMode = false;
+  uint32_t smokeFrames = 0u;
+  bool runUnitTests = false;
+
+  std::vector<std::string> remainingArgs;
+  for ( int i = 1; i < iArgc; ++i )
   {
-    const std::string option = ( iArgv && iArgv[1] ) ? iArgv[1] : "";
-    if ( option == "--help" || option == "-h" )
+    const std::string arg = ( iArgv && iArgv[i] ) ? iArgv[i] : "";
+    if ( arg == "--vulkan" )
+    {
+      // No-op alias: Vulkan 1.3 is the only backend.
+    }
+    else if ( arg == "--start-in-game" )
+    {
+      startInGame = true;
+    }
+    else if ( arg == "--smoke-photo-mode" )
+    {
+      smokePhotoMode = true;
+    }
+    else if ( ( arg == "--smoke-frames" ) && ( ( i + 1 ) < iArgc ) )
+    {
+      smokeFrames = static_cast<uint32_t>(std::max(0, std::atoi(iArgv[++i])));
+    }
+    else if ( ( arg == "--help" ) || ( arg == "-h" ) )
     {
       PrintUsage( ( iArgv ) ? ( iArgv[0] ) : nullptr );
       return 0;
     }
-    else if ( option == "--benchmark-software-control" )
+    else if ( arg == "--unit-tests" )
     {
-      automaticSoftwareBenchmark = true;
+      runUnitTests = true;
     }
-    else if ( option == "--unit-tests" )
+    else
     {
+      remainingArgs.push_back(arg);
+    }
+  }
+
+  if ( runUnitTests )
+  {
       std::cout << "==========================================" << std::endl;
       std::cout << "Running FPS Game Localization & Preferences Tests" << std::endl;
       std::cout << "==========================================" << std::endl;
@@ -92,7 +171,6 @@ int main( int iArgc, char ** iArgv )
         return 1;
       }
 
-      // Check key retrieval
       RTRT::Loc::SetLanguage(RTRT::Language::English);
       const char * enTitle = RTRT::Loc::Tr(RTRT::LocId::Fps_Title);
       if ( !enTitle || std::string(enTitle) != "RTRT TACTICAL FPS" )
@@ -116,7 +194,6 @@ int main( int iArgc, char ** iArgv )
         return 1;
       }
 
-      // Test UserPreferences persistence roundtrip
       {
         RTRT::UserPreferences prefs;
         prefs._Language = RTRT::Language::French;
@@ -151,12 +228,18 @@ int main( int iArgc, char ** iArgv )
         }
       }
 
-      // Restore default English
       RTRT::Loc::SetLanguage(RTRT::Language::English);
 
       std::cout << "[PASS] FPS Game Localization (100% EN & FR) and Preferences test passed." << std::endl;
       std::cout << "==========================================" << std::endl;
       return 0;
+  }
+
+  if ( remainingArgs.size() == 1u )
+  {
+    if ( remainingArgs[0] == "--benchmark-software-control" )
+    {
+      automaticSoftwareBenchmark = true;
     }
     else
     {
@@ -164,15 +247,15 @@ int main( int iArgc, char ** iArgv )
       return 1;
     }
   }
-  else if ( ( iArgc >= 5 ) && ( iArgc <= 7 ) )
+  else if ( ( remainingArgs.size() >= 4u ) && ( remainingArgs.size() <= 6u ) )
   {
-    const std::string option = ( iArgv && iArgv[1] ) ? iArgv[1] : "";
-    benchmarkLabel = ( iArgv && iArgv[2] ) ? iArgv[2] : "";
-    const std::string simdMode = ( iArgv && iArgv[3] ) ? iArgv[3] : "";
-    const int tileSize = ( iArgv && iArgv[4] ) ? std::atoi(iArgv[4]) : 0;
-    if ( iArgc >= 6 && iArgv && iArgv[5] )
-      benchmarkOptimization = iArgv[5];
-    benchmarkPose = ( 7 == iArgc && iArgv && iArgv[6] ) ? iArgv[6] : "fixed";
+    const std::string & option = remainingArgs[0];
+    benchmarkLabel = remainingArgs[1];
+    const std::string & simdMode = remainingArgs[2];
+    const int tileSize = std::atoi(remainingArgs[3].c_str());
+    if ( remainingArgs.size() >= 5u )
+      benchmarkOptimization = remainingArgs[4];
+    benchmarkPose = ( remainingArgs.size() == 6u ) ? remainingArgs[5] : "fixed";
 
     const bool validOptimization = ( benchmarkOptimization == "none" ) ||
                                    ( benchmarkOptimization == "incremental" ) ||
@@ -194,53 +277,32 @@ int main( int iArgc, char ** iArgv )
       return 1;
     }
   }
-  else if ( iArgc > 2 )
+  else if ( !remainingArgs.empty() )
   {
     PrintUsage( ( iArgv ) ? ( iArgv[0] ) : nullptr );
     return 1;
   }
 
-  // Setup GLFW
-  glfwSetErrorCallback(glfw_error_callback);
-  if ( !glfwInit() )
-  {
-    std::cout << "Failed to initialize GLFW!" << std::endl;
-    return 1;
-  }
+  RTRT::Framework::AppHostConfig config;
+  config._Title       = "RTRT - FPS Game (Vulkan 1.3)";
+  config._Width       = g_ScreenWidth;
+  config._Height      = g_ScreenHeight;
+  config._VSync       = ( smokeFrames == 0u ) && !automaticSoftwareBenchmark;
+  config._Visible     = ( smokeFrames == 0u );
+  config._GraphicsApi = RTRT::Framework::GraphicsApi::Vulkan13;
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#if defined(__APPLE__)
-  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-#endif
+  FpsHostApplication hostApp;
+  hostApp._StartInGame    = startInGame;
+  hostApp._SmokePhotoMode = smokePhotoMode;
+  hostApp._SmokeFrames    = smokeFrames;
+  hostApp._AutoBench      = automaticSoftwareBenchmark;
+  hostApp._BenchLabel     = benchmarkLabel;
+  hostApp._BenchSIMD      = benchmarkSIMD;
+  hostApp._BenchTile      = benchmarkTileSize;
+  hostApp._BenchOpt       = benchmarkOptimization;
+  hostApp._BenchPose      = benchmarkPose;
 
-  {
-    auto mainWindow = std::shared_ptr<GLFWwindow>(
-      glfwCreateWindow(g_ScreenWidth, g_ScreenHeight, "RTRT - FPS Game", NULL, NULL),
-      []( GLFWwindow * window ) { glfwDestroyWindow(window); }
-    );
-
-    if ( !mainWindow )
-    {
-      std::cout << "Failed to create GLFW window!" << std::endl;
-      glfwTerminate();
-      return 1;
-    }
-
-    glfwMakeContextCurrent(mainWindow.get());
-    glfwSwapInterval(1);
-
-    FPS::FpsGameApp app(mainWindow, g_ScreenWidth, g_ScreenHeight);
-    if ( automaticSoftwareBenchmark )
-    {
-      app.EnableAutomaticSoftwareBenchmark(benchmarkLabel, benchmarkSIMD, benchmarkTileSize,
-                                           benchmarkOptimization, benchmarkPose);
-    }
-
-    failure = app.Run();
-  }
-
-  glfwTerminate();
+  RTRT::Framework::AppHost host(config);
+  failure = host.Run(hostApp);
   return failure;
 }

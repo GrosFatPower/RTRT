@@ -2,7 +2,6 @@
 
 #include "AudioEngine.h"
 #include "Localization.h"
-#include "PathTracer.h"
 #include "PathUtils.h"
 #include "Renderer.h"
 #include "RenderSettings.h"
@@ -1168,7 +1167,8 @@ void DrawSharedRendererSettings( Scene & ioScene,
   ImGui::SameLine();
   if ( ImGui::Checkbox(Loc::Tr(LocId::Option_VSync), &ioSettings._VSync) )
   {
-    glfwSwapInterval(ioSettings._VSync ? 1 : 0);
+    if ( glfwGetCurrentContext() != nullptr )
+      glfwSwapInterval(ioSettings._VSync ? 1 : 0);
   }
   ImGui::SameLine();
   settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_ToneMapping), &ioSettings._ToneMapping);
@@ -1180,7 +1180,31 @@ void DrawSharedRendererSettings( Scene & ioScene,
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Exposure), &ioSettings._Exposure, 0.1f, 4.0f, "%.2f");
   settingsDirty |= ImGui::SliderFloat(Loc::Tr(LocId::Option_Gamma), &ioSettings._Gamma, 1.0f, 3.0f, "%.2f");
 
-  if ( ioRenderer && ioRenderer->AsDeferredRenderer() )
+  if ( ioRenderer && ( ioRenderer->SupportsDlssSr() || ioRenderer->SupportsDlssRr() ) )
+  {
+    const char * dlssModes[] =
+    {
+      Loc::Tr(LocId::Option_DlssOff),
+      Loc::Tr(LocId::Option_DlssDlaa),
+      Loc::Tr(LocId::Option_DlssQuality),
+      Loc::Tr(LocId::Option_DlssBalanced),
+      Loc::Tr(LocId::Option_DlssPerformance),
+      Loc::Tr(LocId::Option_DlssUltraPerformance)
+    };
+    int dlssIdx = MathUtil::Clamp(static_cast<int>(ioSettings._DlssMode), 0, 5);
+    if ( ImGui::Combo(Loc::Tr(LocId::Option_DlssMode), &dlssIdx, dlssModes, 6) )
+    {
+      ioSettings._DlssMode = static_cast<DlssMode>(dlssIdx);
+      settingsDirty = true;
+    }
+
+    if ( ioRenderer->IsPathTracer() && ioRenderer->SupportsDlssRr() && ( ioSettings._DlssMode != DlssMode::Off ) )
+    {
+      settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_DlssRayReconstruction), &ioSettings._DlssRayReconstruction);
+    }
+  }
+
+  if ( ioRenderer && ioRenderer->IsDeferredRenderer() )
   {
     ImGui::Separator();
     ImGui::TextDisabled("%s", Loc::Tr(LocId::Option_DeferredFeatures));
@@ -1193,15 +1217,22 @@ void DrawSharedRendererSettings( Scene & ioScene,
     ImGui::SameLine();
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Refraction), &ioSettings._Refraction);
   }
-  else if ( ioRenderer && ioRenderer->AsPathTracer() )
+  else if ( ioRenderer && ioRenderer->IsPathTracer() )
   {
     ImGui::Separator();
     ImGui::TextDisabled("%s", Loc::Tr(LocId::Option_PathTracerFeatures));
     settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_MaxBounces), &ioSettings._Bounces, 1, 8);
-    settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_SamplesPerPixel), &ioSettings._NbSamplesPerPixel, 1, 8);
+    settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_SamplesPerPixel), &ioSettings._NbSamplesPerPixel, 1, 16);
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Accumulation), &ioSettings._Accumulate);
     ImGui::SameLine();
+    settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_TemporalReprojection), &ioSettings._TemporalReprojection);
+    ImGui::SameLine();
     settingsDirty |= ImGui::Checkbox(Loc::Tr(LocId::Option_Denoiser), &ioSettings._Denoise);
+
+    if ( ioSettings._Accumulate && ioSettings._TemporalReprojection )
+    {
+      settingsDirty |= ImGui::SliderInt(Loc::Tr(LocId::Option_TemporalHistory), &ioSettings._TemporalMaxHistory, 2, 32);
+    }
 
     if ( ioSettings._Denoise )
     {
@@ -1211,7 +1242,7 @@ void DrawSharedRendererSettings( Scene & ioScene,
         "Bilateral (Fast Shader)",
         "Wavelet (A-Trous)",
         "Edge-Aware (G-Buffer Guided)",
-        "OIDN (Intel AI Denoiser)"
+        "OIDN (Intel AI - Static / Export)"
       };
       const int methodCount = 4;
 #else
@@ -1336,7 +1367,8 @@ void SetWindowFullscreen( GLFWwindow * iWindow, bool iFullscreen, RenderSettings
     ioSettings._FullScreen = false;
   }
 
-  glfwSwapInterval(ioSettings._VSync ? 1 : 0);
+  if ( glfwGetCurrentContext() != nullptr )
+    glfwSwapInterval(ioSettings._VSync ? 1 : 0);
 }
 
 // ----------------------------------------------------------------------------

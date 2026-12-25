@@ -2,6 +2,7 @@
 #define _RenderSettings_
 
 #include "MathUtil.h"
+#include "SkyAtmosphereSettings.h"
 
 namespace RTRT
 {
@@ -18,6 +19,16 @@ enum class SamplingMode
   Nearest = 0,
   Bilinear,
   Trilinear
+};
+
+enum class DlssMode : uint8_t
+{
+  Off = 0,
+  DLAA,
+  Quality,
+  Balanced,
+  Performance,
+  UltraPerformance
 };
 
 struct RenderSettings
@@ -40,7 +51,10 @@ struct RenderSettings
   bool         _VSync                  = true;
   bool         _FullScreen             = false;
   bool         _Accumulate            = true;                   // PathTracer
+  bool         _TemporalReprojection  = false;                  // PathTracer: SVGF-style camera-reprojected accumulation
   bool         _Denoise               = false;                  // PathTracer
+  DlssMode     _DlssMode              = DlssMode::Off;          // NVIDIA DLSS (Deferred + PathTracer)
+  bool         _DlssRayReconstruction = true;                   // NVIDIA DLSS-RR (PathTracer AI denoiser + upscaler)
   bool         _TiledRendering        = false;
   bool         _ShadowMapping         = true;                   // Deferred renderer
   bool         _ShowShadowMap         = false;                  // Deferred renderer debug
@@ -57,6 +71,7 @@ struct RenderSettings
   ShadingType  _ShadingType           = ShadingType::PBR;       // Raster
   int          _Bounces               = 1;                      // PathTracer
   int          _NbSamplesPerPixel     = 1;                      // PathTracer
+  int          _TemporalMaxHistory    = 8;                      // PathTracer: max reprojected history frames (2..32)
   int          _RenderScale           = 100;
   int          _ShadowMapResolution   = 1024;                   // Deferred renderer
   int          _MaxShadowCastingLights = 4;                     // Deferred renderer
@@ -99,7 +114,8 @@ struct RenderSettings
   float        _DenoiserPositionPhi   = 0.6f;                   // PathTracer
   unsigned int _DenoisingWaveletScale = 1;                      // PathTracer
   unsigned int _DenoisingMethod       = 0;                      // PathTracer. 0: Bilateral, 1: Wavelet, 2: Edge-aware, 3: OIDN (AI)
-  unsigned int _NbThreads             = 1;                      // Raster
+  unsigned int          _NbThreads             = 1;                      // Raster
+  SkyAtmosphereSettings _SkyAtmosphere;
 
 };
 

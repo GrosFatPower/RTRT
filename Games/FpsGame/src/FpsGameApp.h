@@ -3,6 +3,14 @@
 
 #include "AudioEngine.h"
 #include "Boids.h"
+#include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/App/AppHost.h>
+#include <RTRT/Framework/Simulation/BoidWorldBinding.h>
+#include <RTRT/Render/Extractor.h>
+#include <RTRT/Render/SelectionOutlinePass.h>
+#include <RTRT/Render/SoftwareBlitPass.h>
+#include <RTRT/Render/VulkanLegacyRenderer.h>
+#include <RTRT/World/EntityWorld.h>
 #include "FpsGame.h"
 #include "FpsGameBenchmark.h"
 #include "FpsGameEditor.h"
@@ -24,11 +32,6 @@
 
 struct GLFWwindow;
 
-namespace RTRT
-{
-class PathTracer;
-}
-
 namespace FPS
 {
 using namespace RTRT;
@@ -39,7 +42,16 @@ public:
   FpsGameApp( std::shared_ptr<GLFWwindow> iMainWindow, int iScreenWidth, int iScreenHeight );
   virtual ~FpsGameApp();
 
-  int Run();
+  void SetStartInGame( bool iStartInGame ) { _StartInGameRequested = iStartInGame; }
+  void SetSmokeFrameLimit( uint32_t iMaxFrames ) { _SmokeFrameLimit = iMaxFrames; }
+  void SetSmokePhotoMode( bool iEnable ) { _SmokePhotoMode = iEnable; }
+
+  int  OnInitVulkan( Framework::AppContext & ioContext );
+  void OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime );
+  void OnRenderUIVulkan( Framework::AppContext & ioContext );
+  void OnRenderVulkan( Framework::AppContext & ioContext, Gpu::RenderGraph & ioGraph );
+  void OnShutdownVulkan( Framework::AppContext & ioContext );
+
   void EnableAutomaticSoftwareBenchmark( const std::string & iLabel,
                                          bool iSIMD,
                                          unsigned int iTileSize,
@@ -57,12 +69,12 @@ protected:
   static void DropCallback( GLFWwindow * iWindow, int iCount, const char ** iPaths );
 
 protected:
-  int InitializeUI();
   int InitializeScene();
-  int InitializeRenderer();
+  int InitializeRenderer( const Framework::AppContext::InitProgressCallback & iProgress = {} );
   void InitializeSoundBank();
   int InitializeMapBoids( bool iResetSimulation );
   int RefreshMapBoids();
+  void SyncWorldToLegacyScene( bool iNotifyRenderer = true );
   int RefreshPropCollisionColliders();
 
   int ProcessInput();
@@ -70,7 +82,7 @@ protected:
   int UpdateBoids();
   int UpdateCPUTime();
 
-  int DrawUI();
+  int DrawUIContent();
   int DrawMainMenuBar();
   int DrawHelpUI();
   void DrawDebugPanel();
@@ -123,6 +135,10 @@ protected:
   int                         _ScreenHeight = 0;
 
   std::unique_ptr<Scene>    _Scene;
+  World::EntityWorld        _World;
+  Assets::Registry          _Assets;
+  Render::Extractor         _Extractor;
+  Render::FramePacket       _FramePacket;
   RenderSettings            _Settings;
   UserPreferences           _Preferences;
   std::unique_ptr<Renderer> _Renderer;
@@ -138,9 +154,9 @@ protected:
   bool                      _MapLoaded = false;
   FpsGameEditor             _Editor;
   FpsGameHud                _Hud;
-  std::vector<BoidSettings>      _BoidSettings;
-  std::vector<BoidSimulation>    _BoidSimulations;
-  std::vector<BoidSceneBinding>  _BoidBindings;
+  std::vector<BoidSettings>                 _BoidSettings;
+  std::vector<BoidSimulation>               _BoidSimulations;
+  std::vector<Framework::BoidWorldBinding>  _BoidBindings;
 
   KeyInput                  _KeyInput;
   MouseInput                _MouseInput;
@@ -165,6 +181,7 @@ protected:
   bool                      _HasLastMousePos = false;
   double                    _LastMouseX = 0.;
   double                    _LastMouseY = 0.;
+  float                     _EditorFreeLookSpeed = 5.0f;
 
   double                    _CPUTime = 0.;
   double                    _DeltaTime = 0.;
@@ -183,7 +200,6 @@ protected:
   FpsPhotoModeState           _PhotoModeState = FpsPhotoModeState::Inactive;
   FpsPhotoModeSettings        _PhotoSettings;
   RenderSettings              _PhotoRenderSettings;
-  std::unique_ptr<PathTracer> _PhotoRenderer;
   bool                        _PhotoCaptureWarmupDone = false;
   FpsPlayer                   _SavedPlayerBeforePhoto;
   bool                        _SavedFreeLookBeforePhoto = false;
@@ -220,6 +236,18 @@ protected:
   bool             _AutomaticBenchmarkSIMD = false;
   unsigned int     _AutomaticBenchmarkTileSize = 64;
   std::string      _AutomaticBenchmarkOptimization = "none";
+
+  bool                                              _UseVulkan            = false;
+  bool                                              _StartInGameRequested = false;
+  bool                                              _SmokePhotoMode       = false;
+  uint32_t                                          _SmokeFrameLimit      = 0u;
+  Render::VulkanSceneBridge                         _VkBridge;
+  Render::SelectionOutlinePass                      _SelectionOutline;
+  Render::SelectionOutlineSettings                  _OutlineSettings;
+  Render::VulkanDeferredRenderer *                  _VkDeferredPtr        = nullptr;
+  Render::VulkanPathTracerRenderer *                _VkPathTracerPtr      = nullptr;
+  Render::SoftwareBlitPass *                        _VkSoftwareBlitPtr    = nullptr;
+  std::unique_ptr<Render::VulkanPathTracerRenderer> _VkPhotoRenderer;
 };
 
 using Test6 = FpsGameApp;

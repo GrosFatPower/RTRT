@@ -9,6 +9,7 @@
 #include "Texture.h"
 #include "SIMDUtils.h"
 #include "RenderSettings.h"
+#include "SkyAtmosphereSettings.h"
 #include <vector>
 
 namespace RTRT
@@ -166,6 +167,8 @@ namespace RasterData
     float                        _SpecularIBLIntensity = 1.f;
     float                        _SpecularIBLMaxRoughness = 0.5f;
     bool                         _EnableEnvMap = false;
+    const SkyAtmosphereSettings* _SkyAtmosphere = nullptr;
+    Vec3                         _SkyHorizonHaze = { 0.f, 0.f, 0.f };
   };
 
   struct Vertex

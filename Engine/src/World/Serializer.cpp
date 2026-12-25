@@ -1,0 +1,679 @@
+#include <RTRT/World/Serializer.h>
+
+#include <nlohmann/json.hpp>
+
+#include <fstream>
+#include <iostream>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace RTRT::World
+{
+
+namespace
+{
+
+using Json = nlohmann::json;
+
+Json Vec2ToJson( const Vec2 & iV )  { return Json::array({ iV.x, iV.y }); }
+Json Vec2iToJson( const Vec2i & iV ){ return Json::array({ iV.x, iV.y }); }
+Json Vec3ToJson( const Vec3 & iV )  { return Json::array({ iV.x, iV.y, iV.z }); }
+Json Vec4ToJson( const Vec4 & iV )  { return Json::array({ iV.x, iV.y, iV.z, iV.w }); }
+
+Vec2 JsonToVec2( const Json & iJ, const Vec2 & iDefault = Vec2(0.f) )
+{
+  if ( !iJ.is_array() || ( iJ.size() < 2u ) )
+    return iDefault;
+  return Vec2(iJ[0].get<float>(), iJ[1].get<float>());
+}
+
+Vec2i JsonToVec2i( const Json & iJ, const Vec2i & iDefault = Vec2i(0) )
+{
+  if ( !iJ.is_array() || ( iJ.size() < 2u ) )
+    return iDefault;
+  return Vec2i(iJ[0].get<int>(), iJ[1].get<int>());
+}
+
+Vec3 JsonToVec3( const Json & iJ, const Vec3 & iDefault = Vec3(0.f) )
+{
+  if ( !iJ.is_array() || ( iJ.size() < 3u ) )
+    return iDefault;
+  return Vec3(iJ[0].get<float>(), iJ[1].get<float>(), iJ[2].get<float>());
+}
+
+Vec4 JsonToVec4( const Json & iJ, const Vec4 & iDefault = Vec4(0.f, 0.f, 0.f, 1.f) )
+{
+  if ( !iJ.is_array() || ( iJ.size() < 4u ) )
+    return iDefault;
+  return Vec4(iJ[0].get<float>(), iJ[1].get<float>(), iJ[2].get<float>(), iJ[3].get<float>());
+}
+
+std::string MeshKey( const Assets::Mesh & iMesh )
+{
+  return !iMesh._SourcePath.empty() ? iMesh._SourcePath : iMesh._Name;
+}
+
+std::string TextureKey( const Assets::Texture & iTex )
+{
+  return !iTex._SourcePath.empty() ? iTex._SourcePath : iTex._Name;
+}
+
+void CollectSubtreeEntities( Core::EntityHandle iRoot,
+                             const EntityWorld & iWorld,
+                             std::vector<Core::EntityHandle> & oEntities )
+{
+  if ( !iWorld.IsAlive(iRoot) )
+    return;
+  oEntities.push_back(iRoot);
+  for ( Core::EntityHandle child : iWorld.GetChildren(iRoot) )
+    CollectSubtreeEntities(child, iWorld, oEntities);
+}
+
+Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
+                          const EntityWorld & iWorld,
+                          const Assets::Registry & iAssets,
+                          bool iIsPrefab,
+                          Core::EntityHandle iPrefabRoot )
+{
+  std::unordered_set<Core::EntityHandle> included(iEntities.begin(), iEntities.end());
+  std::unordered_set<Core::MeshHandle> usedMeshes;
+  std::unordered_set<Core::MaterialHandle> usedMaterials;
+  std::unordered_set<Core::TextureHandle> usedTextures;
+
+  for ( Core::EntityHandle entity : iEntities )
+  {
+    if ( const RenderableComponent * rend = iWorld.GetRenderable(entity) )
+    {
+      if ( rend->_Mesh.IsValid() )
+        usedMeshes.insert(rend->_Mesh);
+      if ( rend->_Material.IsValid() )
+        usedMaterials.insert(rend->_Material);
+    }
+    if ( const TerrainComponent * terrain = iWorld.GetTerrain(entity) )
+    {
+      if ( terrain->_HeightmapTex.IsValid() )
+        usedTextures.insert(terrain->_HeightmapTex);
+      for ( Core::MaterialHandle matH : terrain->_SplatMaterials )
+      {
+        if ( matH.IsValid() )
+          usedMaterials.insert(matH);
+      }
+    }
+  }
+
+  for ( Core::MaterialHandle matH : usedMaterials )
+  {
+    if ( const Assets::Material * mat = iAssets.GetMaterial(matH) )
+    {
+      if ( mat->_BaseColorTex.IsValid() )          usedTextures.insert(mat->_BaseColorTex);
+      if ( mat->_MetallicRoughnessTex.IsValid() )  usedTextures.insert(mat->_MetallicRoughnessTex);
+      if ( mat->_NormalMapTex.IsValid() )          usedTextures.insert(mat->_NormalMapTex);
+      if ( mat->_EmissionMapTex.IsValid() )        usedTextures.insert(mat->_EmissionMapTex);
+    }
+  }
+
+  Json root;
+  root["version"] = 1;
+  root["kind"]    = iIsPrefab ? "prefab" : "world";
+
+  // Assets section
+  Json texturesJson = Json::array();
+  for ( Core::TextureHandle texH : usedTextures )
+  {
+    if ( const Assets::Texture * tex = iAssets.GetTexture(texH) )
+    {
+      texturesJson.push_back({
+        { "key",        TextureKey(*tex) },
+        { "name",       tex->_Name       },
+        { "sourcePath", tex->_SourcePath }
+      });
+    }
+  }
+
+  Json materialsJson = Json::array();
+  for ( Core::MaterialHandle matH : usedMaterials )
+  {
+    if ( const Assets::Material * mat = iAssets.GetMaterial(matH) )
+    {
+      Json m;
+      m["name"]             = mat->_Name;
+      m["albedo"]           = Vec3ToJson(mat->_Albedo);
+      m["emission"]         = Vec3ToJson(mat->_Emission);
+      m["metallic"]         = mat->_Metallic;
+      m["roughness"]        = mat->_Roughness;
+      m["reflectance"]      = mat->_Reflectance;
+      m["anisotropic"]      = mat->_Anisotropic;
+      m["subsurface"]       = mat->_Subsurface;
+      m["specTint"]         = mat->_SpecTint;
+      m["sheen"]            = mat->_Sheen;
+      m["sheenTint"]        = mat->_SheenTint;
+      m["clearcoat"]        = mat->_Clearcoat;
+      m["clearcoatGloss"]   = mat->_ClearcoatGloss;
+      m["specTrans"]        = mat->_SpecTrans;
+      m["ior"]              = mat->_IOR;
+      m["opacity"]          = mat->_Opacity;
+      m["alphaMode"]        = static_cast<int>(mat->_AlphaMode);
+      m["alphaCutoff"]      = mat->_AlphaCutoff;
+      m["mediumColor"]      = Vec3ToJson(mat->_MediumColor);
+      m["mediumAnisotropy"] = mat->_MediumAnisotropy;
+      m["mediumType"]       = static_cast<int>(mat->_MediumType);
+      m["mediumDensity"]    = mat->_MediumDensity;
+
+      if ( const Assets::Texture * t = iAssets.GetTexture(mat->_BaseColorTex) )         m["baseColorTex"]         = TextureKey(*t);
+      if ( const Assets::Texture * t = iAssets.GetTexture(mat->_MetallicRoughnessTex) ) m["metallicRoughnessTex"] = TextureKey(*t);
+      if ( const Assets::Texture * t = iAssets.GetTexture(mat->_NormalMapTex) )         m["normalMapTex"]         = TextureKey(*t);
+      if ( const Assets::Texture * t = iAssets.GetTexture(mat->_EmissionMapTex) )       m["emissionMapTex"]       = TextureKey(*t);
+
+      materialsJson.push_back(std::move(m));
+    }
+  }
+
+  Json meshesJson = Json::array();
+  for ( Core::MeshHandle meshH : usedMeshes )
+  {
+    if ( const Assets::Mesh * mesh = iAssets.GetMesh(meshH) )
+    {
+      meshesJson.push_back({
+        { "key",        MeshKey(*mesh)    },
+        { "name",       mesh->_Name       },
+        { "sourcePath", mesh->_SourcePath }
+      });
+    }
+  }
+
+  root["assets"] = {
+    { "textures",  texturesJson  },
+    { "materials", materialsJson },
+    { "meshes",    meshesJson    }
+  };
+
+  // Entities section
+  Json entitiesJson = Json::array();
+  for ( Core::EntityHandle entity : iEntities )
+  {
+    const TagComponent       * tag       = iWorld.GetTag(entity);
+    const TransformComponent * transform = iWorld.GetTransform(entity);
+    if ( !tag || !transform )
+      continue;
+
+    uint64_t parentGuid = 0u;
+    if ( transform->_Parent.IsValid() && included.count(transform->_Parent) && ( !iIsPrefab || ( entity != iPrefabRoot ) ) )
+    {
+      if ( const TagComponent * parentTag = iWorld.GetTag(transform->_Parent) )
+        parentGuid = parentTag->_Guid;
+    }
+
+    Json e;
+    e["guid"]       = tag->_Guid;
+    e["name"]       = tag->_Name;
+    e["flags"]      = tag->_Flags;
+    e["parentGuid"] = parentGuid;
+    e["transform"]  = {
+      { "pos",   Vec3ToJson(transform->_LocalPos)   },
+      { "rot",   Vec4ToJson(transform->_LocalRot)   },
+      { "scale", Vec3ToJson(transform->_LocalScale) }
+    };
+
+    if ( const RenderableComponent * rend = iWorld.GetRenderable(entity) )
+    {
+      Json r;
+      if ( const Assets::Mesh * mesh = iAssets.GetMesh(rend->_Mesh) )
+        r["meshKey"] = MeshKey(*mesh);
+      if ( const Assets::Material * mat = iAssets.GetMaterial(rend->_Material) )
+        r["materialKey"] = mat->_Name;
+      r["visible"]      = rend->_Visible;
+      r["castShadow"]   = rend->_CastShadow;
+      r["rayTraceMask"] = rend->_RayTraceMask;
+      r["layerMask"]    = rend->_LayerMask;
+      e["renderable"]   = std::move(r);
+    }
+
+    if ( const LightComponent * light = iWorld.GetLight(entity) )
+    {
+      e["light"] = {
+        { "type",         static_cast<int>(light->_Type) },
+        { "emission",     Vec3ToJson(light->_Emission)   },
+        { "dirU",         Vec3ToJson(light->_DirU)       },
+        { "dirV",         Vec3ToJson(light->_DirV)       },
+        { "intensity",    light->_Intensity              },
+        { "radius",       light->_Radius                 },
+        { "shadowRadius", light->_ShadowRadius           },
+        { "area",         light->_Area                   },
+        { "castShadow",   light->_CastShadow             }
+      };
+    }
+
+    if ( const CameraComponent * cam = iWorld.GetCamera(entity) )
+    {
+      e["camera"] = {
+        { "fovY",          cam->_FovY          },
+        { "near",          cam->_Near          },
+        { "far",           cam->_Far           },
+        { "orbitDistance", cam->_OrbitDistance },
+        { "orthographic",  cam->_Orthographic  },
+        { "orthoHeight",   cam->_OrthoHeight   },
+        { "active",        cam->_Active        }
+      };
+    }
+
+    if ( const TerrainComponent * terrain = iWorld.GetTerrain(entity) )
+    {
+      Json t;
+      if ( const Assets::Texture * hTex = iAssets.GetTexture(terrain->_HeightmapTex) )
+        t["heightmapTex"] = TextureKey(*hTex);
+      t["worldSize"]      = Vec2ToJson(terrain->_WorldSize);
+      t["maxHeight"]      = terrain->_MaxHeight;
+      t["gridResolution"] = Vec2iToJson(terrain->_GridResolution);
+      Json splats = Json::array();
+      for ( Core::MaterialHandle matH : terrain->_SplatMaterials )
+      {
+        if ( const Assets::Material * mat = iAssets.GetMaterial(matH) )
+          splats.push_back(mat->_Name);
+      }
+      t["splatMaterials"] = std::move(splats);
+      e["terrain"]        = std::move(t);
+    }
+
+    if ( const WaterSurfaceComponent * water = iWorld.GetWaterSurface(entity) )
+    {
+      e["waterSurface"] = {
+        { "shallowColor", Vec3ToJson(water->_ShallowColor) },
+        { "deepColor",    Vec3ToJson(water->_DeepColor)    },
+        { "absorption",   Vec3ToJson(water->_Absorption)   },
+        { "roughness",    water->_Roughness                },
+        { "ior",          water->_IOR                      },
+        { "patchSize0",   water->_PatchSize0               },
+        { "patchSize1",   water->_PatchSize1               }
+      };
+    }
+
+    if ( const SkyAtmosphereComponent * sky = iWorld.GetSkyAtmosphere(entity) )
+    {
+      const SkyAtmosphereSettings & s = sky->_Settings;
+      e["skyAtmosphere"] = {
+        { "mode",                   static_cast<int>(s._Mode)       },
+        { "driveSunLight",          s._DriveSunLight                },
+        { "useDirectSunAngles",     s._UseDirectSunAngles           },
+        { "timeOfDayHours",         s._TimeOfDayHours               },
+        { "sunAzimuthDeg",          s._SunAzimuthDeg                },
+        { "latitudeDeg",            s._LatitudeDeg                  },
+        { "dayCycleSpeed",          s._DayCycleSpeed                },
+        { "directSunElevationDeg",  s._DirectSunElevationDeg        },
+        { "directSunAzimuthDeg",    s._DirectSunAzimuthDeg          },
+        { "sunIlluminance",         s._SunIlluminance               },
+        { "sunTint",                Vec3ToJson(s._SunTint)          },
+        { "sunAngularRadiusDeg",    s._SunAngularRadiusDeg          },
+        { "planetRadiusKm",         s._PlanetRadiusKm               },
+        { "atmosphereHeightKm",     s._AtmosphereHeightKm           },
+        { "cameraAltitudeOffsetKm", s._CameraAltitudeOffsetKm       },
+        { "worldUnitScaleKm",       s._WorldUnitScaleKm             },
+        { "groundAlbedo",           Vec3ToJson(s._GroundAlbedo)     },
+        { "rayleighScattering",     Vec3ToJson(s._RayleighScattering) },
+        { "rayleighScaleHeightKm",  s._RayleighScaleHeightKm        },
+        { "mieScattering",          Vec3ToJson(s._MieScattering)    },
+        { "mieAbsorption",          Vec3ToJson(s._MieAbsorption)    },
+        { "mieAnisotropy",          s._MieAnisotropy                },
+        { "mieScaleHeightKm",       s._MieScaleHeightKm             },
+        { "ozoneAbsorption",        Vec3ToJson(s._OzoneAbsorption)  },
+        { "ozoneCenterAltitudeKm",  s._OzoneCenterAltitudeKm        },
+        { "ozoneWidthKm",           s._OzoneWidthKm                 },
+        { "multiScatteringFactor",  s._MultiScatteringFactor        },
+        { "skyLuminanceFactor",     s._SkyLuminanceFactor           },
+        { "aerialPerspectiveScale", s._AerialPerspectiveScale       },
+        { "aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm       }
+      };
+    }
+
+    entitiesJson.push_back(std::move(e));
+  }
+
+  root["entities"] = std::move(entitiesJson);
+  return root;
+}
+
+Core::EntityHandle DeserializeEntities( const Json & iRoot,
+                                        EntityWorld & ioWorld,
+                                        Assets::Registry & ioAssets,
+                                        bool iIsPrefab,
+                                        Core::EntityHandle iParentOverride )
+{
+  if ( !iRoot.is_object() || !iRoot.contains("entities") || !iRoot["entities"].is_array() )
+    return Core::EntityHandle::Invalid();
+
+  // Deserialize assets (deduplicated via Registry keys)
+  if ( iRoot.contains("assets") && iRoot["assets"].is_object() )
+  {
+    const Json & assetsJson = iRoot["assets"];
+    if ( assetsJson.contains("textures") && assetsJson["textures"].is_array() )
+    {
+      for ( const Json & tj : assetsJson["textures"] )
+      {
+        const std::string key = tj.value("key", "");
+        if ( !key.empty() && ioAssets.FindTexture(key).IsValid() )
+          continue;
+        Assets::Texture tex;
+        tex._Name       = tj.value("name", key);
+        tex._SourcePath = tj.value("sourcePath", "");
+        ioAssets.AddTexture(std::move(tex), key);
+      }
+    }
+
+    if ( assetsJson.contains("materials") && assetsJson["materials"].is_array() )
+    {
+      for ( const Json & mj : assetsJson["materials"] )
+      {
+        const std::string name = mj.value("name", "");
+        if ( !name.empty() && ioAssets.FindMaterial(name).IsValid() )
+          continue;
+        Assets::Material mat;
+        mat._Name             = name;
+        mat._Albedo           = JsonToVec3(mj.value("albedo", Json{}), mat._Albedo);
+        mat._Emission         = JsonToVec3(mj.value("emission", Json{}), mat._Emission);
+        mat._Metallic         = mj.value("metallic", mat._Metallic);
+        mat._Roughness        = mj.value("roughness", mat._Roughness);
+        mat._Reflectance      = mj.value("reflectance", mat._Reflectance);
+        mat._Anisotropic      = mj.value("anisotropic", mat._Anisotropic);
+        mat._Subsurface       = mj.value("subsurface", mat._Subsurface);
+        mat._SpecTint         = mj.value("specTint", mat._SpecTint);
+        mat._Sheen            = mj.value("sheen", mat._Sheen);
+        mat._SheenTint        = mj.value("sheenTint", mat._SheenTint);
+        mat._Clearcoat        = mj.value("clearcoat", mat._Clearcoat);
+        mat._ClearcoatGloss   = mj.value("clearcoatGloss", mat._ClearcoatGloss);
+        mat._SpecTrans        = mj.value("specTrans", mat._SpecTrans);
+        mat._IOR              = mj.value("ior", mat._IOR);
+        mat._Opacity          = mj.value("opacity", mat._Opacity);
+        mat._AlphaMode        = static_cast<AlphaMode>(mj.value("alphaMode", 0));
+        mat._AlphaCutoff      = mj.value("alphaCutoff", mat._AlphaCutoff);
+        mat._MediumColor      = JsonToVec3(mj.value("mediumColor", Json{}), mat._MediumColor);
+        mat._MediumAnisotropy = mj.value("mediumAnisotropy", mat._MediumAnisotropy);
+        mat._MediumType       = static_cast<MediumType>(mj.value("mediumType", 0));
+        mat._MediumDensity    = mj.value("mediumDensity", mat._MediumDensity);
+
+        if ( mj.contains("baseColorTex") )         mat._BaseColorTex         = ioAssets.FindTexture(mj["baseColorTex"].get<std::string>());
+        if ( mj.contains("metallicRoughnessTex") ) mat._MetallicRoughnessTex = ioAssets.FindTexture(mj["metallicRoughnessTex"].get<std::string>());
+        if ( mj.contains("normalMapTex") )         mat._NormalMapTex         = ioAssets.FindTexture(mj["normalMapTex"].get<std::string>());
+        if ( mj.contains("emissionMapTex") )       mat._EmissionMapTex       = ioAssets.FindTexture(mj["emissionMapTex"].get<std::string>());
+
+        ioAssets.AddMaterial(std::move(mat), name);
+      }
+    }
+
+    if ( assetsJson.contains("meshes") && assetsJson["meshes"].is_array() )
+    {
+      for ( const Json & mj : assetsJson["meshes"] )
+      {
+        const std::string key = mj.value("key", "");
+        if ( !key.empty() && ioAssets.FindMesh(key).IsValid() )
+          continue;
+        Assets::Mesh mesh;
+        mesh._Name       = mj.value("name", key);
+        mesh._SourcePath = mj.value("sourcePath", "");
+        ioAssets.AddMesh(std::move(mesh), key);
+      }
+    }
+  }
+
+  // Pass 1: Create all entities and populate components
+  std::unordered_map<uint64_t, Core::EntityHandle> guidToEntity;
+  std::vector<std::pair<Core::EntityHandle, uint64_t>> pendingParents;
+  Core::EntityHandle firstRoot = Core::EntityHandle::Invalid();
+
+  for ( const Json & ej : iRoot["entities"] )
+  {
+    const std::string name = ej.value("name", "");
+    const uint64_t    guid = ej.value("guid", static_cast<uint64_t>(0u));
+    const Core::EntityHandle entity = ioWorld.CreateEntity(name);
+
+    if ( TagComponent * tag = ioWorld.GetTag(entity) )
+    {
+      tag->_Flags = ej.value("flags", static_cast<uint32_t>(EntityFlag_None));
+      if ( !iIsPrefab && ( guid != 0u ) )
+        tag->_Guid = guid;
+    }
+
+    if ( guid != 0u )
+      guidToEntity[guid] = entity;
+
+    const uint64_t parentGuid = ej.value("parentGuid", static_cast<uint64_t>(0u));
+    if ( parentGuid != 0u )
+      pendingParents.emplace_back(entity, parentGuid);
+    else if ( !firstRoot.IsValid() )
+      firstRoot = entity;
+
+    if ( ej.contains("transform") && ej["transform"].is_object() )
+    {
+      const Json & tj = ej["transform"];
+      if ( TransformComponent * t = ioWorld.GetTransform(entity) )
+      {
+        t->_LocalPos   = JsonToVec3(tj.value("pos", Json{}), t->_LocalPos);
+        t->_LocalRot   = JsonToVec4(tj.value("rot", Json{}), t->_LocalRot);
+        t->_LocalScale = JsonToVec3(tj.value("scale", Json{}), t->_LocalScale);
+        t->_Dirty      = true;
+      }
+    }
+
+    if ( ej.contains("renderable") && ej["renderable"].is_object() )
+    {
+      const Json & rj = ej["renderable"];
+      RenderableComponent rend;
+      if ( rj.contains("meshKey") )
+        rend._Mesh = ioAssets.FindMesh(rj["meshKey"].get<std::string>());
+      if ( rj.contains("materialKey") )
+        rend._Material = ioAssets.FindMaterial(rj["materialKey"].get<std::string>());
+      rend._Visible      = rj.value("visible", true);
+      rend._CastShadow   = rj.value("castShadow", true);
+      rend._RayTraceMask = rj.value("rayTraceMask", 0xFFu);
+      rend._LayerMask    = rj.value("layerMask", 0xFFFFFFFFu);
+      ioWorld.AddRenderable(entity, rend);
+    }
+
+    if ( ej.contains("light") && ej["light"].is_object() )
+    {
+      const Json & lj = ej["light"];
+      LightComponent light;
+      light._Type         = static_cast<LightType>(lj.value("type", static_cast<int>(LightType::SphereLight)));
+      light._Emission     = JsonToVec3(lj.value("emission", Json{}), light._Emission);
+      light._DirU         = JsonToVec3(lj.value("dirU", Json{}), light._DirU);
+      light._DirV         = JsonToVec3(lj.value("dirV", Json{}), light._DirV);
+      light._Intensity    = lj.value("intensity", light._Intensity);
+      light._Radius       = lj.value("radius", light._Radius);
+      light._ShadowRadius = lj.value("shadowRadius", light._ShadowRadius);
+      light._Area         = lj.value("area", light._Area);
+      light._CastShadow   = lj.value("castShadow", light._CastShadow);
+      ioWorld.AddLight(entity, light);
+    }
+
+    if ( ej.contains("camera") && ej["camera"].is_object() )
+    {
+      const Json & cj = ej["camera"];
+      CameraComponent cam;
+      cam._FovY          = cj.value("fovY", cam._FovY);
+      cam._Near          = cj.value("near", cam._Near);
+      cam._Far           = cj.value("far", cam._Far);
+      cam._OrbitDistance = cj.value("orbitDistance", cam._OrbitDistance);
+      cam._Orthographic  = cj.value("orthographic", cam._Orthographic);
+      cam._OrthoHeight   = cj.value("orthoHeight", cam._OrthoHeight);
+      cam._Active        = cj.value("active", cam._Active);
+      ioWorld.AddCamera(entity, cam);
+    }
+
+    if ( ej.contains("terrain") && ej["terrain"].is_object() )
+    {
+      const Json & tj = ej["terrain"];
+      TerrainComponent terrain;
+      if ( tj.contains("heightmapTex") )
+        terrain._HeightmapTex = ioAssets.FindTexture(tj["heightmapTex"].get<std::string>());
+      terrain._WorldSize      = JsonToVec2(tj.value("worldSize", Json{}), terrain._WorldSize);
+      terrain._MaxHeight      = tj.value("maxHeight", terrain._MaxHeight);
+      terrain._GridResolution = JsonToVec2i(tj.value("gridResolution", Json{}), terrain._GridResolution);
+      if ( tj.contains("splatMaterials") && tj["splatMaterials"].is_array() )
+      {
+        for ( const Json & sm : tj["splatMaterials"] )
+          terrain._SplatMaterials.push_back(ioAssets.FindMaterial(sm.get<std::string>()));
+      }
+      ioWorld.AddTerrain(entity, std::move(terrain));
+    }
+
+    if ( ej.contains("waterSurface") && ej["waterSurface"].is_object() )
+    {
+      const Json & wj = ej["waterSurface"];
+      WaterSurfaceComponent water;
+      water._ShallowColor = JsonToVec3(wj.value("shallowColor", Json{}), water._ShallowColor);
+      water._DeepColor    = JsonToVec3(wj.value("deepColor", Json{}), water._DeepColor);
+      water._Absorption   = JsonToVec3(wj.value("absorption", Json{}), water._Absorption);
+      water._Roughness    = wj.value("roughness", water._Roughness);
+      water._IOR          = wj.value("ior", water._IOR);
+      water._PatchSize0   = wj.value("patchSize0", water._PatchSize0);
+      water._PatchSize1   = wj.value("patchSize1", water._PatchSize1);
+      ioWorld.AddWaterSurface(entity, water);
+    }
+
+    if ( ej.contains("skyAtmosphere") && ej["skyAtmosphere"].is_object() )
+    {
+      const Json & sj = ej["skyAtmosphere"];
+      SkyAtmosphereComponent sky;
+      SkyAtmosphereSettings & s = sky._Settings;
+      s._Mode                   = static_cast<SkyMode>(sj.value("mode", static_cast<int>(s._Mode)));
+      s._DriveSunLight          = sj.value("driveSunLight", s._DriveSunLight);
+      s._UseDirectSunAngles     = sj.value("useDirectSunAngles", s._UseDirectSunAngles);
+      s._TimeOfDayHours         = sj.value("timeOfDayHours", s._TimeOfDayHours);
+      s._SunAzimuthDeg          = sj.value("sunAzimuthDeg", s._SunAzimuthDeg);
+      s._LatitudeDeg            = sj.value("latitudeDeg", s._LatitudeDeg);
+      s._DayCycleSpeed          = sj.value("dayCycleSpeed", s._DayCycleSpeed);
+      s._DirectSunElevationDeg  = sj.value("directSunElevationDeg", s._DirectSunElevationDeg);
+      s._DirectSunAzimuthDeg    = sj.value("directSunAzimuthDeg", s._DirectSunAzimuthDeg);
+      s._SunIlluminance         = sj.value("sunIlluminance", s._SunIlluminance);
+      s._SunTint                = JsonToVec3(sj.value("sunTint", Json{}), s._SunTint);
+      s._SunAngularRadiusDeg    = sj.value("sunAngularRadiusDeg", s._SunAngularRadiusDeg);
+      s._PlanetRadiusKm         = sj.value("planetRadiusKm", s._PlanetRadiusKm);
+      s._AtmosphereHeightKm     = sj.value("atmosphereHeightKm", s._AtmosphereHeightKm);
+      s._CameraAltitudeOffsetKm = sj.value("cameraAltitudeOffsetKm", s._CameraAltitudeOffsetKm);
+      s._WorldUnitScaleKm       = sj.value("worldUnitScaleKm", s._WorldUnitScaleKm);
+      s._GroundAlbedo           = JsonToVec3(sj.value("groundAlbedo", Json{}), s._GroundAlbedo);
+      s._RayleighScattering     = JsonToVec3(sj.value("rayleighScattering", Json{}), s._RayleighScattering);
+      s._RayleighScaleHeightKm  = sj.value("rayleighScaleHeightKm", s._RayleighScaleHeightKm);
+      s._MieScattering          = JsonToVec3(sj.value("mieScattering", Json{}), s._MieScattering);
+      s._MieAbsorption          = JsonToVec3(sj.value("mieAbsorption", Json{}), s._MieAbsorption);
+      s._MieAnisotropy          = sj.value("mieAnisotropy", s._MieAnisotropy);
+      s._MieScaleHeightKm       = sj.value("mieScaleHeightKm", s._MieScaleHeightKm);
+      s._OzoneAbsorption        = JsonToVec3(sj.value("ozoneAbsorption", Json{}), s._OzoneAbsorption);
+      s._OzoneCenterAltitudeKm  = sj.value("ozoneCenterAltitudeKm", s._OzoneCenterAltitudeKm);
+      s._OzoneWidthKm           = sj.value("ozoneWidthKm", s._OzoneWidthKm);
+      s._MultiScatteringFactor  = sj.value("multiScatteringFactor", s._MultiScatteringFactor);
+      s._SkyLuminanceFactor     = sj.value("skyLuminanceFactor", s._SkyLuminanceFactor);
+      s._AerialPerspectiveScale = sj.value("aerialPerspectiveScale", s._AerialPerspectiveScale);
+      s._AerialPerspectiveMaxKm = sj.value("aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm);
+      ioWorld.AddSkyAtmosphere(entity, sky);
+    }
+  }
+
+  // Pass 2: Wire parent-child hierarchy
+  for ( const auto & [childEntity, parentGuid] : pendingParents )
+  {
+    auto it = guidToEntity.find(parentGuid);
+    if ( it != guidToEntity.end() )
+      ioWorld.SetParent(childEntity, it->second);
+  }
+
+  if ( iIsPrefab && firstRoot.IsValid() && iParentOverride.IsValid() )
+    ioWorld.SetParent(firstRoot, iParentOverride);
+
+  ioWorld.UpdateTransformHierarchy();
+  return firstRoot;
+}
+
+} // namespace
+
+// ----------------------------------------------------------------------------
+// SaveWorld
+// ----------------------------------------------------------------------------
+bool Serializer::SaveWorld( const std::string & iFilePath,
+                            const EntityWorld & iWorld,
+                            const Assets::Registry & iAssets )
+{
+  const std::vector<Core::EntityHandle> & entities = iWorld.Tags().Handles();
+  const Json doc = SerializeEntityList(entities, iWorld, iAssets, false, Core::EntityHandle::Invalid());
+
+  std::ofstream out(iFilePath);
+  if ( !out.is_open() )
+    return false;
+  out << doc.dump(2) << std::endl;
+  return out.good();
+}
+
+// ----------------------------------------------------------------------------
+// LoadWorld
+// ----------------------------------------------------------------------------
+bool Serializer::LoadWorld( const std::string & iFilePath,
+                            EntityWorld & oWorld,
+                            Assets::Registry & ioAssets )
+{
+  std::ifstream in(iFilePath);
+  if ( !in.is_open() )
+    return false;
+
+  Json doc;
+  try
+  {
+    in >> doc;
+  }
+  catch ( const std::exception & e )
+  {
+    std::cerr << "World::Serializer : JSON parse error in " << iFilePath << ": " << e.what() << std::endl;
+    return false;
+  }
+
+  oWorld.Clear();
+  DeserializeEntities(doc, oWorld, ioAssets, false, Core::EntityHandle::Invalid());
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// SavePrefab
+// ----------------------------------------------------------------------------
+bool Serializer::SavePrefab( const std::string & iFilePath,
+                             Core::EntityHandle iRootEntity,
+                             const EntityWorld & iWorld,
+                             const Assets::Registry & iAssets )
+{
+  if ( !iWorld.IsAlive(iRootEntity) )
+    return false;
+
+  std::vector<Core::EntityHandle> subtree;
+  CollectSubtreeEntities(iRootEntity, iWorld, subtree);
+  const Json doc = SerializeEntityList(subtree, iWorld, iAssets, true, iRootEntity);
+
+  std::ofstream out(iFilePath);
+  if ( !out.is_open() )
+    return false;
+  out << doc.dump(2) << std::endl;
+  return out.good();
+}
+
+// ----------------------------------------------------------------------------
+// InstantiatePrefab
+// ----------------------------------------------------------------------------
+Core::EntityHandle Serializer::InstantiatePrefab( const std::string & iFilePath,
+                                                  EntityWorld & ioWorld,
+                                                  Assets::Registry & ioAssets,
+                                                  Core::EntityHandle iParent )
+{
+  std::ifstream in(iFilePath);
+  if ( !in.is_open() )
+    return Core::EntityHandle::Invalid();
+
+  Json doc;
+  try
+  {
+    in >> doc;
+  }
+  catch ( const std::exception & e )
+  {
+    std::cerr << "World::Serializer : Prefab JSON parse error in " << iFilePath << ": " << e.what() << std::endl;
+    return Core::EntityHandle::Invalid();
+  }
+
+  return DeserializeEntities(doc, ioWorld, ioAssets, true, iParent);
+}
+
+} // namespace RTRT::World

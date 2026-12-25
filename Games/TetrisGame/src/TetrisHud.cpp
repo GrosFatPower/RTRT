@@ -2,7 +2,6 @@
 #include "AudioEngine.h"
 #include "Localization.h"
 
-#include "PathTracer.h"
 #include "Renderer.h"
 #include "RoomCode.h"
 #include "Scene.h"

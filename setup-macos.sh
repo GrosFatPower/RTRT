@@ -47,15 +47,28 @@ cd build
 echo ""
 echo "=== Initial project configuration ==="
 
+if [ -z "${RTRT_GPU_BACKEND}" ]; then
+    SDK_PATH=$(xcrun --show-sdk-path 2>/dev/null)
+    MACOS_MAJOR=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+    if [ -n "${SDK_PATH}" ] && [ -d "${SDK_PATH}/System/Library/Frameworks/Metal.framework" ] && [ "${MACOS_MAJOR:-0}" -ge 14 ]; then
+        RTRT_GPU_BACKEND="METAL"
+    else
+        RTRT_GPU_BACKEND="VULKAN"
+    fi
+fi
+echo "GPU Backend : ${RTRT_GPU_BACKEND}"
+
 if [[ "$ARCH" == "arm64" ]]; then
     cmake .. \
         -DCMAKE_BUILD_TYPE=Debug \
         -DCMAKE_VERBOSE_MAKEFILE=OFF \
-        -DCMAKE_OSX_ARCHITECTURES=arm64
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DRTRT_GPU_BACKEND="${RTRT_GPU_BACKEND}"
 else
     cmake .. \
         -DCMAKE_BUILD_TYPE=Debug \
-        -DCMAKE_VERBOSE_MAKEFILE=OFF
+        -DCMAKE_VERBOSE_MAKEFILE=OFF \
+        -DRTRT_GPU_BACKEND="${RTRT_GPU_BACKEND}"
 fi
 
 if [ $? -ne 0 ]; then

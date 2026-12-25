@@ -20,13 +20,12 @@ target_include_directories(FpsGameCore
 
 target_compile_definitions(FpsGameCore
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 
 target_compile_features(FpsGameCore
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(FpsGameCore
@@ -50,13 +49,12 @@ target_include_directories(FpsGame
 
 target_compile_definitions(FpsGame
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 
 target_compile_features(FpsGame
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(FpsGame
@@ -76,6 +74,13 @@ if(WIN32)
   )
 endif()
 
+if(APPLE)
+  set_target_properties(FpsGame PROPERTIES
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "@executable_path"
+  )
+endif()
+
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   add_custom_command(TARGET FpsGame POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -83,10 +88,22 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
       $<TARGET_FILE_DIR:FpsGame>
     COMMENT "Copying Intel OIDN runtime libraries to $<TARGET_FILE_DIR:FpsGame>"
   )
-  if(APPLE)
-    set_target_properties(FpsGame PROPERTIES
-      BUILD_WITH_INSTALL_RPATH TRUE
-      INSTALL_RPATH "@executable_path"
-    )
-  endif()
+endif()
+
+if(RTRT_HAS_DLSS AND DLSS_RUNTIME_FILES)
+  add_custom_command(TARGET FpsGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${DLSS_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:FpsGame>
+    COMMENT "Copying NVIDIA Streamline/DLSS runtime libraries to $<TARGET_FILE_DIR:FpsGame>"
+  )
+endif()
+
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  add_custom_command(TARGET FpsGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${SLANG_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:FpsGame>
+    COMMENT "Copying Slang runtime libraries to $<TARGET_FILE_DIR:FpsGame>"
+  )
 endif()

@@ -5,6 +5,39 @@ map "Default FPS Arena" {
   environment "HDR/syferfontein_18d_clear_1k.hdr"
 }
 
+sky_atmosphere {
+  mode atmosphere
+  drive_sun_light true
+  use_direct_sun_angles false
+  time_of_day 6.380597
+  sun_azimuth 135.000000
+  latitude 35.000000
+  day_cycle_speed 0.000000
+  direct_sun_elevation 35.000000
+  direct_sun_azimuth 135.000000
+  sun_illuminance 20.000000
+  sun_tint 1.000000 0.980000 0.950000
+  sun_angular_radius 0.545000
+  planet_radius_km 6360.000000
+  atmosphere_height_km 100.000000
+  camera_altitude_offset_km 0.050000
+  world_unit_scale_km 0.001000
+  ground_albedo 0.180000 0.160000 0.140000
+  rayleigh_scattering 0.005802 0.013558 0.033100
+  rayleigh_scale_height_km 8.000000
+  mie_scattering 0.003996 0.003996 0.003996
+  mie_absorption 0.000440 0.000440 0.000440
+  mie_anisotropy 0.800000
+  mie_scale_height_km 1.200000
+  ozone_absorption 0.000650 0.001881 0.000085
+  ozone_center_altitude_km 25.000000
+  ozone_width_km 15.000000
+  multi_scattering_factor 1.000000
+  sky_luminance_factor 1.000000
+  aerial_perspective_scale 1.000000
+  aerial_perspective_max_km 32.000000
+}
+
 player {
   position 0.000000 -0.228779 -8.000000
   yaw 242.160416
@@ -8331,6 +8364,32 @@ terrain "New Terrain" {
   water_material "water"
   collidable true
   visible true
+
+  water {
+    fft_resolution 128
+    mesh_resolution 192
+    patch_size 64.000000
+    detail_patch_scale 0.270000
+    seed 1337
+    wind_speed 12.000000
+    wind_direction 35.000000
+    amplitude 0.350000
+    choppiness 1.100000
+    small_wave_damping 0.050000
+    time_scale 1.000000
+    paused false
+    shallow_color 0.140000 0.480000 0.520000
+    deep_color 0.020000 0.100000 0.180000
+    absorption 0.450000 0.120000 0.080000
+    scatter_color 0.040000 0.340000 0.360000
+    scatter_intensity 0.350000
+    roughness 0.060000
+    ior 1.333000
+    foam_threshold 0.250000
+    foam_shore_depth 1.200000
+    depth_fade 1.500000
+    refraction_strength 0.350000
+  }
 
   layer "seabed" {
     material "seabed"

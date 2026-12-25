@@ -724,6 +724,13 @@ int TetrisSceneManager::Initialize( Scene & ioScene )
   if ( 0 != SetupInstances(ioScene) )
     return 1;
 
+  _World.Clear();
+  for ( int p = 0; p < 2; ++p )
+  {
+    _BoardRootEntity[p] = _World.CreateEntity("TetrisBoard_P" + std::to_string(p + 1));
+    _ClearFxEntities[p].fill(Core::EntityHandle::Invalid());
+  }
+
   // Load environment map for reflection and ambient lighting
   const std::string envMapPath = PathUtils::GetEnvMapPath("syferfontein_18d_clear_1k.hdr");
   ioScene.LoadEnvMap(envMapPath);
@@ -748,8 +755,15 @@ int TetrisSceneManager::MaterialIDForPiece( TetrisPieceType iType ) const
 void TetrisSceneManager::ResetLineClearFx( int iPlayerIndex )
 {
   const int p = MathUtil::Clamp(iPlayerIndex, 0, 1);
-  for ( TetrisClearFxBlock & blk : _ClearFxBlocks[p] )
-    blk._Active = false;
+  for ( size_t i = 0; i < _ClearFxBlocks[p].size(); ++i )
+  {
+    _ClearFxBlocks[p][i]._Active = false;
+    if ( _World.IsAlive(_ClearFxEntities[p][i]) )
+    {
+      _World.DestroyEntity(_ClearFxEntities[p][i]);
+      _ClearFxEntities[p][i] = Core::EntityHandle::Invalid();
+    }
+  }
 
   _RowVisualYOffset[p].fill(0.0f);
   _RowDropVelocity[p].fill(0.0f);
@@ -1036,6 +1050,18 @@ void TetrisSceneManager::UpdateAndSyncLineClearFx( int iPlayerIndex, const Vec3 
       }
     }
 
+    if ( !_World.IsAlive(_ClearFxEntities[p][i]) )
+    {
+      _ClearFxEntities[p][i] = _World.CreateEntity("ClearFx_" + std::to_string(p) + "_" + std::to_string(i));
+      _World.SetParent(_ClearFxEntities[p][i], _BoardRootEntity[p]);
+    }
+    if ( World::TransformComponent * tr = _World.GetTransform(_ClearFxEntities[p][i]) )
+    {
+      tr->_LocalPos   = blk._Pos - iBoardOrigin;
+      tr->_LocalScale = Vec3(blk._Scale);
+      _World.MarkTransformDirty(_ClearFxEntities[p][i]);
+    }
+
     Mat4x4 rotMat = glm::rotate(blk._EulerAngles.z, Vec3(0.f, 0.f, 1.f))
                   * glm::rotate(blk._EulerAngles.y, Vec3(0.f, 1.f, 0.f))
                   * glm::rotate(blk._EulerAngles.x, Vec3(1.f, 0.f, 0.f));
@@ -1044,6 +1070,8 @@ void TetrisSceneManager::UpdateAndSyncLineClearFx( int iPlayerIndex, const Vec3 
     ioInstances[instID]._MaterialID = matID;
     ioInstances[instID]._Transform  = glm::translate(blk._Pos) * rotMat * glm::scale(Vec3(blk._Scale));
   }
+
+  _World.UpdateTransformHierarchy();
 }
 
 // ----------------------------------------------------------------------------
@@ -1399,7 +1427,7 @@ int TetrisSceneManager::SyncCamera( Scene & ioScene, const TetrisGameLogic * iLo
   const Vec3 lookAtTarget(0.0f, kBoardVisibleHeight * 0.5f, 0.0f);
   const int numPlayers = MathUtil::Clamp(iNumPlayers, 1, 2);
 
-  const float curTime = static_cast<float>(glfwGetTime());
+  const float curTime = _CameraMotionTime;
 
   float shake = iLogics[0].GetScreenShakeImpulse();
   if ( numPlayers >= 2 )

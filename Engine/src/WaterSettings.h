@@ -2,6 +2,8 @@
 #define _WaterSettings_
 
 #include "MathUtil.h"
+#include <cmath>
+#include <vector>
 
 namespace RTRT
 {
@@ -125,6 +127,130 @@ struct WaterSurface
   float         _SimulationTime     = 0.f;
   WaterSettings _Settings;
 };
+
+namespace OceanMath
+{
+
+inline int SanitizeFftResolution( int iResolution )
+{
+  if ( iResolution <= 64 )
+    return 64;
+  if ( iResolution <= 128 )
+    return 128;
+  return 256;
+}
+
+inline unsigned int BitReverse( unsigned int iValue, int iBits )
+{
+  unsigned int reversed = 0u;
+  for ( int i = 0; i < iBits; ++i )
+  {
+    reversed = ( reversed << 1 ) | ( iValue & 1u );
+    iValue >>= 1;
+  }
+  return reversed;
+}
+
+inline void BuildTwiddleIndices( int iN, std::vector<Vec4> & oTwiddleData )
+{
+  oTwiddleData.clear();
+  if ( ( iN < 2 ) || ( ( iN & ( iN - 1 ) ) != 0 ) )
+    return;
+
+  int log2N = 0;
+  for ( int tmp = iN; tmp > 1; tmp >>= 1 )
+    ++log2N;
+
+  oTwiddleData.resize(static_cast<size_t>(log2N) * static_cast<size_t>(iN));
+
+  for ( int stage = 0; stage < log2N; ++stage )
+  {
+    const int span = 1 << stage;
+    const int block = span << 1;
+
+    for ( int x = 0; x < iN; ++x )
+    {
+      const int k = x % block;
+      const float angle = ( TWO_PI * static_cast<float>(k) ) / static_cast<float>(block);
+      const float twiddleRe = std::cos(angle);
+      const float twiddleIm = std::sin(angle);
+
+      int idxA = ( k < span ) ? x : ( x - span );
+      int idxB = ( k < span ) ? ( x + span ) : x;
+
+      if ( 0 == stage )
+      {
+        idxA = static_cast<int>(BitReverse(static_cast<unsigned int>(idxA), log2N));
+        idxB = static_cast<int>(BitReverse(static_cast<unsigned int>(idxB), log2N));
+      }
+
+      oTwiddleData[static_cast<size_t>(x) * log2N + stage] = Vec4(twiddleRe, twiddleIm, static_cast<float>(idxA), static_cast<float>(idxB));
+    }
+  }
+}
+
+inline bool EvaluateReferenceIFFT2D( int iN, std::vector<Vec2> & ioData )
+{
+  if ( ( iN < 2 ) || ( ( iN & ( iN - 1 ) ) != 0 ) )
+    return false;
+  if ( static_cast<int>(ioData.size()) != iN * iN )
+    return false;
+
+  int log2N = 0;
+  for ( int tmp = iN; tmp > 1; tmp >>= 1 )
+    ++log2N;
+
+  std::vector<Vec4> twiddle;
+  BuildTwiddleIndices(iN, twiddle);
+  if ( static_cast<int>(twiddle.size()) != log2N * iN )
+    return false;
+
+  std::vector<Vec2> ping = ioData;
+  std::vector<Vec2> pong(ioData.size(), Vec2(0.f));
+
+  auto complexMul = []( const Vec2 & a, const Vec2 & b ) -> Vec2 {
+    return Vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+  };
+
+  for ( int stage = 0; stage < log2N; ++stage )
+  {
+    for ( int y = 0; y < iN; ++y )
+    {
+      for ( int x = 0; x < iN; ++x )
+      {
+        const Vec4 & tw = twiddle[static_cast<size_t>(x) * log2N + stage];
+        const int idxA = static_cast<int>(tw.z + 0.5f);
+        const int idxB = static_cast<int>(tw.w + 0.5f);
+        const Vec2 & p = ping[static_cast<size_t>(y) * iN + idxA];
+        const Vec2 & q = ping[static_cast<size_t>(y) * iN + idxB];
+        pong[static_cast<size_t>(y) * iN + x] = p + complexMul(Vec2(tw.x, tw.y), q);
+      }
+    }
+    ping.swap(pong);
+  }
+
+  for ( int stage = 0; stage < log2N; ++stage )
+  {
+    for ( int y = 0; y < iN; ++y )
+    {
+      const Vec4 & tw = twiddle[static_cast<size_t>(y) * log2N + stage];
+      const int idxA = static_cast<int>(tw.z + 0.5f);
+      const int idxB = static_cast<int>(tw.w + 0.5f);
+      for ( int x = 0; x < iN; ++x )
+      {
+        const Vec2 & p = ping[static_cast<size_t>(idxA) * iN + x];
+        const Vec2 & q = ping[static_cast<size_t>(idxB) * iN + x];
+        pong[static_cast<size_t>(y) * iN + x] = p + complexMul(Vec2(tw.x, tw.y), q);
+      }
+    }
+    ping.swap(pong);
+  }
+
+  ioData.swap(ping);
+  return true;
+}
+
+} // namespace OceanMath
 
 }
 

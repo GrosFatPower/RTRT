@@ -2,39 +2,81 @@
 #include "TetrisGameApp.h"
 #include "TetrisUnitTests.h"
 
+#include <RTRT/Framework/App/AppHost.h>
+
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
 
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
-
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
 
-// ----------------------------------------------------------------------------
-// PrintUsage
-// ----------------------------------------------------------------------------
-static void PrintUsage( const char * iExeName )
+namespace
+{
+
+class TetrisHostApplication final : public RTRT::Framework::IApplication
+{
+public:
+  bool        _StartInGame    = false;
+  uint32_t    _SmokeFrames    = 0u;
+  std::string _ScreenshotPath;
+
+  std::unique_ptr<Tetris::TetrisGameApp> _VkApp;
+
+  int OnInit( RTRT::Framework::AppContext & ioContext ) override
+  {
+    _VkApp = std::make_unique<Tetris::TetrisGameApp>(ioContext._Window, ioContext._Width, ioContext._Height);
+    if ( _StartInGame )
+      _VkApp->SetStartInGame(true);
+    _VkApp->SetCapturePath(_ScreenshotPath);
+    _VkApp->SetSmokeFrameLimit(!_ScreenshotPath.empty() ? 12u : _SmokeFrames);
+    return _VkApp->OnInitVulkan(ioContext);
+  }
+
+  void OnUpdate( RTRT::Framework::AppContext & ioContext, float iDeltaTime ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnUpdateVulkan(ioContext, iDeltaTime);
+  }
+
+  void OnRenderUI( RTRT::Framework::AppContext & ioContext ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnRenderUIVulkan(ioContext);
+  }
+
+  void OnRenderVulkan( RTRT::Framework::AppContext & ioContext, RTRT::Gpu::RenderGraph & ioGraph ) override
+  {
+    if ( _VkApp )
+      _VkApp->OnRenderVulkan(ioContext, ioGraph);
+  }
+
+  void OnShutdown( RTRT::Framework::AppContext & ioContext ) override
+  {
+    if ( _VkApp )
+    {
+      _VkApp->OnShutdownVulkan(ioContext);
+      _VkApp.reset();
+    }
+  }
+};
+
+void PrintUsage( const char * iExeName )
 {
   const char * exeName = ( iExeName && iExeName[0] ) ? iExeName : "TetrisGame";
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
-  std::cout << "  --unit-tests       Run headless Tetris Guideline unit tests" << std::endl;
-  std::cout << "  --start-in-game    Skip Title Screen and launch directly into gameplay" << std::endl;
-  std::cout << "  --screenshot PATH  Render frames and save screenshot to PATH" << std::endl;
-  std::cout << "  --help, -h         Show this help message" << std::endl;
+  std::cout << "  --unit-tests         Run headless Tetris Guideline unit tests" << std::endl;
+  std::cout << "  --start-in-game      Skip Title Screen and launch directly into gameplay" << std::endl;
+  std::cout << "  --smoke-frames <N>   Exit automatically after presenting N frames (headless/CI)" << std::endl;
+  std::cout << "  --screenshot PATH    Render frames and save screenshot to PATH" << std::endl;
+  std::cout << "  --help, -h           Show this help message" << std::endl;
 }
 
-// ----------------------------------------------------------------------------
-// glfw_error_callback
-// ----------------------------------------------------------------------------
-static void glfw_error_callback( int error, const char * description )
-{
-  std::cerr << "GLFW Error " << error << ": " << ( description ? description : "" ) << std::endl;
-}
+} // namespace
 
 // ----------------------------------------------------------------------------
 // main
@@ -56,18 +98,23 @@ int main( int iArgc, char ** iArgv )
   }
 #endif
 
-  RTRT::PathUtils::Initialize( ( iArgc > 0 ) ? iArgv[0] : nullptr );
+  RTRT::PathUtils::Initialize(( iArgc > 0 && iArgv ) ? iArgv[0] : nullptr);
 
   std::string screenshotPath;
   bool startInGame = false;
+  uint32_t smokeFrames = 0u;
 
   for ( int i = 1; i < iArgc; ++i )
   {
     const std::string arg = ( iArgv && iArgv[i] ) ? iArgv[i] : "";
     if ( ( arg == "--help" ) || ( arg == "-h" ) )
     {
-      PrintUsage( ( iArgc > 0 ) ? iArgv[0] : nullptr );
+      PrintUsage(( iArgc > 0 ) ? iArgv[0] : nullptr);
       return 0;
+    }
+    else if ( arg == "--vulkan" )
+    {
+      // No-op alias: Vulkan 1.3 is the only backend.
     }
     else if ( arg == "--unit-tests" )
     {
@@ -77,57 +124,34 @@ int main( int iArgc, char ** iArgv )
     {
       startInGame = true;
     }
+    else if ( ( arg == "--smoke-frames" ) && ( ( i + 1 ) < iArgc ) )
+    {
+      smokeFrames = static_cast<uint32_t>(std::max(0, std::atoi(iArgv[++i])));
+    }
     else if ( ( arg == "--screenshot" ) && ( ( i + 1 ) < iArgc ) )
     {
       screenshotPath = iArgv[++i];
     }
     else
     {
-      PrintUsage( ( iArgc > 0 ) ? iArgv[0] : nullptr );
+      PrintUsage(( iArgc > 0 ) ? iArgv[0] : nullptr);
       return 1;
     }
   }
 
-  // Setup GLFW
-  glfwSetErrorCallback(glfw_error_callback);
-  if ( !glfwInit() )
-  {
-    std::cerr << "Failed to initialize GLFW!" << std::endl;
-    return 1;
-  }
+  RTRT::Framework::AppHostConfig config;
+  config._Title       = "RTRT - Tetris 3D (Vulkan 1.3)";
+  config._Width       = 1280;
+  config._Height      = 720;
+  config._VSync       = ( smokeFrames == 0u ) && screenshotPath.empty();
+  config._Visible     = ( smokeFrames == 0u ) && screenshotPath.empty();
+  config._GraphicsApi = RTRT::Framework::GraphicsApi::Vulkan13;
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
-  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-#if defined(__APPLE__)
-  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
-#endif
+  TetrisHostApplication hostApp;
+  hostApp._StartInGame    = startInGame;
+  hostApp._SmokeFrames    = smokeFrames;
+  hostApp._ScreenshotPath = screenshotPath;
 
-  int result = 0;
-  {
-    const int screenWidth = 1280;
-    const int screenHeight = 720;
-
-    auto mainWindow = std::shared_ptr<GLFWwindow>(
-      glfwCreateWindow(screenWidth, screenHeight, "RTRT - Tetris 3D", NULL, NULL),
-      []( GLFWwindow * window ) { glfwDestroyWindow(window); }
-    );
-
-    if ( !mainWindow )
-    {
-      std::cerr << "Failed to create GLFW window!" << std::endl;
-      glfwTerminate();
-      return 1;
-    }
-
-    glfwMakeContextCurrent(mainWindow.get());
-    glfwSwapInterval(1);
-
-    Tetris::TetrisGameApp app(mainWindow, screenWidth, screenHeight);
-    app.SetStartInGame(startInGame);
-    result = app.Run(screenshotPath, screenshotPath.empty() ? -1 : 15);
-  }
-
-  glfwTerminate();
-  return result;
+  RTRT::Framework::AppHost host(config);
+  return host.Run(hostApp);
 }

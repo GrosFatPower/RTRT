@@ -27,6 +27,7 @@ typedef int StunSocket;
 #define CLOSE_STUN_SOCKET(s) close(s)
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,8 +56,13 @@ bool QueryStunServer( const char * iHost, uint16_t iPort, unsigned int iTimeoutM
   setsockopt( s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>( &tv ), sizeof( tv ) );
 #endif
 
-  struct hostent * he = gethostbyname( iHost );
-  if ( !he || !he->h_addr_list || !he->h_addr_list[0] )
+  struct addrinfo hints = {};
+  hints.ai_family   = AF_INET;
+  hints.ai_socktype = SOCK_DGRAM;
+  struct addrinfo * res = nullptr;
+  char portStr[16] = {};
+  std::snprintf( portStr, sizeof( portStr ), "%u", static_cast<unsigned int>( iPort ) );
+  if ( ( getaddrinfo( iHost, portStr, &hints, &res ) != 0 ) || !res )
   {
     CLOSE_STUN_SOCKET( s );
     return false;
@@ -64,9 +70,8 @@ bool QueryStunServer( const char * iHost, uint16_t iPort, unsigned int iTimeoutM
 
   struct sockaddr_in saddr;
   std::memset( &saddr, 0, sizeof( saddr ) );
-  saddr.sin_family = AF_INET;
-  saddr.sin_port   = htons( iPort );
-  std::memcpy( &saddr.sin_addr, he->h_addr_list[0], sizeof( struct in_addr ) );
+  std::memcpy( &saddr, res->ai_addr, std::min( sizeof( saddr ), static_cast<size_t>( res->ai_addrlen ) ) );
+  freeaddrinfo( res );
 
   // STUN Binding Request: 20 bytes
   uint8_t req[20];
@@ -457,7 +462,12 @@ void UpnpService::RunMapping( uint16_t iInternalPort, uint16_t iExternalPort, co
         FreeUPNPUrls( &urls );
         urls = secondUrls;
         data = secondData;
+#if defined(_MSC_VER)
+        strncpy_s( externalIp, sizeof( externalIp ), secondIp, _TRUNCATE );
+#else
         std::strncpy( externalIp, secondIp, sizeof( externalIp ) - 1 );
+        externalIp[sizeof( externalIp ) - 1] = '\0';
+#endif
         ipResult      = secondIpRes;
         hasExternalIp = true;
         std::cout << "[UPnP] Switched active UPnP service to " << data.first.servicetype << " (" << urls.controlURL << ")" << std::endl;

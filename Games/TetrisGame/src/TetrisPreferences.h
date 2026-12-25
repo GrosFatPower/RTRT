@@ -28,6 +28,7 @@ struct TetrisPreferences : public UserPreferences
   float                   _BoardSwayAmplitude= 0.35f;
   int                     _StartLevel        = 1;
   bool                    _ShowGhost         = true;
+  int                     _PathTracerSpp     = 5;
 
   // Apply to game systems
   void ApplyToTetris( TetrisSceneManager & ioSceneMgr,

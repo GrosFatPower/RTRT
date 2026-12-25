@@ -21,7 +21,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
 endif()
 
 # C++ configuration
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Configuration for compilers
@@ -35,36 +35,42 @@ if(MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /arch:AVX2")
   endif()
     
-elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-unused-parameter -Wpedantic -Wshadow -Wconversion -fcolor-diagnostics")
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} --O3 -flto -march=native -mtune=native -fvectorize -fstack-protector-strong -DNDEBUG")
-  set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g -g3 -fsanitize=address -fsanitize=undefined")
-    
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-unused-parameter")
+  if(APPLE AND ARCH_ARM64)
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG")
+  else()
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -flto -march=native -mtune=native -fstack-protector-strong -DNDEBUG")
+  endif()
+  set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g -g3")
+
   # SIMD Support based on architecture
   if(ARCH_ARM64)
-    # Support ARM NEON
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a")
+    # Support ARM NEON (AppleClang arm64 enables NEON by default)
+    if(NOT APPLE)
+      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a")
+    endif()
     add_compile_definitions(SIMD_ARM_NEON)
     message(STATUS "Enabling ARM NEON support")
-    
+
     # Check if the compiler supports NEON intrinsics
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("
         #include <arm_neon.h>
-        int main() { 
-            float32x4_t v = vdupq_n_f32(1.0f); 
-            return 0; 
+        int main() {
+            float32x4_t v = vdupq_n_f32(1.0f);
+            return 0;
         }" HAVE_NEON)
-    
+
     if(NOT HAVE_NEON)
         message(WARNING "ARM NEON intrinsics not supported by compiler")
     endif()
-      
+
   elseif(ARCH_X64)
       # Support AVX2 on x64
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx2 -mfma")
       add_compile_definitions(SIMD_AVX2)
-      message(STATUS "Enabling AVX2 support")	
+      message(STATUS "Enabling AVX2 support")
 
   endif()
 endif()
@@ -97,28 +103,30 @@ else()
   target_compile_options(nativefiledialog PRIVATE ${GTK3_CFLAGS_OTHER})
 endif()
 
-# OpenGL
-find_package(OpenGL REQUIRED)
+# GPU Backend selection (VULKAN on all platforms; METAL on Apple Silicon macOS)
+set(RTRT_GPU_BACKEND "VULKAN" CACHE STRING "GPU backend to build (VULKAN or METAL)")
+set_property(CACHE RTRT_GPU_BACKEND PROPERTY STRINGS "VULKAN" "METAL")
+string(TOUPPER "${RTRT_GPU_BACKEND}" RTRT_GPU_BACKEND)
 
-# GLEW
-if(APPLE)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(GLEW REQUIRED glew)
+set(RTRT_BACKEND_VULKAN FALSE)
+set(RTRT_BACKEND_METAL  FALSE)
 
-  find_package(GLEW QUIET)
-  if(NOT GLEW_FOUND)
-    message(WARNING "GLEW NOT found, can't build RTRT")
+if(RTRT_GPU_BACKEND STREQUAL "METAL")
+  if(NOT APPLE)
+    message(FATAL_ERROR "RTRT_GPU_BACKEND=METAL is only supported on macOS (Apple Silicon).")
   endif()
-  if(NOT GLEW_LIBRARIES)
-    if(GLEW_LIBRARY_DEBUG AND GLEW_LIBRARY_RELEASE)
-      set(GLEW_LIBRARIES "optimized;${GLEW_LIBRARY_RELEASE};debug;${GLEW_LIBRARY_DEBUG}")
-    else()
-      set(GLEW_LIBRARIES GLEW::GLEW)
-    endif()
-  endif()
+  enable_language(OBJCXX)
+  find_library(METAL_LIBRARY Metal REQUIRED)
+  find_library(QUARTZCORE_LIBRARY QuartzCore REQUIRED)
+  find_library(FOUNDATION_LIBRARY Foundation REQUIRED)
+  set(RTRT_BACKEND_METAL TRUE)
+  message(STATUS "GPU Backend: Metal 3.2+ (native Apple Silicon)")
+elseif(RTRT_GPU_BACKEND STREQUAL "VULKAN")
+  find_package(Vulkan REQUIRED)
+  set(RTRT_BACKEND_VULKAN TRUE)
+  message(STATUS "GPU Backend: Vulkan 1.3 (SDK: ${Vulkan_INCLUDE_DIRS})")
 else()
-  set(GLEW_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/Dependencies/glew-2.1.0/include")
-  set(GLEW_LIBRARIES "glew32s.lib")
+  message(FATAL_ERROR "Unsupported RTRT_GPU_BACKEND='${RTRT_GPU_BACKEND}'. Expected VULKAN or METAL.")
 endif()
 
 # APPLE specific
@@ -183,6 +191,100 @@ if(RTRT_ENABLE_OIDN)
       endif()
       message(STATUS "Intel Open Image Denoise (OIDN ${OIDN_VERSION}) enabled: ${oidn_sdk_SOURCE_DIR}")
     endif()
+  endif()
+endif()
+
+# NVIDIA Streamline SDK (DLSS Super Resolution + DLSS Ray Reconstruction)
+option(RTRT_ENABLE_DLSS "Enable NVIDIA DLSS via Streamline SDK (Windows x64)" ON)
+set(RTRT_STREAMLINE_DIR "" CACHE PATH "Optional pre-downloaded NVIDIA Streamline SDK directory")
+set(RTRT_HAS_DLSS FALSE)
+set(DLSS_RUNTIME_FILES "")
+if(RTRT_ENABLE_DLSS AND WIN32 AND ARCH_X64)
+  set(STREAMLINE_SDK_DIR "")
+  if(RTRT_STREAMLINE_DIR AND EXISTS "${RTRT_STREAMLINE_DIR}/include/sl.h")
+    set(STREAMLINE_SDK_DIR "${RTRT_STREAMLINE_DIR}")
+  else()
+    include(FetchContent)
+    set(STREAMLINE_VERSION "2.14.16")
+    FetchContent_Declare(
+      streamline_sdk
+      URL "https://github.com/NVIDIA-RTX/Streamline/releases/download/v${STREAMLINE_VERSION}/streamline-sdk-v${STREAMLINE_VERSION}.zip"
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      SOURCE_SUBDIR include
+    )
+    FetchContent_MakeAvailable(streamline_sdk)
+    if(EXISTS "${streamline_sdk_SOURCE_DIR}/include/sl.h")
+      set(STREAMLINE_SDK_DIR "${streamline_sdk_SOURCE_DIR}")
+    endif()
+  endif()
+
+  if(STREAMLINE_SDK_DIR AND EXISTS "${STREAMLINE_SDK_DIR}/include/sl.h")
+    set(RTRT_HAS_DLSS TRUE)
+    set(DLSS_INCLUDE_DIR "${STREAMLINE_SDK_DIR}/include")
+    set(_DLSS_BIN_DIR "${STREAMLINE_SDK_DIR}/bin/x64")
+    foreach(_dlss_bin
+      "sl.interposer.dll"
+      "sl.common.dll"
+      "sl.dlss.dll"
+      "sl.dlss_d.dll"
+      "nvngx_dlss.dll"
+      "nvngx_dlssd.dll"
+      "sl.interposer.json"
+    )
+      if(EXISTS "${_DLSS_BIN_DIR}/${_dlss_bin}")
+        list(APPEND DLSS_RUNTIME_FILES "${_DLSS_BIN_DIR}/${_dlss_bin}")
+      endif()
+    endforeach()
+    message(STATUS "NVIDIA Streamline SDK (DLSS-SR + DLSS-RR) enabled: ${STREAMLINE_SDK_DIR}")
+  endif()
+endif()
+
+# Slang Shader Compiler (bundled in Vulkan SDK or custom SLANG_SDK_DIR)
+option(RTRT_ENABLE_SLANG "Enable Slang shader compiler" ON)
+set(RTRT_HAS_SLANG FALSE)
+if(RTRT_ENABLE_SLANG)
+  set(_SLANG_HINTS "")
+  if(DEFINED SLANG_SDK_DIR AND NOT SLANG_SDK_DIR STREQUAL "")
+    list(APPEND _SLANG_HINTS "${SLANG_SDK_DIR}")
+  endif()
+  if(DEFINED ENV{VULKAN_SDK} AND NOT "$ENV{VULKAN_SDK}" STREQUAL "")
+    list(APPEND _SLANG_HINTS "$ENV{VULKAN_SDK}")
+  endif()
+
+  find_path(SLANG_INCLUDE_DIR
+    NAMES slang.h
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES include include/slang Include Include/slang
+  )
+  find_library(SLANG_LIBRARY
+    NAMES slang
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES lib Lib lib64
+  )
+  find_program(SLANGC_EXECUTABLE
+    NAMES slangc
+    HINTS ${_SLANG_HINTS}
+    PATH_SUFFIXES bin Bin
+  )
+
+  if(SLANG_INCLUDE_DIR AND SLANG_LIBRARY)
+    set(RTRT_HAS_SLANG TRUE)
+    set(SLANG_RUNTIME_FILES "")
+    get_filename_component(_SLANG_LIB_DIR "${SLANG_LIBRARY}" DIRECTORY)
+    get_filename_component(_SLANG_ROOT_DIR "${_SLANG_LIB_DIR}" DIRECTORY)
+    if(WIN32)
+      file(GLOB SLANG_RUNTIME_FILES
+        "${_SLANG_ROOT_DIR}/Bin/slang*.dll"
+        "${_SLANG_ROOT_DIR}/bin/slang*.dll"
+      )
+    elseif(APPLE)
+      file(GLOB SLANG_RUNTIME_FILES "${_SLANG_LIB_DIR}/libslang*.dylib")
+    else()
+      file(GLOB SLANG_RUNTIME_FILES "${_SLANG_LIB_DIR}/libslang*.so*")
+    endif()
+    message(STATUS "Slang shader compiler enabled: ${SLANG_LIBRARY}")
+  else()
+    message(WARNING "Slang shader compiler not found (set VULKAN_SDK or SLANG_SDK_DIR).")
   endif()
 endif()
 

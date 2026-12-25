@@ -1,170 +1,93 @@
 # Codebase Map
 
-This document records the current navigation map of the repository so it can be reloaded quickly in future sessions.
+This document records the architecture and navigation map of the revamped RTRT C++20 / Vulkan 1.3 engine.
 
-## Top-Level Mental Model
+## Top-Level Architecture
 
-The project is structured into modular layers isolating the core rendering engine from interactive testbeds and gameplay code:
-- **`Engine/`** (`RTRTCore`): Standalone core rendering and scene engine (Math, Scene, Loaders, DeferredRenderer, PathTracer, SoftwareRasterizer, JobSystem, ProceduralMesh). Zero dependency on GUI or game code.
-- **`Framework/`** (`RTRTFramework`): Shared application runtime support (KeyInput, MouseInput, NativeFileDialog, RenderStatsUI, Boids flocking simulation).
-- **`Games/FpsGame/`** (`FpsGameCore` & `FpsGame.exe`): Autonomous first-class FPS game with player physics, map loading, projectile pooling, 3D editor mode, and standalone executable runner (`FpsGameApp`).
-- **`Apps/RenderLab/`** (`RenderLab.exe`): Interactive rendering workbench (`Test5`) and renderer testbed launcher (`Test1` through `Test4`).
-- **`Tests/`** (`RenderRegression.exe`): Automated headless/offscreen render validation and golden-image comparison suite. Links only to `RTRTCore` and `nlohmann_json`.
+The repository is organized into modular layers with strict header isolation (zero Vulkan, Slang, Jolt, or OIDN header leakage into public `include/` headers):
+
+- **`Engine/` (`RTRTCore`)**: Core engine library (`RTRT::Core`, `RTRT::Assets`, `RTRT::World`, `RTRT::Physics`, `RTRT::Gpu`, `RTRT::Render`, plus shared `Scene`/`SoftwareRasterizer`). Zero dependency on ImGui or game code.
+- **`Framework/` (`RTRTFramework`)**: Shared runtime host (`AppHost` + `IApplication`), ImGui/ImGuizmo scene editor (`SceneEditor`, `EditorPanels`), input (`KeyInput`, `MouseInput`, `GamepadInput`), procedural/file audio (`AudioEngine`), localization, networking (`NetSession`, `UpnpService`), and `BoidWorldBinding`.
+- **`Apps/RenderLab/` (`RenderLab.exe`)**: Interactive Vulkan 1.3 rendering workbench & scene editor (`VulkanRenderLabApp`).
+- **`Games/FpsGame/` (`FpsGameCore` & `FpsGame.exe`)**: Standalone tactical FPS with Jolt physics, animated glTF weapons, in-game 3D level editor, and zero-reload Vulkan PathTracer + OIDN 2.5 Photo Mode.
+- **`Games/TetrisGame/` (`TetrisGameCore` & `TetrisGame.exe`)**: Standalone 3D Guideline Tetris with local & ENet online multiplayer, smoked-glass board rendering, and live renderer switching (Hybrid RT Deferred, PathTracer, SoftwareRasterizer).
+- **`Shaders/Slang/`**: Unified Slang shaders compiled at runtime to SPIR-V 1.6 via `Gpu::SlangCompiler`.
+- **`Tests/` (`RenderRegression.exe`)**: Automated unit test suite (63 tests across Core, Assets, World, Physics, Slang, Vulkan 1.3, Dual-RT parity, OIDN, Hybrid RT, and AppHost) plus headless Vulkan render regression runner.
 
 ## Entry Flow
 
-1. `Apps/RenderLab/src/main.cpp`
-   Creates the GLFW/OpenGL window, initializes the test-selection UI, and launches one of the test harnesses (Test1..Test5).
-2. `Apps/RenderLab/src/Test5.h` / `Apps/RenderLab/src/Test5.cpp`
-   Current architectural center for renderer development. Handles input, UI, scene selection, background selection, live renderer switching, capture requests, and dirty-state notifications.
-3. `Games/FpsGame/src/main.cpp` and `Games/FpsGame/src/FpsGameApp.cpp`
-   Autonomous FPS game application. Handles first-person input, HUD/debug UI, in-game 3D editor, renderer mode switching, capture requests, and game-scene synchronization.
-4. `Engine/src/Renderer.h`
-   Declares the renderer lifecycle abstraction used across all applications.
-5. `Engine/src/Scene.h` and `Engine/src/Loader.h`
-   Provide the shared scene representation and loading path used by all renderers.
+1. `Apps/RenderLab/src/main.cpp`, `Games/FpsGame/src/main.cpp`, `Games/TetrisGame/src/main.cpp`
+   Configure `Framework::AppHostConfig` and launch `Framework::AppHost::Run(IApplication &)`.
+2. `Framework/src/App/AppHost.cpp`
+   Creates a `GLFW_NO_API` window, initializes `Gpu::Device` (Vulkan 1.3 via `volk` + `VMA`), `Gpu::SlangCompiler`, `Gpu::Swapchain` (double-buffered frames-in-flight with per-image present semaphores), `Gpu::RenderGraph`, and `imgui_impl_vulkan` (Dynamic Rendering), then drives the fixed-timestep update + Vulkan frame loop.
+3. `Engine/src/Render/VulkanLegacyRenderer.cpp` (`VulkanSceneBridge`, `VulkanDeferredRenderer`, `VulkanPathTracerRenderer`)
+   Adapts `Scene` + `RenderSettings` onto a single shared `Render::GpuScene` and `Render::GpuAccelStruct` so real-time gameplay and Photo Mode / PathTracer switch instantaneously with zero scene reload.
 
-## Current Important Subsystems
+## Engine Subsystems (`Engine/include/RTRT/` & `Engine/src/`)
 
-### Viewer And Orchestration
+### Core, Assets & ECS World
+- `Core/Handle.h`, `Core/SparseSet.h`: Generational typed handles (`MeshHandle`, `MaterialHandle`, `TextureHandle`, `EntityId`, etc.) and cache-friendly sparse sets.
+- `Assets/AssetTypes.h`, `Assets/Registry.h`, `Assets/Loader.h`: Content-deduplicated asset storage and unified `.scene` / `.world.json` / `.gltf` / `.glb` / `.obj` loading.
+- `World/Components.h`, `World/EntityWorld.h`, `World/Serializer.h`: Hierarchical transform graph (`PreviousWorld` for motion vectors), independent per-entity skeletal animation (`SkeletonInstance`), and JSON world/prefab serialization.
+- `Render/Extractor.h`, `Render/FramePacket.h`, `Render/RenderConfig.h`: Extracts renderable instances, lights, and camera data from `EntityWorld` into immutable per-frame packets.
 
-- `Apps/RenderLab/src/Test5.cpp`
-- `Framework/src/KeyInput.h`, `Framework/src/KeyInput.cpp`
-- `Framework/src/MouseInput.h`, `Framework/src/MouseInput.cpp`
-- `Framework/src/RenderStatsUI.h`, `Framework/src/RenderStatsUI.cpp`
+### Physics (Jolt Physics v5.2.0)
+- `Physics/PhysicsComponents.h`, `Physics/PhysicsWorld.h`: Rigid bodies, static heightfields, raycasts, and `EntityWorld` transform synchronization.
 
-Purpose:
-- Own the current scene and renderer.
-- Route UI events and camera/light/material editing.
-- Switch between renderer implementations without changing the surrounding app model.
-- Optionally run the CPU boids simulation and expose it as ordinary dynamic mesh instances.
+### Vulkan 1.3 Backend & Slang Compiler
+- `Gpu/GpuTypes.h`, `Gpu/Device.h`: Vulkan 1.3 instance/device creation (`volk`), `VMA` buffer/texture allocation, automatic GPU mipmap generation (`vkCmdBlitImage`), bindless descriptor table (`VK_EXT_descriptor_indexing`), and `VK_KHR_acceleration_structure` + `VK_KHR_ray_query` detection.
+- `Gpu/CommandList.h`: Dynamic Rendering (`vkCmdBeginRendering`), compute/graphics pipeline binding, push constants, ray-tracing barriers, and GPU timestamp queries.
+- `Gpu/Swapchain.h`: Ring-buffered frames-in-flight (`kFramesInFlight = 2`), per-swapchain-image render-finished semaphores, and resize handling.
+- `Gpu/RenderGraph.h`: Automatic layout transitions, barrier insertion, transient resource pooling, and per-pass GPU timing collection.
+- `Gpu/SlangCompiler.h`: In-process Slang compiler producing SPIR-V 1.6 with compile-time `IRayTracer` specialization (`HwRayQueryTracer` vs `ComputeBvhTracer`).
 
-### FPS Game Project
+### Render Pipelines & Dual Ray Tracing
+- `Render/GpuScene.h`, `Render/GpuSceneTypes.h`: Bindless GPU scene upload, 64-bit FNV-1a vertex content hashing for partial mesh updates, GPU compute skinning (`Core/Skinning.slang`), and transparent/glass instance flagging.
+- `Render/GpuAccelStruct.h`: Dual acceleration structure builder:
+  - **HW RT**: Batched `VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR` (BLAS) + persistent zero-churn in-place TLAS updates.
+  - **Compute BVH**: Portable `tinybvh` SSBO hierarchy (lazily built when HW RT is available, selectable live for parity testing).
+- `Render/DeferredPipeline.h`: Multi-pass Vulkan 1.3 Hybrid RT Deferred renderer:
+  1. `Deferred_GBuffer` (`Deferred/GBuffer.slang`): MRT Depth + Normal/Roughness + Albedo/Metal (`RGBA16Float`) + Emission + Motion Vectors, with sRGB-to-linear decode and tangent-space normal mapping.
+  2. `Deferred_HybridRTShadows` (`Deferred/HybridRTShadows.slang`): Dual-RT hard/soft shadows (opaque mask `0x01`, camera-distance-scaled bias, `RectLight` / `PointLight` / `DistantLight`).
+  3. `Deferred_HybridRTReflectionsGI` (`Deferred/HybridRTReflectionsGI.slang`): Dual-RT sharp specular reflections for glossy surfaces (`roughness < 0.42`).
+  4. `Deferred_HybridDenoiser` (`Deferred/HybridDenoiser.slang` via `Render/NrdDenoiser.h`): Edge-aware temporal + spatial À-Trous denoiser.
+  5. `Deferred_Lighting` (`Deferred/Lighting.slang`): PBR direct lighting + roughness-aware Fresnel sky IBL + denoised RT shadow/reflection compositing + equirectangular HDR skybox.
+  6. `Deferred_Transparent` (`Deferred/TransparentForward.slang`): Back-to-front sorted premultiplied-alpha forward pass with Fresnel glass reflections.
+  7. `Deferred_PostProcess` (`Deferred/PostProcess.slang`): Exposure, ACES tone mapping, and sRGB output.
+- `Render/PathTracerPipeline.h` & `Render/OidnDenoiser.h`:
+  - `PathTracer/PathTraceCompute.slang` + `PathTracer/PresentAccum.slang`: Unified compute path tracer sharing `GpuScene` + `IRayTracer` (dielectric Fresnel/Snell glass refraction, glossy/diffuse BSDF, stochastic alpha pass-through, tangent-space normal maps, roughness-filtered env-map mips, indirect luminance clamping).
+  - `OidnDenoiser`: Intel Open Image Denoise 2.5 integration with albedo & normal guide buffers.
+- `SoftwareRasterizer.{h,cpp}` & `Render/SoftwareBlitPass.h`:
+  - Multithreaded AVX2/NEON CPU rasterizer decoupled from GPU APIs via `Render::ISoftwarePresenter` (`SoftwareBlitPass` for Vulkan display, `NullSoftwarePresenter` for headless tests).
 
-- `Games/FpsGame/src/FpsGameApp.h`, `Games/FpsGame/src/FpsGameApp.cpp`
-- `Games/FpsGame/src/FpsGame.h`, `Games/FpsGame/src/FpsGame.cpp`
-- `Games/FpsGame/src/FpsCollision.h`, `Games/FpsGame/src/FpsCollision.cpp`
-- `Games/FpsGame/src/FpsGameMap.h`, `Games/FpsGame/src/FpsGameMap.cpp`
-- `Games/FpsGame/src/FpsGameEditor.h`, `Games/FpsGame/src/FpsGameEditor.cpp`
-- `Games/FpsGame/src/FpsGameHud.h`, `Games/FpsGame/src/FpsGameHud.cpp`
-- `Games/FpsGame/src/FpsHeadBob.h`, `Games/FpsGame/src/FpsHeadBob.cpp`
-- `Games/FpsGame/src/FpsProjectiles.h`, `Games/FpsGame/src/FpsProjectiles.cpp`
-- `Engine/src/ProceduralMesh.h`, `Engine/src/ProceduralMesh.cpp`
+## Slang Shaders (`Shaders/Slang/`)
 
-Purpose:
-- Build a procedural arena scene with reusable scene meshes, materials, and lights.
-- Drive first-person movement, jumping, collision, mouse capture, HUD/debug UI, and renderer mode switching.
-- Simulate pooled bouncing projectiles with ammo/cooldown state and expose projectile transforms as ordinary mesh instances.
-- Bind a simple view weapon and procedural gameplay objects into the shared `Scene` path used by Deferred, Software, and PathTracer photo mode.
+- `Core/`: `GpuScene.slang`, `PBR.slang`, `RayTracing.slang`, `HwRayQueryTracer.slang`, `ComputeBvhTracer.slang`, `Sampling.slang`, `Skinning.slang`, `ToneMapping.slang`, `RayTraceParityTest.slang`
+- `Deferred/`: `GBuffer.slang`, `HybridRTShadows.slang`, `HybridRTReflectionsGI.slang`, `HybridDenoiser.slang`, `Lighting.slang`, `TransparentForward.slang`, `PostProcess.slang`
+- `PathTracer/`: `PathTraceCompute.slang`, `PresentAccum.slang`
+- `PostProcess/`: `FullscreenBlit.slang`
 
-### Shared Scene Representation
+## Vulkan 1.3 Performance Benchmarks
 
-- `Engine/src/Scene.h`, `Engine/src/Scene.cpp`
-- `Engine/src/Camera.h`, `Engine/src/Camera.cpp`
-- `Engine/src/Light.h`
-- `Engine/src/Material.h`
-- `Engine/src/Mesh.h`, `Engine/src/Mesh.cpp`
-- `Engine/src/MeshInstance.h`
-- `Engine/src/Primitive.h`, `Engine/src/PrimitiveInstance.h`
-- `Engine/src/Texture.h`, `Engine/src/Texture.cpp`
-- `Engine/src/EnvMap.h`, `Engine/src/EnvMap.cpp`
-- `Engine/src/GpuBvh.h`, `Engine/src/GpuBvh.cpp`
+Measured in `Release` (`1280x720`, VSync disabled via `--smoke-frames` warmed steady-state delta) on **NVIDIA GeForce RTX 4070 SUPER** (Vulkan 1.4.357, `VK_KHR_ray_query` active, Intel OIDN 2.5.1):
 
-Purpose:
-- Store camera, lights, textures, materials, meshes, primitives, and environment maps.
-- Build compiled geometry, packed texture arrays, and TLAS/BLAS data needed by renderers.
-
-### Scene Loading
-
-- `Engine/src/Loader.h`, `Engine/src/Loader.cpp`
-- `Engine/src/Util.h`, `Engine/src/Util.cpp`
-- `Engine/src/PathUtils.h`, `Engine/src/PathUtils.cpp`
-- `Engine/src/DroppedFileUtils.h`, `Engine/src/DroppedFileUtils.cpp`
-
-Purpose:
-- Load custom `.scene` descriptions.
-- Load `gltf` and `glb` scenes.
-- Translate imported assets into the internal `Scene` representation.
-- Parse scene-level render settings and optional environment-map references.
-- Locate assets, backgrounds, and shaders using the repo-relative path helpers.
-
-### Renderer Abstraction
-
-- `Engine/src/Renderer.h`, `Engine/src/Renderer.cpp`
-- `Engine/src/RendererFactory.h`, `Engine/src/RendererFactory.cpp`
-- `Engine/src/RenderSettings.h`
-
-Purpose:
-- Define the renderer lifecycle:
-  initialize, update, finalize frame, render to texture, render to screen, render to file.
-- Carry shared render settings and dirty-state notifications.
-
-## Main Renderers
-
-### GPU Path Tracer
-
-Core files:
-- `Engine/src/PathTracer.h`
-- `Engine/src/PathTracer.cpp`
-
-Main responsibilities:
-- Upload packed scene and BVH data to GPU buffers/textures.
-- Run the path tracing pass.
-- Accumulate frames across time.
-- Denoise with compute shader on Windows or fragment fallback on macOS.
-- Present final output to screen.
-
-Key shader files:
-- `Shaders/fragment_PathTracer.glsl`
-- `Shaders/fragment_Accumulate.glsl`
-- `Shaders/compute_Denoiser.glsl`
-- `Shaders/fragment_DenoiserPathTracer.glsl`
-- `Shaders/fragment_PostProcess.glsl`
-- Shared includes: `Shaders/BVH.glsl`, `Shaders/Intersections.glsl`, `Shaders/DisneyBSDF.glsl`, `Shaders/Material.glsl`, `Shaders/Lights.glsl`, `Shaders/Sampling.glsl`
-
-### CPU Software Rasterizer
-
-Core files:
-- `Engine/src/SoftwareRasterizer.h`, `Engine/src/SoftwareRasterizer.cpp`
-- `Engine/src/RasterData.h`
-- `Engine/src/SoftwareVertexShader.h`, `Engine/src/SoftwareVertexShader.cpp`
-- `Engine/src/SoftwareFragmentShader.h`, `Engine/src/SoftwareFragmentShader.cpp`
-- `Engine/src/SutherlandHodgman.h`, `Engine/src/SutherlandHodgman.cpp`
-- `Engine/src/SIMDUtils.h`, `Engine/src/SIMDUtils.hxx`
-
-Main responsibilities:
-- CPU-side vertex processing, clipping, rasterization, fragment shading, tiling, and image-buffer assembly.
-- Optional SIMD acceleration (AVX2/NEON) and multithreaded execution via `JobSystem`.
-
-### Deferred OpenGL Renderer
-
-Core files:
-- `Engine/src/DeferredRenderer.h`
-- `Engine/src/DeferredRenderer.cpp`
-
-Main responsibilities:
-- Build a G-buffer from scene geometry.
-- Run shadow-map, SSAO, SSR, deferred-lighting, transparent-forward, wireframe, and fullscreen composite passes.
-- Support deferred debug-buffer views, visible light drawing, and wireframe overlay.
-- PBR direct lighting plus specular IBL, screen-space reflections for low-roughness opaque surfaces.
-
-## Historical Tests (Under `Apps/RenderLab/`)
-
-- `Apps/RenderLab/src/Test1.cpp`: Early render-to-texture fullscreen shader playground.
-- `Apps/RenderLab/src/Test2.cpp`: Scene-loader inspection harness.
-- `Apps/RenderLab/src/Test3.cpp`: Older monolithic GPU ray tracer.
-- `Apps/RenderLab/src/Test4.cpp`: Older direct CPU rasterizer harness.
+| Application & Scene | Pipeline | Steady-State Frame Time | Throughput |
+|---|---|---|---|
+| `RenderLab` (`Assets/bedroom.scene`) | Vulkan 1.3 Hybrid RT Deferred + RT Shadows + RT Reflections + Forward Glass | **0.48 ms/frame** | **2,079 FPS** |
+| `TetrisGame` (3D smoked-glass board + HDR skybox) | Vulkan 1.3 Hybrid RT Deferred + RT Reflections + Forward Glass | **1.11 ms/frame** | **898 FPS** |
+| `FpsGame` (`ccity` map, Jolt Physics + animated weapons + decals) | Vulkan 1.3 Hybrid RT Deferred + RT Shadows + RT Reflections | **1.61 ms/frame** | **620 FPS** |
+| `RenderRegression` (`unit_dual_ray_tracer_hw_vs_compute_parity`) | `HwRayQueryTracer` vs `ComputeBvhTracer` | 256/256 exact ray parity | MAE = 0 |
+| `RenderRegression` (`unit_vulkan_pathtracer_dual_rt_parity`, 16 spp) | Compute PathTracer (`HwRT` vs `ComputeBVH`) | 1.45 s total | MAE = 1.8e-8 |
 
 ## Fast Navigation Guide
 
-If the task is about:
-- App behavior or UI: start with `Apps/RenderLab/src/Test5.cpp`
-- FPS gameplay, projectiles, HUD, view weapon: start with `Games/FpsGame/src/FpsGameApp.cpp` and `Games/FpsGame/src/FpsGame.cpp`
-- Renderer lifecycle or adding a backend: start with `Engine/src/Renderer.h`
-- Scene loading bugs or import behavior: start with `Engine/src/Loader.cpp`
-- Shared scene data or packed render data: start with `Engine/src/Scene.cpp`
-- GPU path tracing: start with `Engine/src/PathTracer.cpp` and the path tracing shaders
-- CPU rasterization: start with `Engine/src/SoftwareRasterizer.cpp`
-- Deferred rasterization: start with `Engine/src/DeferredRenderer.cpp`
-- Dynamic boids overlay: start with `Framework/src/Boids.cpp`
-- Build configuration: start with root `CMakeLists.txt` and respective module `CMakeLists.txt`
+- **RenderLab workbench / UI**: `Apps/RenderLab/src/VulkanRenderLabApp.cpp`
+- **FPS gameplay, weapons, decals, Photo Mode**: `Games/FpsGame/src/FpsGameApp.cpp` and `Games/FpsGame/src/FpsGame.cpp`
+- **Tetris gameplay, multiplayer, 3D board**: `Games/TetrisGame/src/TetrisGameApp.cpp` and `Games/TetrisGame/src/TetrisGameLogic.cpp`
+- **Vulkan device, swapchain, or RenderGraph**: `Engine/src/Gpu/{Device,Swapchain,RenderGraph,CommandList}.cpp`
+- **GPU scene upload, skinning, or BLAS/TLAS**: `Engine/src/Render/{GpuScene,GpuAccelStruct}.cpp`
+- **Deferred / Hybrid RT lighting & glass**: `Engine/src/Render/DeferredPipeline.cpp` and `Shaders/Slang/Deferred/`
+- **Compute PathTracer & OIDN**: `Engine/src/Render/{PathTracerPipeline,OidnDenoiser}.cpp` and `Shaders/Slang/PathTracer/`
+- **CPU software rasterizer**: `Engine/src/SoftwareRasterizer.cpp` and `Engine/src/Render/SoftwareBlitPass.cpp`
+- **Unit & regression tests**: `Tests/RenderRegressionMain.cpp` and `Tests/Unit/`
+- **Build configuration**: Root `CMakeLists.txt` and per-module `CMakeLists.txt`

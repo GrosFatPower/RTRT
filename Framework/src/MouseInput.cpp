@@ -15,12 +15,12 @@ MouseInput::~MouseInput()
 
 void MouseInput::AddButtonEvent(const int iButton, const int iAction, const double iMouseX, const double iMouseY)
 {
-  _ButtonEvents[iButton].push({iAction, iMouseX, iMouseY});
+  _ButtonEvents[iButton].push({iAction, {iMouseX}, {iMouseY}});
 }
 
 void MouseInput::AddScrollEvent(const double iOffsetX, const double iOffsetY)
 {
-  _ScrollEvents.push({0, iOffsetX, iOffsetY});
+  _ScrollEvents.push({0, {iOffsetX}, {iOffsetY}});
 }
 
 bool MouseInput::IsButtonPressed( const int iButton ) const

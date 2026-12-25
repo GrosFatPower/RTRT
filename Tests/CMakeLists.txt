@@ -1,5 +1,5 @@
-file(GLOB TEST_SOURCE CONFIGURE_DEPENDS ./*.cpp)
-file(GLOB TEST_HEADER CONFIGURE_DEPENDS ./*.h)
+file(GLOB TEST_SOURCE CONFIGURE_DEPENDS ./*.cpp ./Unit/*.cpp)
+file(GLOB TEST_HEADER CONFIGURE_DEPENDS ./*.h ./Unit/*.h)
 
 source_group("tests" FILES ${TEST_SOURCE} ${TEST_HEADER})
 
@@ -15,13 +15,12 @@ target_include_directories(RenderRegression
 
 target_compile_definitions(RenderRegression
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 
 target_compile_features(RenderRegression
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(RenderRegression
@@ -44,6 +43,13 @@ if(WIN32)
   )
 endif()
 
+if(APPLE)
+  set_target_properties(RenderRegression PROPERTIES
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "@executable_path"
+  )
+endif()
+
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   add_custom_command(TARGET RenderRegression POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -51,12 +57,24 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
       $<TARGET_FILE_DIR:RenderRegression>
     COMMENT "Copying Intel OIDN runtime libraries to $<TARGET_FILE_DIR:RenderRegression>"
   )
-  if(APPLE)
-    set_target_properties(RenderRegression PROPERTIES
-      BUILD_WITH_INSTALL_RPATH TRUE
-      INSTALL_RPATH "@executable_path"
-    )
-  endif()
+endif()
+
+if(RTRT_HAS_DLSS AND DLSS_RUNTIME_FILES)
+  add_custom_command(TARGET RenderRegression POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${DLSS_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:RenderRegression>
+    COMMENT "Copying NVIDIA Streamline/DLSS runtime libraries to $<TARGET_FILE_DIR:RenderRegression>"
+  )
+endif()
+
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  add_custom_command(TARGET RenderRegression POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${SLANG_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:RenderRegression>
+    COMMENT "Copying Slang runtime libraries to $<TARGET_FILE_DIR:RenderRegression>"
+  )
 endif()
 
 add_custom_target(RenderWhiteFurnace

@@ -80,12 +80,23 @@ static fs::path FindRepoRootFrom( fs::path iStart )
   if ( iStart.empty() )
     return fs::path();
 
+  if ( iStart.is_relative() )
+  {
+    const fs::path absStart = fs::absolute(iStart, ec);
+    if ( !ec && !absStart.empty() )
+      iStart = absStart;
+    ec.clear();
+  }
+
   if ( fs::is_regular_file( iStart, ec ) )
     iStart = iStart.parent_path();
+  ec.clear();
 
-  iStart = fs::weakly_canonical( iStart, ec );
-  if ( ec )
-    return fs::path();
+  const fs::path canonStart = fs::weakly_canonical( iStart, ec );
+  if ( !ec && !canonStart.empty() )
+    iStart = canonStart;
+  else
+    iStart = iStart.lexically_normal();
 
   fs::path curPath = iStart;
   while ( !curPath.empty() )
@@ -114,9 +125,16 @@ static fs::path ResolveRepoRoot()
   if ( S_ExecutableDir.empty() )
   {
     std::error_code ec;
-    fs::path exePath = fs::weakly_canonical(TryGetExecutablePath(), ec);
-    if ( !ec && !exePath.empty() )
+    fs::path exePath = TryGetExecutablePath();
+    if ( !exePath.empty() )
+    {
+      const fs::path canonExe = fs::weakly_canonical(exePath, ec);
+      if ( !ec && !canonExe.empty() )
+        exePath = canonExe;
+      else
+        exePath = exePath.lexically_normal();
       S_ExecutableDir = exePath.parent_path();
+    }
   }
 
   std::vector<fs::path> searchRoots;
@@ -162,27 +180,31 @@ static std::string BuildPath( const fs::path & iBaseDir, const std::string & iNa
 void Initialize( const char * iArgv0 )
 {
   std::error_code ec;
-  fs::path exePath;
+  fs::path exePath = TryGetExecutablePath();
 
-  if ( iArgv0 && iArgv0[0] )
+  if ( exePath.empty() && iArgv0 && iArgv0[0] )
   {
     exePath = fs::path(iArgv0);
     if ( exePath.is_relative() )
-      exePath = fs::absolute(exePath, ec);
-
-    exePath = fs::weakly_canonical(exePath, ec);
+    {
+      const fs::path absExe = fs::absolute(exePath, ec);
+      if ( !ec && !absExe.empty() )
+        exePath = absExe;
+      ec.clear();
+    }
   }
 
-  if ( ec || exePath.empty() )
-  {
-    ec.clear();
-    exePath = fs::weakly_canonical(TryGetExecutablePath(), ec);
-  }
-
-  if ( ec || exePath.empty() )
+  if ( exePath.empty() )
     return;
 
-  if ( fs::is_regular_file(exePath, ec) )
+  const fs::path canonExe = fs::weakly_canonical(exePath, ec);
+  if ( !ec && !canonExe.empty() )
+    exePath = canonExe;
+  else
+    exePath = exePath.lexically_normal();
+  ec.clear();
+
+  if ( fs::is_regular_file(exePath, ec) || exePath.has_extension() )
     S_ExecutableDir = exePath.parent_path();
   else
     S_ExecutableDir = exePath;

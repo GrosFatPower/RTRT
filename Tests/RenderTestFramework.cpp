@@ -1,4 +1,20 @@
 #include "RenderTestFramework.h"
+#include "Unit/CoreContainerTests.h"
+#include "Unit/AssetRegistryTests.h"
+#include "Unit/EntityWorldTests.h"
+#include "Unit/WorldSerializerTests.h"
+#include "Unit/RenderExtractorTests.h"
+#include "Unit/PhysicsWorldTests.h"
+#include "Unit/SlangCompilerTests.h"
+#include "Unit/VulkanCoreTests.h"
+#include "Unit/GpuSceneTests.h"
+#include "Unit/VulkanDeferredTests.h"
+#include "Unit/GpuAccelStructTests.h"
+#include "Unit/RayTracerParityTests.h"
+#include "Unit/VulkanPathTracerTests.h"
+#include "Unit/VulkanHybridRtTests.h"
+#include "Unit/AppHostVulkanTests.h"
+#include "Unit/SkyAtmosphereTests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -8,7 +24,7 @@
 #include "FpsGame.h"
 #include "FpsGameMap.h"
 #include "FpsTerrain.h"
-#include "OceanSimulationGL.h"
+#include "WaterSettings.h"
 #include "ProceduralMesh.h"
 #include "Camera.h"
 #include "RenderSettings.h"
@@ -761,6 +777,7 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       std::cout << "\x1b[0m";
     std::cout << " unit_" << iName << " (0 s) - SIMD backend unavailable" << std::endl;
   };
+  (void)PrintSkipped;
   const auto RunUnitTest = [&PrintPassed, &PrintFailed]( const char * iName, const auto & iTest )
   {
     const auto start = std::chrono::steady_clock::now();
@@ -1424,6 +1441,147 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   }) )
     return 1;
 
+  if ( !RunUnitTest("core_handle", []() { return TestCoreHandle(); }) )
+    return 1;
+
+  if ( !RunUnitTest("core_handle_allocator", []() { return TestCoreHandleAllocator(); }) )
+    return 1;
+
+  if ( !RunUnitTest("core_sparse_set", []() { return TestCoreSparseSet(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_meshes_and_dedup", []() { return TestAssetRegistryMeshesAndDedup(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_dirty_tracking", []() { return TestAssetRegistryDirtyTracking(); }) )
+    return 1;
+
+  if ( !RunUnitTest("asset_registry_all_types", []() { return TestAssetRegistryAllAssetTypes(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_hierarchy", []() { return TestEntityWorldHierarchy(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_prev_transform", []() { return TestEntityWorldPrevTransform(); }) )
+    return 1;
+
+  if ( !RunUnitTest("entity_world_dual_independent_skinning", []() { return TestEntityWorldDualIndependentSkinning(); }) )
+    return 1;
+
+  if ( !RunUnitTest("world_serializer_round_trip", []() { return TestWorldSerializerRoundTrip(); }) )
+    return 1;
+
+  if ( !RunUnitTest("world_prefab_instantiation", []() { return TestWorldPrefabInstantiation(); }) )
+    return 1;
+
+  if ( !RunUnitTest("unified_assets_loader", []() { return TestUnifiedAssetsLoader(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_config_legacy_bridge", []() { return TestRenderConfigLegacyBridge(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_extractor_deltas", []() { return TestRenderExtractorDeltas(); }) )
+    return 1;
+
+  if ( !RunUnitTest("render_extractor_legacy_sync", []() { return TestRenderExtractorLegacySync(); }) )
+    return 1;
+
+  if ( !RunUnitTest("boid_world_binding", []() { return TestBoidWorldBinding(); }) )
+    return 1;
+
+  if ( !RunUnitTest("software_rasterizer_headless_cpu", []() { return TestSoftwareRasterizerHeadlessCpu(); }) )
+    return 1;
+
+  if ( !RunUnitTest("physics_box_drop_and_sync", []() { return TestPhysicsBoxDropAndSync(); }) )
+    return 1;
+
+  if ( !RunUnitTest("physics_raycast", []() { return TestPhysicsRaycast(); }) )
+    return 1;
+
+  if ( !RunUnitTest("physics_heightfield", []() { return TestPhysicsHeightField(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_compile_compute_and_file_spirv", []() { return TestSlangCompileComputeAndFileSpirv(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_interface_specialization", []() { return TestSlangInterfaceSpecialization(); }) )
+    return 1;
+
+  if ( !RunUnitTest("slang_diagnostics_on_error", []() { return TestSlangDiagnosticsOnError(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_headless_device_and_buffers", []() { return TestVulkanHeadlessDeviceAndBuffers(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_compute_dispatch_slang", []() { return TestVulkanComputeDispatchSlang(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_render_graph_barriers", []() { return TestVulkanRenderGraphBarriers(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_scene_sync_and_bindless", []() { return TestGpuSceneSyncAndBindless(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_scene_compute_skinning", []() { return TestGpuSceneComputeSkinning(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_deferred_pipeline_render", []() { return TestVulkanDeferredPipelineRender(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_software_blit_pass", []() { return TestVulkanSoftwareBlitPass(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_selection_outline_pass", []() { return TestVulkanSelectionOutlinePass(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_accel_struct_dual_build", []() { return TestGpuAccelStructDualBuild(); }) )
+    return 1;
+
+  if ( !RunUnitTest("gpu_accel_struct_tlas_update", []() { return TestGpuAccelStructTlasUpdate(); }) )
+    return 1;
+
+  if ( !RunUnitTest("dual_ray_tracer_hw_vs_compute_parity", []() { return TestDualRayTracerHwVsComputeParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_pathtracer_dual_rt_parity", []() { return TestVulkanPathTracerDualRtParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_pathtracer_oidn_denoise", []() { return TestVulkanPathTracerOidnDenoise(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_pathtracer_temporal_reprojection", []() { return TestVulkanPathTracerTemporalReprojection(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_hybrid_rt_deferred_shadows_and_denoise", []() { return TestVulkanHybridRtDeferredShadowsAndDenoise(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_zero_reload_photo_mode_switch", []() { return TestVulkanZeroReloadPhotoModeSwitch(); }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_hybrid_rt_occluded_ibl", []() { return TestVulkanHybridRtOccludedIbl(); }) )
+    return 1;
+
+  if ( !RunUnitTest("apphost_vulkan_window_and_imgui_loop", []() { return TestAppHostVulkanWindowAndImGuiLoop(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_sun_direction_time_of_day", []() { return TestSkySunDirectionTimeOfDay(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_cpu_transmittance_and_presets", []() { return TestSkyCpuTransmittanceAndPresets(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_gpu_lut_validation", []() { return TestSkyAtmosphereGpuLutValidation(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_deferred_vs_pathtracer_parity", []() { return TestSkyAtmosphereDeferredVsPathTracerParity(); }) )
+    return 1;
+
+  if ( !RunUnitTest("sky_atmosphere_software_rasterizer", []() { return TestSkyAtmosphereSoftwareRasterizer(); }) )
+    return 1;
+
+  if ( !RunUnitTest("fps_game_map_sky_serialization", []() { return TestFpsGameMapSkySerialization(); }) )
+    return 1;
+
   if ( !RunUnitTest("ocean_water", [iQuiet]() {
     ScopedOutputSilencer outputSilencer(iQuiet);
 
@@ -1435,11 +1593,11 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       std::cerr << "Unit test failed: WaterSettings::ApplyPreset(StormyOcean)." << std::endl;
       return false;
     }
-    if ( ( OceanSimulationGL::SanitizeFftResolution(32) != 64 )
-      || ( OceanSimulationGL::SanitizeFftResolution(128) != 128 )
-      || ( OceanSimulationGL::SanitizeFftResolution(512) != 256 ) )
+    if ( ( OceanMath::SanitizeFftResolution(32) != 64 )
+      || ( OceanMath::SanitizeFftResolution(128) != 128 )
+      || ( OceanMath::SanitizeFftResolution(512) != 256 ) )
     {
-      std::cerr << "Unit test failed: OceanSimulationGL::SanitizeFftResolution." << std::endl;
+      std::cerr << "Unit test failed: OceanMath::SanitizeFftResolution." << std::endl;
       return false;
     }
 
@@ -1453,7 +1611,7 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     for ( const Vec2 & c : spectrum )
       freqEnergy += static_cast<double>(c.x * c.x + c.y * c.y);
 
-    if ( !OceanSimulationGL::EvaluateReferenceIFFT2D(N, spectrum) )
+    if ( !OceanMath::EvaluateReferenceIFFT2D(N, spectrum) )
     {
       std::cerr << "Unit test failed: EvaluateReferenceIFFT2D returned false." << std::endl;
       return false;
@@ -1546,6 +1704,11 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
       return false;
 
     return true;
+  }) )
+    return 1;
+
+  if ( !RunUnitTest("vulkan_dlss_sr_and_rr", []() -> bool {
+    return TestVulkanDlssSrAndRr();
   }) )
     return 1;
 

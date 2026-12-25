@@ -7,6 +7,8 @@
 #include "FpsProjectiles.h"
 #include "FpsTerrain.h"
 #include "MathUtil.h"
+#include <RTRT/Core/Handle.h>
+#include <RTRT/World/EntityWorld.h>
 
 #include <map>
 #include <string>
@@ -28,6 +30,7 @@ struct FpsMapPropCollider;
 enum class FpsRendererMode
 {
   Deferred = 0,
+  PathTracer,
   Software
 };
 
@@ -343,6 +346,7 @@ public:
   int BuildPropCollisionColliders( Scene & iScene, const FpsGameMap & iMap, std::vector<FpsCollisionObb> & oColliders ) const;
   int BuildPropBoundsColliders( Scene & iScene, const FpsGameMap & iMap, int iPropIndex, std::vector<FpsMapPropCollider> & oColliders ) const;
   int SetObjectInstanceVisible( Scene & iScene, int iObjectIndex, bool iVisible );
+  int GetObjectInstanceID( int iObjectIndex ) const;
   const std::vector<int> * GetPropInstanceIDs( int iPropIndex ) const;
   bool HasViewWeapon() const;
   void Reset();
@@ -375,6 +379,11 @@ protected:
   std::vector<std::vector<int>> _PropInstanceIDs;
   std::vector<std::vector<Mat4x4>> _PropBaseTransforms;
   std::vector<FpsLoadedTerrain> _Terrains;
+  World::EntityWorld            _DynamicWorld;
+  Core::EntityHandle            _ProjectilesRoot;
+  Core::EntityHandle            _DecalsRoot;
+  std::vector<Core::EntityHandle> _ProjectileEntities;
+  std::vector<Core::EntityHandle> _DecalEntities;
   std::vector<int> _ProjectileInstanceIDs;
   std::vector<int> _DecalInstanceIDs;
   FpsLoadedWeaponModel _WeaponModels[(int)FpsWeaponId::Count];

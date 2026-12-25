@@ -181,7 +181,17 @@ static const LocStringEntry s_EnglishEntries[] =
   { LocId::Option_MaxBounces, "Option_MaxBounces", "Maximum Ray Bounces" },
   { LocId::Option_SamplesPerPixel, "Option_SamplesPerPixel", "Samples Per Pixel (SPP)" },
   { LocId::Option_Accumulation, "Option_Accumulation", "Temporal Accumulation" },
-  { LocId::Option_Denoiser, "Option_Denoiser", "Spatial Wavelet Denoiser" },
+  { LocId::Option_TemporalReprojection, "Option_TemporalReprojection", "Temporal Reprojection" },
+  { LocId::Option_TemporalHistory, "Option_TemporalHistory", "Temporal History Frames" },
+  { LocId::Option_Denoiser, "Option_Denoiser", "Denoiser" },
+  { LocId::Option_DlssMode, "Option_DlssMode", "NVIDIA DLSS" },
+  { LocId::Option_DlssOff, "Option_DlssOff", "Off" },
+  { LocId::Option_DlssDlaa, "Option_DlssDlaa", "DLAA (Native)" },
+  { LocId::Option_DlssQuality, "Option_DlssQuality", "Quality" },
+  { LocId::Option_DlssBalanced, "Option_DlssBalanced", "Balanced" },
+  { LocId::Option_DlssPerformance, "Option_DlssPerformance", "Performance" },
+  { LocId::Option_DlssUltraPerformance, "Option_DlssUltraPerformance", "Ultra Performance" },
+  { LocId::Option_DlssRayReconstruction, "Option_DlssRayReconstruction", "DLSS Ray Reconstruction" },
   { LocId::Option_SoftwareFeatures, "Option_SoftwareFeatures", "CPU Software Rasterizer" },
   { LocId::Option_TiledRendering, "Option_TiledRendering", "Multi-Threaded Tiled Rendering" },
 
@@ -284,7 +294,7 @@ static const LocStringEntry s_EnglishEntries[] =
   { LocId::Fps_Key_ToggleFreeLook, "Fps_Key_ToggleFreeLook", "Toggle Free Look" },
   { LocId::Fps_Key_MapEditor, "Fps_Key_MapEditor", "Map Editor" },
   { LocId::Fps_Key_DevPanels, "Fps_Key_DevPanels", "Developer Panels" },
-  { LocId::Fps_Key_SwitchRenderer, "Fps_Key_SwitchRenderer", "Deferred / Software" },
+  { LocId::Fps_Key_SwitchRenderer, "Fps_Key_SwitchRenderer", "Deferred / Path Tracer / Software" },
   { LocId::Fps_Key_PhotoMode, "Fps_Key_PhotoMode", "Photo Mode (Path Tracer)" },
 
   // FPS Game - Pause Modal
@@ -340,6 +350,7 @@ static const LocStringEntry s_EnglishEntries[] =
   { LocId::Fps_Hud_Hint, "Fps_Hud_Hint", "[ESC] Pause   [L] Photo Mode   [F1] Options   [F3] Editor" },
   { LocId::Fps_Renderer_Software, "Fps_Renderer_Software", "Software Rasterizer (CPU SIMD)" },
   { LocId::Fps_Renderer_Deferred, "Fps_Renderer_Deferred", "Deferred Renderer (Real-Time PBR)" },
+  { LocId::Fps_Renderer_PathTracer, "Fps_Renderer_PathTracer", "Path Tracer (GPU Ray Tracing)" },
 
   // FPS Game - Menu Bar
   { LocId::Fps_Bar_File, "Fps_Bar_File", "File" },

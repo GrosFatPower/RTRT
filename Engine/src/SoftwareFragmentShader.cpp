@@ -1,4 +1,6 @@
+#if defined(_MSC_VER)
 #pragma warning(disable : 4100) // unreferenced formal parameter
+#endif
 
 #include "SoftwareFragmentShader.h"
 #include "EnvMap.h"
@@ -299,6 +301,9 @@ void SetupMaterial(const RasterData::Fragment& iFrag, const RasterData::RasterTr
 // ----------------------------------------------------------------------------
 Vec3 SampleEnvironment( const rd::DefaultUniform & iUniforms, const Vec3 & iDirection )
 {
+  if ( iUniforms._SkyAtmosphere && iUniforms._SkyAtmosphere->IsAtmosphereActive() )
+    return EvaluateCpuAnalyticalSky(*iUniforms._SkyAtmosphere, iDirection, false);
+
   if ( !iUniforms._EnableEnvMap || !iUniforms._EnvMap || !iUniforms._EnvMap -> IsInitialized() )
     return Vec3(0.f);
 
@@ -443,15 +448,21 @@ Vec4 PBRFragmentShader::Process(const RasterData::Fragment& iFrag, const RasterD
   Vec3 V = CameraViewDir(_Uniforms, iFrag._Attrib._WorldPos);
   for (const auto& light : _Uniforms._Lights)
   {
-    Vec3 L = glm::normalize(light._Pos - iFrag._Attrib._WorldPos);
+    const bool isDistant = ( static_cast<int>(light._Type + 0.5f) == static_cast<int>(LightType::DistantLight) );
+    Vec3 L = isDistant ? glm::normalize(light._Pos) : glm::normalize(light._Pos - iFrag._Attrib._WorldPos);
 
-    float distToLight = length(L);
-    float invDistToLight = 1.f / glm::max(distToLight, EPSILON);
-    L = L * invDistToLight;
-    
-    float irradiance = std::max(glm::dot(L, normal), 0.f) * invDistToLight * invDistToLight + ambientStrength;
+    float irradiance = std::max(glm::dot(L, normal), 0.f) * ( isDistant ? std::max(light._Intensity, 0.f) : 1.f ) + ambientStrength;
     if ( irradiance > 0.f )
       outColor += BRDF(normal, V, L, mat, F0) * light._Emission * irradiance;
+  }
+
+  // Lightweight exponential distance haze when SkyAtmosphere is active
+  if ( _Uniforms._SkyAtmosphere && _Uniforms._SkyAtmosphere->IsAtmosphereActive() && ( _Uniforms._SkyAtmosphere->_AerialPerspectiveScale > 1e-4f ) )
+  {
+    const float dist = glm::length(iFrag._Attrib._WorldPos - _Uniforms._CameraPos);
+    const float density = 0.0025f * _Uniforms._SkyAtmosphere->_AerialPerspectiveScale;
+    const float fogFactor = std::clamp(1.f - std::exp(-dist * density), 0.f, 0.85f);
+    outColor = glm::mix(outColor, _Uniforms._SkyHorizonHaze, fogFactor);
   }
 
   // Image based lighting

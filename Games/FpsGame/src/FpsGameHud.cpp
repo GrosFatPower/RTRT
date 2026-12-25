@@ -28,8 +28,9 @@ const char * GetRendererModeLabel( FpsRendererMode iMode )
 {
   switch ( iMode )
   {
-    case FpsRendererMode::Software: return Loc::Tr(LocId::Fps_Renderer_Software);
-    default:                        return Loc::Tr(LocId::Fps_Renderer_Deferred);
+    case FpsRendererMode::PathTracer: return Loc::Tr(LocId::Fps_Renderer_PathTracer);
+    case FpsRendererMode::Software:   return Loc::Tr(LocId::Fps_Renderer_Software);
+    default:                          return Loc::Tr(LocId::Fps_Renderer_Deferred);
   }
 }
 
@@ -298,6 +299,7 @@ void FpsGameHud::DrawOptionsPage( FpsGameHudContext & ioContext, bool & oBackReq
       const char * rendererNames[] =
       {
         Loc::Tr(LocId::Fps_Renderer_Deferred),
+        Loc::Tr(LocId::Fps_Renderer_PathTracer),
         Loc::Tr(LocId::Fps_Renderer_Software)
       };
       int rendererIdx = static_cast<int>(game._RendererMode);
@@ -379,7 +381,7 @@ void FpsGameHud::DrawOptionsPage( FpsGameHudContext & ioContext, bool & oBackReq
         { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_ToggleFreeLook),  "F2",          "",           ""                   },
         { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_MapEditor),      "F3",          "",           ""                   },
         { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_DevPanels),      "F4",          "",           ""                   },
-        { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_SwitchRenderer), "J / K",       "",           ""                   },
+        { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_SwitchRenderer), "J / I / K",   "",           ""                   },
         { Loc::Tr(LocId::Fps_Key_CategorySystem),   Loc::Tr(LocId::Fps_Key_PhotoMode),      "L",           "F12",        ""                   }
       };
       GameMenuUI::DrawKeybindingTable(bindings, _Theme, _Fonts);

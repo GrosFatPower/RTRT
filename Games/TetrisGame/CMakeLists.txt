@@ -20,13 +20,12 @@ target_include_directories(TetrisGameCore
 
 target_compile_definitions(TetrisGameCore
   PUBLIC
-    GLEW_STATIC
     NOMINMAX
 )
 
 target_compile_features(TetrisGameCore
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(TetrisGameCore
@@ -49,13 +48,12 @@ target_include_directories(TetrisGame
 
 target_compile_definitions(TetrisGame
   PRIVATE
-    GLEW_STATIC
     NOMINMAX
 )
 
 target_compile_features(TetrisGame
   PRIVATE
-    cxx_std_17
+    cxx_std_20
 )
 
 target_link_libraries(TetrisGame
@@ -79,6 +77,13 @@ if(WIN32)
   )
 endif()
 
+if(APPLE)
+  set_target_properties(TetrisGame PROPERTIES
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "@executable_path"
+  )
+endif()
+
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   add_custom_command(TARGET TetrisGame POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -86,12 +91,24 @@ if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
       $<TARGET_FILE_DIR:TetrisGame>
     COMMENT "Copying Intel OIDN runtime libraries to $<TARGET_FILE_DIR:TetrisGame>"
   )
-  if(APPLE)
-    set_target_properties(TetrisGame PROPERTIES
-      BUILD_WITH_INSTALL_RPATH TRUE
-      INSTALL_RPATH "@executable_path"
-    )
-  endif()
+endif()
+
+if(RTRT_HAS_DLSS AND DLSS_RUNTIME_FILES)
+  add_custom_command(TARGET TetrisGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${DLSS_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:TetrisGame>
+    COMMENT "Copying NVIDIA Streamline/DLSS runtime libraries to $<TARGET_FILE_DIR:TetrisGame>"
+  )
+endif()
+
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  add_custom_command(TARGET TetrisGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${SLANG_RUNTIME_FILES}
+      $<TARGET_FILE_DIR:TetrisGame>
+    COMMENT "Copying Slang runtime libraries to $<TARGET_FILE_DIR:TetrisGame>"
+  )
 endif()
 
 if(BUILD_TESTING)
@@ -112,6 +129,13 @@ install(TARGETS TetrisGame
 
 if(RTRT_HAS_OIDN AND OIDN_RUNTIME_FILES)
   install(FILES ${OIDN_RUNTIME_FILES}
+    DESTINATION .
+    COMPONENT TetrisGame
+  )
+endif()
+
+if(RTRT_HAS_SLANG AND SLANG_RUNTIME_FILES)
+  install(FILES ${SLANG_RUNTIME_FILES}
     DESTINATION .
     COMPONENT TetrisGame
   )

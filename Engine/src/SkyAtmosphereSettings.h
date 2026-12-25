@@ -1,0 +1,119 @@
+#ifndef _SkyAtmosphereSettings_
+#define _SkyAtmosphereSettings_
+
+#include "Light.h"
+#include "MathUtil.h"
+
+#include <cstdint>
+
+namespace RTRT
+{
+
+enum class SkyMode : uint8_t
+{
+  EnvMap = 0,
+  Atmosphere
+};
+
+enum class SkyAtmospherePreset : uint8_t
+{
+  ClearEarth = 0,
+  GoldenHour,
+  HazyDusty,
+  Mars,
+  Custom
+};
+
+// ----------------------------------------------------------------------------
+// SkyAtmosphereSettings
+// Unreal Engine / Hillaire 2020 physically-based sky atmosphere parameters.
+// All distances are in kilometers; scattering/absorption coefficients in 1/km.
+// ----------------------------------------------------------------------------
+struct SkyAtmosphereSettings
+{
+  SkyMode _Mode                    = SkyMode::EnvMap;
+  bool    _DriveSunLight           = true;
+
+  // Time-of-Day & Sun positioning
+  bool    _UseDirectSunAngles      = false;
+  float   _TimeOfDayHours          = 10.5f;   // 0..24 (6=sunrise, 12=noon, 18=sunset)
+  float   _SunAzimuthDeg           = 135.0f;  // Compass rotation of sun arc (degrees)
+  float   _LatitudeDeg             = 35.0f;   // Controls noon peak elevation (90 - |lat|)
+  float   _DayCycleSpeed           = 0.0f;    // Game-hours per real second (0 = paused)
+  float   _DirectSunElevationDeg   = 35.0f;   // Used when _UseDirectSunAngles == true
+  float   _DirectSunAzimuthDeg     = 135.0f;
+
+  // Sun disk & illuminance
+  float   _SunIlluminance          = 20.0f;   // Outer-space solar radiance scale
+  Vec3    _SunTint                 = Vec3(1.0f, 0.98f, 0.95f);
+  float   _SunAngularRadiusDeg     = 0.545f;  // Physical Earth sun angular radius
+
+  // Planet & atmosphere geometry (km)
+  float   _PlanetRadiusKm          = 6360.0f;
+  float   _AtmosphereHeightKm      = 100.0f;
+  float   _CameraAltitudeOffsetKm  = 0.05f;   // Base elevation above ground (km)
+  float   _WorldUnitScaleKm        = 0.001f;  // 1 world meter = 0.001 km
+  Vec3    _GroundAlbedo            = Vec3(0.18f, 0.16f, 0.14f);
+
+  // Rayleigh scattering (1/km) & exponential scale height (km)
+  Vec3    _RayleighScattering      = Vec3(0.005802f, 0.013558f, 0.033100f);
+  float   _RayleighScaleHeightKm   = 8.0f;
+
+  // Mie scattering / absorption (1/km), anisotropy g, scale height (km)
+  Vec3    _MieScattering           = Vec3(0.003996f, 0.003996f, 0.003996f);
+  Vec3    _MieAbsorption           = Vec3(0.000440f, 0.000440f, 0.000440f);
+  float   _MieAnisotropy           = 0.8f;
+  float   _MieScaleHeightKm        = 1.2f;
+
+  // Ozone absorption (1/km) tent distribution (peak altitude & half-width in km)
+  Vec3    _OzoneAbsorption         = Vec3(0.000650f, 0.001881f, 0.000085f);
+  float   _OzoneCenterAltitudeKm   = 25.0f;
+  float   _OzoneWidthKm            = 15.0f;
+
+  // Artistic & Aerial Perspective controls
+  float   _MultiScatteringFactor   = 1.0f;
+  float   _SkyLuminanceFactor      = 1.0f;
+  float   _AerialPerspectiveScale  = 1.0f;
+  float   _AerialPerspectiveMaxKm  = 32.0f;   // Far distance of 32-slice AP volume
+
+  bool IsAtmosphereActive() const noexcept { return _Mode == SkyMode::Atmosphere; }
+};
+
+// ----------------------------------------------------------------------------
+// Utility Functions (Sun Astronomy, CPU Transmittance, Presets, CPU Sky)
+// ----------------------------------------------------------------------------
+
+// Unit vector pointing TOWARD the sun (Y-up coordinate system).
+Vec3 ComputeSunDirection( const SkyAtmosphereSettings & iSettings );
+
+// 16-step CPU optical depth transmittance matching GPU Transmittance LUT.
+Vec3 EvaluateCpuSunTransmittance(
+  const SkyAtmosphereSettings & iSettings,
+  const Vec3 &                  iSunDir,
+  float                         iAltitudeKm = 0.05f );
+
+// Builds the auto-driven LightType::DistantLight from atmosphere settings.
+Light BuildAtmosphereSunLight(
+  const SkyAtmosphereSettings & iSettings,
+  float                         iCameraWorldY = 0.0f );
+
+// Advances _TimeOfDayHours by iDeltaSeconds * _DayCycleSpeed (wrapped to [0, 24)).
+bool AdvanceTimeOfDay( SkyAtmosphereSettings & ioSettings, float iDeltaSeconds );
+
+// Applies a named physical preset while preserving _Mode and _DriveSunLight.
+void ApplySkyAtmospherePreset(
+  SkyAtmosphereSettings & ioSettings,
+  SkyAtmospherePreset     iPreset );
+
+// Lightweight analytical CPU sky for SoftwareRasterizer.
+Vec3 EvaluateCpuAnalyticalSky(
+  const SkyAtmosphereSettings & iSettings,
+  const Vec3 &                  iRayDir,
+  bool                          iIncludeSunDisk );
+
+// Horizon haze color for SoftwareRasterizer exponential distance fog.
+Vec3 EvaluateCpuHorizonHazeColor( const SkyAtmosphereSettings & iSettings );
+
+} // namespace RTRT
+
+#endif /* _SkyAtmosphereSettings_ */

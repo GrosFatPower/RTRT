@@ -1,6 +1,5 @@
 #include "RenderStatsUI.h"
 
-#include "PathTracer.h"
 #include "Renderer.h"
 #include "RenderSettings.h"
 #include "Scene.h"
@@ -93,16 +92,12 @@ void DrawRenderPassTimings( Renderer * ioRenderer )
 
 void DrawPathTracerStats( Renderer * ioRenderer )
 {
-  if ( !ioRenderer )
-    return;
-
-  PathTracer * pathTracer = ioRenderer -> AsPathTracer();
-  if ( !pathTracer )
+  if ( !ioRenderer || !ioRenderer->IsPathTracer() )
     return;
 
   ImGui::Separator();
-  ImGui::Text("Frame number          : %d", pathTracer -> GetFrameNum());
-  ImGui::Text("Nb complete frames    : %d", pathTracer -> GetNbCompleteFrames());
+  ImGui::Text("Frame number          : %d", ioRenderer->GetPathTracerFrameNum());
+  ImGui::Text("Nb complete frames    : %d", ioRenderer->GetPathTracerCompleteFrames());
 }
 
 void DrawSceneStats( Scene * ioScene )

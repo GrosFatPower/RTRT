@@ -1,15 +1,16 @@
+#if defined(_MSC_VER)
 #pragma warning(disable : 4100) // unreferenced formal parameter
+#endif
 
 #include "FpsGameEditor.h"
+#include <RTRT/Framework/Editor/EditorPanels.h>
 
-#include "DeferredRenderer.h"
 #include "DroppedFileUtils.h"
 #include "FpsGameMap.h"
 #include "Mesh.h"
 #include "MeshInstance.h"
 #include "NativeFileDialog.h"
 #include "PathUtils.h"
-#include "PathTracer.h"
 #include "Renderer.h"
 #include "RenderStatsUI.h"
 #include "Scene.h"
@@ -1244,6 +1245,8 @@ void FpsGameEditor::SyncMapFromRuntimeSettings( FpsGameEditorContext & ioContext
 
   FpsMapRenderSettings & renderSettings = ioContext._Map._RenderSettings;
   renderSettings._HasRenderSettings = true;
+  ioContext._Map._HasSkyAtmosphere = true;
+  ioContext._Map._SkyAtmosphere    = ioContext._Settings._SkyAtmosphere;
   renderSettings._RendererMode = ioContext._GameSettings._RendererMode;
   renderSettings._CameraZNear = ioContext._GameSettings._CameraZNear;
   renderSettings._CameraZFar = ioContext._GameSettings._CameraZFar;
@@ -3186,7 +3189,12 @@ void FpsGameEditor::DrawSettingsPanel( FpsGameEditorContext & ioContext )
   }
 
   ImGui::Text("Mode: editor");
-  ImGui::Text("Renderer: %s", FpsRendererMode::Deferred == ioContext._GameSettings._RendererMode ? "Deferred" : "Software");
+  const char * rendererLabel = "Deferred";
+  if ( FpsRendererMode::PathTracer == ioContext._GameSettings._RendererMode )
+    rendererLabel = "Path Tracer";
+  else if ( FpsRendererMode::Software == ioContext._GameSettings._RendererMode )
+    rendererLabel = "Software";
+  ImGui::Text("Renderer: %s", rendererLabel);
   if ( !_StatusMessage.empty() )
     ImGui::TextWrapped("Status: %s", _StatusMessage.c_str());
 
@@ -3282,12 +3290,38 @@ int FpsGameEditor::DrawRenderSettingsUI( FpsGameEditorContext & ioContext )
     MarkDirty();
   };
 
+  if ( ImGui::CollapsingHeader("Sky & Time of Day", ImGuiTreeNodeFlags_DefaultOpen) )
+  {
+    if ( RTRT::Framework::EditorPanels::DrawSkyAtmosphereControls(ioContext._Settings._SkyAtmosphere) )
+    {
+      ioContext._Map._HasSkyAtmosphere = true;
+      ioContext._Map._SkyAtmosphere    = ioContext._Settings._SkyAtmosphere;
+      notifyPersistedRenderSettingsChanged();
+    }
+  }
+
   int renderScale = ioContext._Settings._RenderScale;
   if ( ImGui::SliderInt("Render scale", &renderScale, 25, 150) )
   {
     ioContext._Settings._RenderScale = renderScale;
     EditorSyncFramebufferResolution(ioContext, true);
     MarkDirty();
+  }
+
+  if ( ioContext._Renderer && ( ioContext._Renderer->SupportsDlssSr() || ioContext._Renderer->SupportsDlssRr() ) )
+  {
+    static const char * DLSS_MODES[] = { "Off", "DLAA (Native)", "Quality", "Balanced", "Performance", "Ultra Performance" };
+    int dlssIdx = MathUtil::Clamp(static_cast<int>(ioContext._Settings._DlssMode), 0, 5);
+    if ( ImGui::Combo("NVIDIA DLSS", &dlssIdx, DLSS_MODES, 6) )
+    {
+      ioContext._Settings._DlssMode = static_cast<DlssMode>(dlssIdx);
+      ioContext._Renderer->Notify(DirtyState::RenderSettings);
+    }
+    if ( ioContext._Renderer->IsPathTracer() && ioContext._Renderer->SupportsDlssRr() && ( ioContext._Settings._DlssMode != DlssMode::Off ) )
+    {
+      if ( ImGui::Checkbox("DLSS Ray Reconstruction", &ioContext._Settings._DlssRayReconstruction) )
+        ioContext._Renderer->Notify(DirtyState::RenderSettings);
+    }
   }
 
   bool cameraDirty = false;
@@ -3502,6 +3536,83 @@ int FpsGameEditor::DrawRenderSettingsUI( FpsGameEditorContext & ioContext )
       ioContext._DebugMode |= (int)DeferredDebugModes::Wires;
     ioContext._Renderer -> SetDebugMode(ioContext._DebugMode);
   }
+  else if ( FpsRendererMode::PathTracer == ioContext._GameSettings._RendererMode )
+  {
+    if ( ImGui::CollapsingHeader("Path Tracer", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      if ( ImGui::SliderInt("Max bounces", &ioContext._Settings._Bounces, 1, 8) )
+        notifyPersistedRenderSettingsChanged();
+      if ( ImGui::SliderInt("Samples / pixel (SPP)", &ioContext._Settings._NbSamplesPerPixel, 1, 16) )
+        notifyPersistedRenderSettingsChanged();
+      if ( ImGui::Checkbox("Temporal accumulation", &ioContext._Settings._Accumulate) )
+        ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      if ( ImGui::Checkbox("Temporal reprojection", &ioContext._Settings._TemporalReprojection) )
+        ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      if ( ioContext._Settings._Accumulate && ioContext._Settings._TemporalReprojection )
+      {
+        if ( ImGui::SliderInt("Temporal history frames", &ioContext._Settings._TemporalMaxHistory, 2, 32) )
+          ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+      }
+      if ( ImGui::Checkbox("Denoiser", &ioContext._Settings._Denoise) )
+        notifyPersistedRenderSettingsChanged();
+
+      if ( ioContext._Settings._Denoise )
+      {
+#if defined(RTRT_HAS_OIDN)
+        static const char * DENOISING_METHODS[] =
+        {
+          "Bilateral (Fast Shader)",
+          "Wavelet (A-Trous)",
+          "Edge-Aware (G-Buffer Guided)",
+          "OIDN (Intel AI - Static / Export)"
+        };
+        const int methodCount = 4;
+#else
+        static const char * DENOISING_METHODS[] =
+        {
+          "Bilateral (Fast Shader)",
+          "Wavelet (A-Trous)",
+          "Edge-Aware (G-Buffer Guided)"
+        };
+        const int methodCount = 3;
+#endif
+        int denoisingMethod = MathUtil::Clamp(static_cast<int>(ioContext._Settings._DenoisingMethod), 0, methodCount - 1);
+        if ( ImGui::Combo("Denoising method", &denoisingMethod, DENOISING_METHODS, methodCount) )
+        {
+          ioContext._Settings._DenoisingMethod = static_cast<unsigned int>(denoisingMethod);
+          notifyPersistedRenderSettingsChanged();
+        }
+
+        if ( 0 == ioContext._Settings._DenoisingMethod )
+        {
+          if ( ImGui::SliderFloat("Sigma spatial", &ioContext._Settings._DenoiserSigmaSpatial, 0.1f, 10.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Sigma range", &ioContext._Settings._DenoiserSigmaRange, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+        else if ( 1 == ioContext._Settings._DenoisingMethod )
+        {
+          int waveletScale = static_cast<int>(ioContext._Settings._DenoisingWaveletScale);
+          if ( ImGui::SliderInt("Wavelet scale", &waveletScale, 1, 5) )
+          {
+            ioContext._Settings._DenoisingWaveletScale = static_cast<unsigned int>(waveletScale);
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          }
+          if ( ImGui::SliderFloat("Threshold", &ioContext._Settings._DenoiserThreshold, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+        else if ( 2 == ioContext._Settings._DenoisingMethod )
+        {
+          if ( ImGui::SliderFloat("Color phi", &ioContext._Settings._DenoiserColorPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Normal phi", &ioContext._Settings._DenoiserNormalPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+          if ( ImGui::SliderFloat("Position phi", &ioContext._Settings._DenoiserPositionPhi, 0.01f, 1.f) )
+            ioContext._Renderer -> Notify(DirtyState::RenderSettings);
+        }
+      }
+    }
+  }
   else if ( FpsRendererMode::Software == ioContext._GameSettings._RendererMode )
   {
     if ( ImGui::CollapsingHeader("Software Rasterizer", ImGuiTreeNodeFlags_DefaultOpen) )
@@ -3583,6 +3694,46 @@ int FpsGameEditor::DrawPerformanceUI( FpsGameEditorContext & ioContext )
 }
 
 // ----------------------------------------------------------------------------
+// CollectSelectedSceneInstances
+// ----------------------------------------------------------------------------
+void FpsGameEditor::CollectSelectedSceneInstances(
+  const FpsGameSceneBinding & iSceneBinding,
+  Scene *                     iScene,
+  std::vector<uint32_t> &     oInstances ) const
+{
+  oInstances.clear();
+  if ( !_Enabled || !iScene )
+    return;
+
+  const std::vector<MeshInstance> & meshInstances = iScene -> GetMeshInstances();
+  auto appendIfVisible = [&]( int iInstanceID ) {
+    if ( ( iInstanceID < 0 ) || ( iInstanceID >= static_cast<int>(meshInstances.size()) ) )
+      return;
+    if ( meshInstances[iInstanceID]._Visible )
+      oInstances.push_back(static_cast<uint32_t>(iInstanceID));
+  };
+
+  if ( FpsEditableKind::Box == _Selection._Kind )
+  {
+    appendIfVisible(iSceneBinding.GetObjectInstanceID(_Selection._Index));
+  }
+  else if ( FpsEditableKind::Prop == _Selection._Kind )
+  {
+    const std::vector<int> * instanceIDs = iSceneBinding.GetPropInstanceIDs(_Selection._Index);
+    if ( instanceIDs )
+    {
+      oInstances.reserve(instanceIDs -> size());
+      for ( int instanceID : *instanceIDs )
+        appendIfVisible(instanceID);
+    }
+  }
+  else if ( FpsEditableKind::Terrain == _Selection._Kind )
+  {
+    appendIfVisible(iSceneBinding.GetTerrainInstanceID(_Selection._Index));
+  }
+}
+
+// ----------------------------------------------------------------------------
 // DrawEditorOverlays
 // ----------------------------------------------------------------------------
 int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
@@ -3624,6 +3775,9 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
       continue;
     if ( collider && !_ShowColliderHelpers && !selected )
       continue;
+    // Visible selected boxes are highlighted by the silhouette shader instead of a wireframe AABB
+    if ( selected && !collider && !runtimeHidden )
+      continue;
 
     ImU32 color = selected ? selectedColor : colliderColor;
     if ( runtimeHidden && !selected )
@@ -3636,39 +3790,18 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
   {
     const int propIndex = _Selection._Index;
     if ( ( propIndex >= 0 ) && ( propIndex < static_cast<int>(ioContext._Map._Props.size()) )
-      && ( FpsPropCollisionMode::None != ioContext._Map._Props[propIndex]._CollisionMode ) )
+      && ( FpsPropCollisionMode::Compound == ioContext._Map._Props[propIndex]._CollisionMode )
+      && ( _Selection._SubIndex >= 0 ) )
     {
-      const ImU32 collisionColor = IM_COL32(255, 190, 45, 230);
       for ( const FpsCollisionObb & collider : ioContext._GameWorld.GetPropCollisionColliders() )
       {
         if ( collider._PropIndex != propIndex )
           continue;
 
-        const bool activeCollider = ( FpsPropCollisionMode::Compound == ioContext._Map._Props[propIndex]._CollisionMode )
-                                 && ( _Selection._SubIndex == collider._ColliderIndex );
-        EditorDrawCollisionObb(collider, view, proj, drawList, activeCollider ? selectedColor : collisionColor, activeCollider ? 2.5f : 2.0f);
-      }
-    }
-
-    const std::vector<int> * instanceIDs = ioContext._SceneBinding.GetPropInstanceIDs(propIndex);
-    if ( instanceIDs )
-    {
-      const std::vector<MeshInstance> & meshInstances = ioContext._Scene -> GetMeshInstances();
-      const std::vector<Mesh*> & meshes = ioContext._Scene -> GetMeshes();
-      for ( int instanceID : *instanceIDs )
-      {
-        if ( ( instanceID < 0 ) || ( instanceID >= static_cast<int>(meshInstances.size()) ) )
+        const bool activeCollider = ( _Selection._SubIndex == collider._ColliderIndex );
+        if ( !activeCollider && !_ShowColliderHelpers )
           continue;
-
-        const MeshInstance & instance = meshInstances[instanceID];
-        if ( !instance._Visible )
-          continue;
-        if ( ( instance._MeshID < 0 ) || ( instance._MeshID >= static_cast<int>(meshes.size()) ) )
-          continue;
-
-        Mesh * mesh = meshes[instance._MeshID];
-        if ( mesh )
-          EditorDrawTransformedAABB(mesh -> GetBoundingBox(), instance._Transform, view, proj, drawList, selectedColor, 2.5f);
+        EditorDrawCollisionObb(collider, view, proj, drawList, activeCollider ? selectedColor : colliderColor, activeCollider ? 2.5f : 1.5f);
       }
     }
   }
@@ -3717,12 +3850,6 @@ int FpsGameEditor::DrawOverlays( FpsGameEditorContext & ioContext )
       const FpsMapTerrain & terrain = ioContext._Map._Terrains[terrainIndex];
       const float halfX = std::max(0.5f, terrain._Size.x * 0.5f);
       const float halfZ = std::max(0.5f, terrain._Size.y * 0.5f);
-      const float minY = std::min(terrain._MinElevation, terrain._MaxElevation) - 0.1f;
-      const float maxY = std::max(terrain._MinElevation, terrain._MaxElevation) + 0.1f;
-      AABB<Vec3> box;
-      box.Insert(Vec3(-halfX, minY, -halfZ));
-      box.Insert(Vec3( halfX, maxY,  halfZ));
-      EditorDrawTransformedAABB(box, glm::translate(terrain._Center), view, proj, drawList, selectedColor, 2.2f);
 
       if ( terrain._WaterEnabled )
       {

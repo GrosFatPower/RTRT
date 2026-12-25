@@ -8,6 +8,7 @@
 #include "Material.h"
 #include "MathUtil.h"
 #include "RenderSettings.h"
+#include "SkyAtmosphereSettings.h"
 
 #include <string>
 #include <vector>
@@ -127,6 +128,8 @@ struct FpsGameMap
   FpsMapPlayer                _Player;
   FpsMapWeapon                _Weapon;
   FpsMapRenderSettings        _RenderSettings;
+  bool                        _HasSkyAtmosphere = false;
+  SkyAtmosphereSettings       _SkyAtmosphere;
   std::vector<FpsMapMaterial> _Materials;
   std::vector<FpsSceneObject> _Objects;
   std::vector<FpsMapProp>     _Props;

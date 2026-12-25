@@ -121,6 +121,8 @@ bool TetrisPreferences::LoadFromFile( const std::string & iFilePath )
         _StartLevel = t["start_level"].get<int>();
       if ( t.contains( "show_ghost" ) && t["show_ghost"].is_boolean() )
         _ShowGhost = t["show_ghost"].get<bool>();
+      if ( t.contains( "path_tracer_spp" ) && t["path_tracer_spp"].is_number_integer() )
+        _PathTracerSpp = std::clamp( t["path_tracer_spp"].get<int>(), 1, 16 );
     }
 
     return true;
@@ -183,6 +185,7 @@ bool TetrisPreferences::SaveToFile( const std::string & iFilePath ) const
     tetris["board_sway_amplitude"] = _BoardSwayAmplitude;
     tetris["start_level"]          = _StartLevel;
     tetris["show_ghost"]           = _ShowGhost;
+    tetris["path_tracer_spp"]      = _PathTracerSpp;
     root["tetris"]                 = tetris;
 
     std::ofstream file( iFilePath );

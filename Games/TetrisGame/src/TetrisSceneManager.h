@@ -7,6 +7,8 @@
 #include "MeshInstance.h"
 #include "RenderSettings.h"
 #include "Scene.h"
+#include <RTRT/Core/Handle.h>
+#include <RTRT/World/EntityWorld.h>
 #include "TetrisGameLogic.h"
 #include "TetrisTypes.h"
 
@@ -70,6 +72,8 @@ public:
   float GetBoardSwayAmplitude() const { return _BoardSwayAmplitude; }
 
   void UpdateBackgroundMotion( RenderSettings & ioSettings, float iTime );
+  void AdvanceCameraMotionTime( float iDeltaTime ) { _CameraMotionTime += iDeltaTime; }
+  float GetCameraMotionTime() const { return _CameraMotionTime; }
 
   // Background / HDR Environment management
   void ApplyTitleBackground( Scene & ioScene, RenderSettings & ioSettings, Renderer * ioRenderer );
@@ -144,6 +148,7 @@ protected:
   bool                 _InGameCameraMotion   = true;
   float                _BgMotionSpeed        = 1.0f;
   float                _BoardSwayAmplitude   = 0.0f;
+  float                _CameraMotionTime     = 0.0f;
   float                _BaseSkyBoxRotation   = 0.0f;
   bool                 _RotateBgOnLevelUp    = true;
 
@@ -184,6 +189,11 @@ protected:
   int                  _EnclosureInstanceID[2]  = { -1, -1 };
   int                  _BackplateInstanceID[2]  = { -1, -1 };
   int                  _SkylineInstanceID[2]    = { -1, -1 };
+
+  // EntityWorld board hierarchy & dynamic Clear FX handles
+  World::EntityWorld                        _World;
+  Core::EntityHandle                        _BoardRootEntity[2] = {};
+  std::array<Core::EntityHandle, 40>        _ClearFxEntities[2] = {};
 
   // Line clear animation state (per player board [0..1])
   unsigned int                         _LastSeenClearEventId[2] = { 0, 0 };
