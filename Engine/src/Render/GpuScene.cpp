@@ -287,11 +287,11 @@ void GpuScene::Shutdown()
     if ( _VertexBuffer.IsValid() )     _Device->DestroyBuffer(_VertexBuffer);
     if ( _IndexBuffer.IsValid() )      _Device->DestroyBuffer(_IndexBuffer);
     if ( _SkinVertexBuffer.IsValid() ) _Device->DestroyBuffer(_SkinVertexBuffer);
-    if ( _MeshHeaderBuffer.IsValid() ) _Device->DestroyBuffer(_MeshHeaderBuffer);
-    if ( _MaterialBuffer.IsValid() )   _Device->DestroyBuffer(_MaterialBuffer);
-    if ( _InstanceBuffer.IsValid() )   _Device->DestroyBuffer(_InstanceBuffer);
-    if ( _LightBuffer.IsValid() )      _Device->DestroyBuffer(_LightBuffer);
-    if ( _BoneMatrixBuffer.IsValid() ) _Device->DestroyBuffer(_BoneMatrixBuffer);
+    DestroyRingBuffer(_MeshHeaderRing);
+    DestroyRingBuffer(_MaterialRing);
+    DestroyRingBuffer(_InstanceRing);
+    DestroyRingBuffer(_LightRing);
+    DestroyRingBuffer(_BoneMatrixRing);
   }
 
   _SkinningPipeline = Gpu::PipelineHandle::Invalid();
@@ -303,11 +303,11 @@ void GpuScene::Shutdown()
   _VertexBuffer     = Gpu::BufferHandle::Invalid(); _VertexCapacityBytes     = 0u;
   _IndexBuffer      = Gpu::BufferHandle::Invalid(); _IndexCapacityBytes      = 0u;
   _SkinVertexBuffer = Gpu::BufferHandle::Invalid(); _SkinVertexCapacityBytes = 0u;
-  _MeshHeaderBuffer = Gpu::BufferHandle::Invalid(); _MeshHeaderCapacityBytes = 0u;
-  _MaterialBuffer   = Gpu::BufferHandle::Invalid(); _MaterialCapacityBytes   = 0u;
-  _InstanceBuffer   = Gpu::BufferHandle::Invalid(); _InstanceCapacityBytes   = 0u;
-  _LightBuffer      = Gpu::BufferHandle::Invalid(); _LightCapacityBytes      = 0u;
-  _BoneMatrixBuffer = Gpu::BufferHandle::Invalid(); _BoneMatrixCapacityBytes = 0u;
+  _MeshHeaderRing   = RingBuffer{};
+  _MaterialRing     = RingBuffer{};
+  _InstanceRing     = RingBuffer{};
+  _LightRing        = RingBuffer{};
+  _BoneMatrixRing   = RingBuffer{};
 
   _TextureMap.clear();
   _CpuVertices.clear();
@@ -1030,6 +1030,7 @@ void GpuScene::SyncWaterSurfaces( const RTRT::Scene & iScene )
   {
     _InstancesDirty = true;
     FlushGpuBuffers();
+    RefreshAddresses();
   }
 }
 
@@ -1038,12 +1039,13 @@ void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
   if ( !_Initialized || !_SkinningPipeline.IsValid() || _PendingSkinJobs.empty() )
     return;
 
-  if ( !_VertexBuffer.IsValid() || !_SkinVertexBuffer.IsValid() || !_BoneMatrixBuffer.IsValid() )
+  const Gpu::BufferHandle boneMatrixBuffer = _BoneMatrixRing.Active();
+  if ( !_VertexBuffer.IsValid() || !_SkinVertexBuffer.IsValid() || !boneMatrixBuffer.IsValid() )
     return;
 
   const uint64_t verticesAddr = _Device->GetBufferDeviceAddress(_VertexBuffer);
   const uint64_t skinAddr     = _Device->GetBufferDeviceAddress(_SkinVertexBuffer);
-  const uint64_t bonesAddr    = _Device->GetBufferDeviceAddress(_BoneMatrixBuffer);
+  const uint64_t bonesAddr    = _Device->GetBufferDeviceAddress(boneMatrixBuffer);
 
   std::vector<SkinJob> jobs = _PendingSkinJobs;
   Gpu::PipelineHandle skinPipe = _SkinningPipeline;
@@ -1052,7 +1054,7 @@ void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
     "GpuSkinning",
     {
       Gpu::PassResourceAccess::ReadBuffer(_SkinVertexBuffer, Gpu::ResourceState::ShaderRead),
-      Gpu::PassResourceAccess::ReadBuffer(_BoneMatrixBuffer, Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::ReadBuffer(boneMatrixBuffer, Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::WriteBuffer(_VertexBuffer, Gpu::ResourceState::StorageReadWrite)
     },
     [skinPipe, verticesAddr, skinAddr, bonesAddr, jobs]( Gpu::CommandList & ioCmd ) {
@@ -1436,7 +1438,10 @@ bool GpuScene::EnsureBufferCapacity(
     return true;
 
   if ( ioBuffer.IsValid() )
+  {
+    _Device->WaitIdle();
     _Device->DestroyBuffer(ioBuffer);
+  }
 
   uint64_t newCap = std::max<uint64_t>(256u, ioCapacityBytes * 2u);
   while ( newCap < iRequiredBytes )
@@ -1456,6 +1461,40 @@ bool GpuScene::EnsureBufferCapacity(
 
   ioCapacityBytes = newCap;
   return true;
+}
+
+bool GpuScene::UploadRingBuffer(
+  RingBuffer &     ioRing,
+  const void *     iData,
+  uint64_t         iBytes,
+  Gpu::BufferUsage iUsage )
+{
+  if ( !_Device || !iData || ( iBytes == 0u ) )
+    return false;
+
+  ioRing._ActiveSlot = ( ioRing._ActiveSlot + 1u ) % kBufferRingSize;
+  Gpu::BufferHandle & slotBuf = ioRing._Buffers[ioRing._ActiveSlot];
+  uint64_t &          slotCap = ioRing._Capacities[ioRing._ActiveSlot];
+
+  if ( !EnsureBufferCapacity(slotBuf, slotCap, iBytes, iUsage, Gpu::MemoryUsage::CpuToGpu) )
+    return false;
+
+  return _Device->UploadBuffer(slotBuf, iData, static_cast<size_t>(iBytes));
+}
+
+void GpuScene::DestroyRingBuffer( RingBuffer & ioRing )
+{
+  if ( _Device && _Device->IsInitialized() )
+  {
+    for ( uint32_t i = 0u; i < kBufferRingSize; ++i )
+    {
+      if ( ioRing._Buffers[i].IsValid() )
+        _Device->DestroyBuffer(ioRing._Buffers[i]);
+      ioRing._Buffers[i]    = Gpu::BufferHandle::Invalid();
+      ioRing._Capacities[i] = 0u;
+    }
+  }
+  ioRing._ActiveSlot = 0u;
 }
 
 void GpuScene::FlushGpuBuffers()
@@ -1491,40 +1530,35 @@ void GpuScene::FlushGpuBuffers()
   if ( _MeshHeadersDirty && !_CpuMeshHeaders.empty() )
   {
     const uint64_t bytes = _CpuMeshHeaders.size() * sizeof(GpuMeshHeader);
-    if ( EnsureBufferCapacity(_MeshHeaderBuffer, _MeshHeaderCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
-      _Device->UploadBuffer(_MeshHeaderBuffer, _CpuMeshHeaders.data(), static_cast<size_t>(bytes));
+    UploadRingBuffer(_MeshHeaderRing, _CpuMeshHeaders.data(), bytes, ssboUsage);
     _MeshHeadersDirty = false;
   }
 
   if ( _MaterialsDirty && !_CpuMaterials.empty() )
   {
     const uint64_t bytes = _CpuMaterials.size() * sizeof(GpuMaterialData);
-    if ( EnsureBufferCapacity(_MaterialBuffer, _MaterialCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
-      _Device->UploadBuffer(_MaterialBuffer, _CpuMaterials.data(), static_cast<size_t>(bytes));
+    UploadRingBuffer(_MaterialRing, _CpuMaterials.data(), bytes, ssboUsage);
     _MaterialsDirty = false;
   }
 
   if ( _InstancesDirty && !_CpuInstances.empty() )
   {
     const uint64_t bytes = _CpuInstances.size() * sizeof(GpuInstanceData);
-    if ( EnsureBufferCapacity(_InstanceBuffer, _InstanceCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
-      _Device->UploadBuffer(_InstanceBuffer, _CpuInstances.data(), static_cast<size_t>(bytes));
+    UploadRingBuffer(_InstanceRing, _CpuInstances.data(), bytes, ssboUsage);
     _InstancesDirty = false;
   }
 
   if ( _LightsDirty && !_CpuLights.empty() )
   {
     const uint64_t bytes = _CpuLights.size() * sizeof(GpuLightData);
-    if ( EnsureBufferCapacity(_LightBuffer, _LightCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
-      _Device->UploadBuffer(_LightBuffer, _CpuLights.data(), static_cast<size_t>(bytes));
+    UploadRingBuffer(_LightRing, _CpuLights.data(), bytes, ssboUsage);
     _LightsDirty = false;
   }
 
   if ( !_CpuBoneMatrices.empty() )
   {
     const uint64_t bytes = _CpuBoneMatrices.size() * sizeof(Mat4x4);
-    if ( EnsureBufferCapacity(_BoneMatrixBuffer, _BoneMatrixCapacityBytes, bytes, ssboUsage, Gpu::MemoryUsage::CpuToGpu) )
-      _Device->UploadBuffer(_BoneMatrixBuffer, _CpuBoneMatrices.data(), static_cast<size_t>(bytes));
+    UploadRingBuffer(_BoneMatrixRing, _CpuBoneMatrices.data(), bytes, ssboUsage);
   }
 }
 
@@ -1533,13 +1567,18 @@ void GpuScene::RefreshAddresses()
   if ( !_Device )
     return;
 
+  const Gpu::BufferHandle meshHeaderBuf = _MeshHeaderRing.Active();
+  const Gpu::BufferHandle materialBuf   = _MaterialRing.Active();
+  const Gpu::BufferHandle instanceBuf   = _InstanceRing.Active();
+  const Gpu::BufferHandle lightBuf      = _LightRing.Active();
+
   _Addresses._VerticesAddr      = _VertexBuffer.IsValid()     ? _Device->GetBufferDeviceAddress(_VertexBuffer)     : 0u;
   _Addresses._IndicesAddr       = _IndexBuffer.IsValid()      ? _Device->GetBufferDeviceAddress(_IndexBuffer)      : 0u;
   _Addresses._SkinVerticesAddr  = _SkinVertexBuffer.IsValid() ? _Device->GetBufferDeviceAddress(_SkinVertexBuffer) : 0u;
-  _Addresses._MeshHeadersAddr   = _MeshHeaderBuffer.IsValid() ? _Device->GetBufferDeviceAddress(_MeshHeaderBuffer) : 0u;
-  _Addresses._MaterialsAddr     = _MaterialBuffer.IsValid()   ? _Device->GetBufferDeviceAddress(_MaterialBuffer)   : 0u;
-  _Addresses._InstancesAddr     = _InstanceBuffer.IsValid()   ? _Device->GetBufferDeviceAddress(_InstanceBuffer)   : 0u;
-  _Addresses._LightsAddr        = _LightBuffer.IsValid()      ? _Device->GetBufferDeviceAddress(_LightBuffer)      : 0u;
+  _Addresses._MeshHeadersAddr   = meshHeaderBuf.IsValid()     ? _Device->GetBufferDeviceAddress(meshHeaderBuf)     : 0u;
+  _Addresses._MaterialsAddr     = materialBuf.IsValid()       ? _Device->GetBufferDeviceAddress(materialBuf)       : 0u;
+  _Addresses._InstancesAddr     = instanceBuf.IsValid()       ? _Device->GetBufferDeviceAddress(instanceBuf)       : 0u;
+  _Addresses._LightsAddr        = lightBuf.IsValid()          ? _Device->GetBufferDeviceAddress(lightBuf)          : 0u;
 
   _Addresses._InstanceCount     = static_cast<uint32_t>(_CpuInstances.size());
   _Addresses._MaterialCount     = static_cast<uint32_t>(_CpuMaterials.size());

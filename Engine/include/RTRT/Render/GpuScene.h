@@ -73,10 +73,10 @@ public:
   Gpu::BufferHandle  GetVertexBuffer()      const { return _VertexBuffer; }
   Gpu::BufferHandle  GetIndexBuffer()       const { return _IndexBuffer; }
   Gpu::BufferHandle  GetSkinVertexBuffer()  const { return _SkinVertexBuffer; }
-  Gpu::BufferHandle  GetMeshHeaderBuffer()  const { return _MeshHeaderBuffer; }
-  Gpu::BufferHandle  GetMaterialBuffer()    const { return _MaterialBuffer; }
-  Gpu::BufferHandle  GetInstanceBuffer()    const { return _InstanceBuffer; }
-  Gpu::BufferHandle  GetLightBuffer()       const { return _LightBuffer; }
+  Gpu::BufferHandle  GetMeshHeaderBuffer()  const { return _MeshHeaderRing.Active(); }
+  Gpu::BufferHandle  GetMaterialBuffer()    const { return _MaterialRing.Active(); }
+  Gpu::BufferHandle  GetInstanceBuffer()    const { return _InstanceRing.Active(); }
+  Gpu::BufferHandle  GetLightBuffer()       const { return _LightRing.Active(); }
   Gpu::SamplerHandle GetDefaultSampler()    const { return _DefaultSampler; }
 
   uint32_t GetMeshCount()          const { return static_cast<uint32_t>(_CpuMeshHeaders.size()); }
@@ -116,6 +116,17 @@ private:
   void AppendMeshAsset( Core::MeshHandle iHandle, const Assets::Mesh & iMesh );
   void UploadOrUpdateMaterial( Core::MaterialHandle iHandle, const Assets::Material & iMat );
 
+  static constexpr uint32_t kBufferRingSize = 4u;
+
+  struct RingBuffer
+  {
+    Gpu::BufferHandle _Buffers[kBufferRingSize];
+    uint64_t          _Capacities[kBufferRingSize] = {};
+    uint32_t          _ActiveSlot = 0u;
+
+    Gpu::BufferHandle Active() const { return _Buffers[_ActiveSlot]; }
+  };
+
   bool EnsureBufferCapacity(
     Gpu::BufferHandle & ioBuffer,
     uint64_t &          ioCapacityBytes,
@@ -123,29 +134,32 @@ private:
     Gpu::BufferUsage    iUsage,
     Gpu::MemoryUsage    iMemUsage );
 
+  bool UploadRingBuffer(
+    RingBuffer &     ioRing,
+    const void *     iData,
+    uint64_t         iBytes,
+    Gpu::BufferUsage iUsage );
+
+  void DestroyRingBuffer( RingBuffer & ioRing );
+
   void FlushGpuBuffers();
   void RefreshAddresses();
 
   Gpu::Device *        _Device      = nullptr;
   bool                 _Initialized = false;
 
-  // Mega-buffers & SSBOs
+  // Mega-buffers & ring-buffered per-frame CpuToGpu SSBOs
   Gpu::BufferHandle    _VertexBuffer;
   uint64_t             _VertexCapacityBytes = 0u;
   Gpu::BufferHandle    _IndexBuffer;
   uint64_t             _IndexCapacityBytes = 0u;
   Gpu::BufferHandle    _SkinVertexBuffer;
   uint64_t             _SkinVertexCapacityBytes = 0u;
-  Gpu::BufferHandle    _MeshHeaderBuffer;
-  uint64_t             _MeshHeaderCapacityBytes = 0u;
-  Gpu::BufferHandle    _MaterialBuffer;
-  uint64_t             _MaterialCapacityBytes = 0u;
-  Gpu::BufferHandle    _InstanceBuffer;
-  uint64_t             _InstanceCapacityBytes = 0u;
-  Gpu::BufferHandle    _LightBuffer;
-  uint64_t             _LightCapacityBytes = 0u;
-  Gpu::BufferHandle    _BoneMatrixBuffer;
-  uint64_t             _BoneMatrixCapacityBytes = 0u;
+  RingBuffer           _MeshHeaderRing;
+  RingBuffer           _MaterialRing;
+  RingBuffer           _InstanceRing;
+  RingBuffer           _LightRing;
+  RingBuffer           _BoneMatrixRing;
 
   Gpu::SamplerHandle   _DefaultSampler;
   Gpu::PipelineHandle  _SkinningPipeline;
