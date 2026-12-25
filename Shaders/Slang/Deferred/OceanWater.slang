@@ -349,7 +349,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   {
     SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
     float viewDist = length(iIn._WorldPos - cam._CameraPos);
-    float4 ap = EvaluateAerialPerspective(skyP, screenUv, viewDist);
+    float4 ap = EvaluateAerialPerspective(skyP, sceneUV, viewDist);
     finalColor = finalColor * ap.a + ap.rgb;
   }
 
