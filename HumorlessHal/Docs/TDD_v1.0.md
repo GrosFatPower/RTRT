@@ -1,251 +1,218 @@
 # HUMORLESS HAL — Technical Design Document (TDD v1.0)
 
-**Status:** Locked RTRT Engine & Gameplay Architecture Specification (supersedes `Humorless_Hal_TDD_v0.1.pdf`)  
-**Engine Baseline:** RTRT C++20 (`RTRTCore` + `RTRTFramework`, Vulkan 1.3 on Windows x64, Metal 3.2+ on Apple Silicon macOS)  
-**Performance Mandate:** ≥ **60 FPS (`≤ 16.67 ms/frame` 99th-percentile)** with **100+ active enemies** (Initial Gate) and **200–250+ active enemies** (Scalability Target)  
+**Status:** Locked RTRT Reusable Engine, Editor & Gameplay Architecture Specification (supersedes `Humorless_Hal_TDD_v0.1.pdf`)  
+**Architectural Doctrine:** **Engine-First Foundation.** Every technical capability, runtime subsystem, debug overlay, and authoring editor that could benefit another 3D game is built, tested, and integrated directly into **`RTRTCore` (`Engine/`)** and **`RTRTFramework` (`Framework/`)** *before* game production begins. `HumorlessHal/` is a lean gameplay & content layer sitting cleanly atop a reusable C++20 game engine.  
+**Performance Mandate:** ≥ **60 FPS (`≤ 16.67 ms/frame` 99th-percentile)** with **100+ active enemies** (Initial Gate) and **200–250+ active enemies** (Scalability Target) on Windows x64 (Vulkan 1.3) & macOS Apple Silicon (Metal 3.2+).  
 **Companion Documents:** `GDD_v1.0.md` • `ROADMAP_AND_PRODUCTION.md`
 
 ---
 
-## 1. Architectural Reconciliation with the RTRT Codebase
+## 1. Engine-First Layering & Architectural Boundaries
 
-`Humorless_Hal_TDD_v0.1.pdf` was drafted conceptually before auditing the live RTRT repository. Having inspected `Engine/`, `Framework/`, `Apps/RenderLab/`, and `Games/FpsGame/`, the following concrete architectural decisions govern `HumorlessHal`:
+Having audited `Engine/`, `Framework/`, `Apps/RenderLab/`, and `Games/FpsGame/`, RTRT is structured into **three strict layers** with zero upward dependencies and zero third-party header leakage (`volk`, `VMA`, `slang`, `Jolt`, `OIDN`) into public `include/` headers:
 
-| Topic | TDD v0.1 Conceptual Assumption | Concrete RTRT Reality & v1.0 Decision |
-|---|---|---|
-| **Module Location & Stack** | Conceptual game folder; unknown app loop. | Top-level **`HumorlessHal/`** module (`HumorlessHalCore` static lib + `HumorlessHal` executable), built directly on **`Framework::AppHost` + `Framework::IApplication`** and the modern **`World::EntityWorld` → `Render::Extractor` → `Render::GpuScene` → `Render::DeferredPipeline`** stack (as proven in `RenderLab`). **`Games/FpsGame` is left untouched** as a legacy `RTRT::Scene` demo. |
-| **Physics & Collision** | Assumed custom collision only ("do not introduce a third-party physics library"). | `RTRTCore` **already links Jolt Physics v5.2.0** behind PIMPL (`RTRT::Physics::PhysicsWorld`). We use a **Hybrid Jolt + Horde Spatial Grid** architecture: Jolt handles static glTF `MeshShape`/primitive level collision, Player `CharacterVirtual` (stairs/slopes), raycasts, projectile sweeps, and triggers; a fast game-side **2D Uniform Spatial Hash + 2.5D Flow Field** drives 100–300 enemies without dynamic rigid-body pileups. |
-| **ECS Component Storage** | Conceptual ECS registration. | `World::EntityWorld` owns rendering/transform `Core::SparseSet<T>` pools; `HumorlessHal` stores all FPS gameplay components in **`HalWorld`** using `RTRT::Core::SparseSet<T, Core::EntityTag>` keyed by the **exact same `Core::EntityHandle`**, synchronized via a lightweight `EntityWorld` destroy callback hook. |
-| **Engine Boundary Rule** | Keep gameplay decoupled from Vulkan/Metal. | **Strict Layer Isolation:** Reusable, game-agnostic upgrades (e.g., Jolt `CharacterVirtual`/`MeshShape`/layer queries, frustum culling, GPU particles/decals, clip crossfading, audio voice limiting/music crossfade, precompiled shader bundles) go into `RTRTCore`/`RTRTFramework` behind PIMPL/clean headers (`AGENTS.md` house style). All FPS rules, AI, weapons, waves, and HUD live strictly inside `HumorlessHal/`. |
-
----
-
-## 2. High-Level Module & Directory Organization
-
-### 2.1 Repository Layout
-```text
-HumorlessHal/
-├── CMakeLists.txt                     # Defines HumorlessHalCore (STATIC) + HumorlessHal (.exe / .app)
-├── Docs/
-│   ├── GDD_v1.0.md
-│   ├── TDD_v1.0.md
-│   └── ROADMAP_AND_PRODUCTION.md
-├── Assets/                            # Packaged runtime assets (+ CREDITS_LICENSES.json)
-│   ├── Characters/                    # Hal hands/arms, 5 enemy .glb rigs, Sanctum Titan .glb
-│   ├── Weapons/                       # 6 first-person view-weapon .glb + world pickup meshes
-│   ├── Environments/                  # Modular Sandstone, Oasis, Catacomb, Sanctum .glb kits
-│   ├── Effects/                       # Particle flipbooks, muzzle flashes, decals, gib chunks
-│   ├── Audio/                         # Sfx/{Weapons,Enemies,Impacts,HalVoice} + Music/{Peace,War,Boss}
-│   ├── Levels/                        # Episode_01..04 (.world.json + .hal_level.json + .hal_flow.bin)
-│   └── UI/                            # Vector icons, splash cards, fonts, H.A.L.-TAC illustrations
-├── Config/                            # Data-driven JSON tuning (hot-reloadable in HAL_DEV)
-│   ├── GameplayConfig.json            # Movement, health/armor rules, difficulty multipliers
-│   ├── Weapons.json                   # All 6 weapon definitions & ammo pool caps
-│   ├── Enemies.json                   # All 5 horde archetypes + Sanctum Titan boss tuning
-│   ├── Pickups.json                   # Health, armor, ammo, overcharge & relic definitions
-│   ├── AudioBank.json                 # Sound IDs, bus assignments, priority & max-voice budgets
-│   └── Locales/                       # HalLocale_EN.json, HalLocale_FR.json
-├── Source/
-│   ├── Core/                          # HalTypes.h, HalConfig.h, HalWorld.h, HalEvents.h, HalRng.h
-│   ├── App/                           # main.cpp, HumorlessHalApp.{h,cpp}, HalRenderBridge.{h,cpp}
-│   ├── Player/                        # HalPlayerController.{h,cpp}, HalCameraRig.{h,cpp}, HalInputMapper.{h,cpp}
-│   ├── Weapons/                       # HalWeaponSystem.{h,cpp}, HalViewWeaponRig.{h,cpp}
-│   ├── Combat/                        # HalDamageSystem.{h,cpp}, HalProjectileSystem.{h,cpp}, HalPickupSystem.{h,cpp}
-│   ├── AI/                            # HalSpatialGrid.{h,cpp}, HalFlowField.{h,cpp}, HalEnemySystem.{h,cpp}, HalBossSystem.{h,cpp}
-│   ├── Encounters/                    # HalWaveDirector.{h,cpp}, HalArenaTriggerSystem.{h,cpp}, HalLevelManager.{h,cpp}, HalSaveSystem.{h,cpp}
-│   ├── Presentation/                  # HalVfxSystem.{h,cpp}, HalAudioDirector.{h,cpp}, HalPhotoMode.{h,cpp}
-│   ├── UI/                            # HalHud.{h,cpp}, HalMenuUI.{h,cpp}, HalTacCodexUI.{h,cpp}, HalTallyScreen.{h,cpp}
-│   └── Editor/                        # Compiled only when HAL_SHIPPING == 0: HalLevelEditor.{h,cpp}, HalHordeProfilerUI.{h,cpp}
-└── Tests/
-    ├── HalUnitMain.cpp                # Fast headless CTest suite (<1 s, zero GPU required)
-    └── HalHordeBenchmark.cpp          # Headless & GPU 100/200/300-enemy deterministic stress runner
+```mermaid
+flowchart TD
+  subgraph Game["Layer 3: HumorlessHal/ (Pure Gameplay Rules & Content)"]
+    HalApp["HumorlessHalApp (IApplication)"]
+    HalSys["Hal Gameplay Systems: Player rules, 6 Weapons, 5 Enemy FSMs + Boss, Wave Scripts, H.A.L.-TAC UI"]
+  end
+  subgraph FW["Layer 2: Framework/ (RTRTFramework — Reusable App Host, Audio, Input & Editor Suite)"]
+    AppHost["AppHost + Shipping/Dev Lifecycle + SaveProfile + InputActionMap"]
+    Editors["Reusable Editor Suite: Map/Greybox Editor + Undo/Redo + PIE, Particle Editor, Animation/Socket Editor, Frame Profiler"]
+    Audio["AudioEngine: Priority Voice Limiter + 3D Spatial + Dual-Deck Music Crossfader"]
+  end
+  subgraph Core["Layer 1: Engine/ (RTRTCore — Reusable Headless & GPU Game Engine)"]
+    ECS["World::EntityWorld + Extensible SparseSet Hooks + Prefabs + Anim Crossfade/Sockets/Events"]
+    Greybox["Assets::GreyboxPrimitives (Boxes, Stairs, Ramps, Arches, Pillars + Metric Grid Material)"]
+    Phys["Physics::PhysicsWorld (Jolt v5.2.0 PIMPL: CharacterVirtual, MeshShape, Layers, Sweeps, Overlaps)"]
+    Nav["AI::SpatialHashGrid + AI::FlowField2D (2.5D Walkable Baker & Multi-Goal Dijkstra Solver)"]
+    Rend["Render: DeferredPipeline, Frustum Culling, GPU ParticlePass, DecalPass, DebugDrawPass, Proxy BLAS, Precompiled ShaderPack"]
+  end
+  Game --> FW
+  Game --> Core
+  FW --> Core
 ```
 
-### 2.2 Coding & Header Conventions (`AGENTS.md` Compliance)
-- Classic `.h` / `.cpp` pairs using include guards (`#ifndef _Hal_Player_HalPlayerController_`), `PascalCase` types/methods, `camelCase` locals, `_LeadingUnderscore` members, `iFoo` / `oFoo` / `ioFoo` parameters, and spaces inside parentheses (`if ( cond )`).
-- Zero `volk`, `vk_mem_alloc`, `slang`, `Jolt`, or `OpenImageDenoise` headers included anywhere in `Engine/include/`, `Framework/include/`, or `HumorlessHal/Source/`.
-- Namespace: `RTRT::Hal` (building cleanly atop `RTRT::{Core,Assets,World,Physics,Gpu,Render,Framework}`).
+### 1.1 Golden Rule of Reusability ("Does This Belong in RTRT Core/Framework?")
+Before writing any class in `HumorlessHal/Source/`, apply this test:
+- *Could a third-person action game, tactical RPG, stealth game, or vehicle shooter built on RTRT use this?*
+  - **YES → Put it in `RTRTCore` or `RTRTFramework` with unit tests in `Tests/Unit/`:** Character controllers, static mesh colliders, sphere sweeps/overlaps, 2D/3D spatial hash grids, 2.5D flow-field pathfinding, greybox parametric geometry builders, skeletal animation blending/sockets/events, GPU particle emitters, projected decals, 3D debug wireframe drawing, offline shader packs, input action remapping, audio voice prioritization, music crossfading, and **all visual authoring editors** (Map/Greybox, Particle, Animation, Profiler).
+  - **NO → Put it in `HumorlessHal/Source/`:** Hal's `10.5 m/s` Serious-style velocity tuning, `66%` armor overcharge math, the 6 specific weapons, the 5 monster FSM behaviors & Sanctum Titan boss phases, wave-overlap encounter scripts, H.A.L.-TAC Codex UI, and End-of-Level Tally screens.
+- **`Games/FpsGame` Isolation:** `Games/FpsGame` (which uses the legacy `RTRT::Scene` + `VulkanLegacyRenderer` bridge) remains untouched so existing regression benchmarks continue passing.
 
 ---
 
-## 3. Required Game-Agnostic Upgrades to `RTRTCore` & `RTRTFramework`
+## 2. Phase 0 Specification: Reusable `RTRTCore` (`Engine/`) Foundations
 
-To support a commercial 200-enemy FPS without hacking game rules into the engine, the following clean, reusable extensions are specified for `RTRTCore` and `RTRTFramework`:
+All items in Sections 2 and 3 must be implemented and verified by automated unit/integration tests **before** Humorless Hal gameplay production starts.
 
-### 3.1 `RTRT::World::EntityWorld` — Lifecycle Listener & Transform Interpolation
-1. **Entity Destruction Callback (`RegisterDestroyCallback`):** Allows companion registries (`Hal::HalWorld`) to automatically remove `EntityHandle` entries from all game `Core::SparseSet<T>` pools whenever `EntityWorld::DestroyEntity` (including subtree destruction) executes.
-2. **Clip Crossfading & One-Shot Non-Looping Completion on `AnimatorComponent`:**
-   - Extend `World::AnimatorComponent` with `_PrevClip`, `_PrevTime`, `_BlendDuration`, `_BlendElapsed`, and `_Finished` flag so character transitions (`Idle` ↔ `Run` → `Attack` → `Stun` → `Death`) blend bone TRS smoothly without popping, while keeping gameplay timing authoritative.
-3. **Render Transform Interpolation Support (`Render::Extractor`):**
-   - Expose `float iAlpha` (`accumulator / fixedDt` in `[0, 1]`) between simulation previous tick TRS and current tick TRS when extracting `FramePacket`, while preserving previous-frame rendered `_PrevWorldMatrix` for accurate motion vectors (NRD denoiser & DLSS-SR/RR).
+### 2.1 `RTRT::World` — Extensible ECS Lifecycle, Animation State/Sockets & World Snapshots
+1. **Companion Component Pool Hooks (`Engine/include/RTRT/World/EntityWorld.h`):**
+   - Add `RegisterDestroyListener( DestroyCallback )` (or type-erased `IComponentPool` attachment) so game modules storing `Core::SparseSet<T, Core::EntityTag>` pools automatically purge entries whenever `EntityWorld::DestroyEntity` or `Clear()` runs.
+   - Add **World Snapshot / Clone (`World::Serializer::SerializeToMemory` / `DeserializeFromMemory`)** to power zero-disk-churn **Play-In-Editor (PIE)** enter/exit!
+   - Add fixed-tick transform interpolation (`float iAlpha` in `Render::Extractor::Extract`) while preserving rendered `_PrevWorldMatrix` for motion vectors (NRD & DLSS).
+2. **Skeletal Animation Blending, Bone Sockets & Events (`World::AnimatorComponent` + `Assets::AnimationMeta`):**
+   - **Crossfading:** Extend `AnimatorComponent` with `_PrevClip`, `_PrevTime`, `_BlendDuration`, `_BlendElapsed`, `_Loop`, and `_Finished` flag for smooth bone-TRS blending (`Idle` ↔ `Run` → `Attack` → `Death`) without popping.
+   - **Named Bone Sockets (`Assets::SkeletonSocket`):** Define named local TRS attachments parented to skeleton joints (e.g., `Muzzle`, `RightHand`, `ChestWeakpoint`, `HeadEye`), queryable in world space via `EntityWorld::GetSocketWorldMatrix( iEntity, "Muzzle" )`.
+   - **Normalized Animation Events (`Assets::AnimEvent`):** Timestamped string/ID triggers (`t in [0, 1]`, e.g., `"Footstep"`, `"SpawnMuzzleVfx"`) collected into a per-frame event buffer during `UpdateAnimations` (strictly for presentation/audio cues; gameplay hit timing stays authoritative in fixed-step systems).
+   - **Distance & Frustum Animation LOD:** Built-in `60 Hz` (`< 25 m`), `30 Hz` (`25–55 m`), and `15 Hz` (`> 55 m` or off-frustum) pose evaluation buckets; off-screen GPU compute skinning is skipped automatically when Hybrid RT is off.
+3. **Engine-Native VFX Components (`World::Components.h`):**
+   - `ParticleEmitterComponent`: References a `Core::VfxAssetHandle` (`.vfx.json` preset), active/looping state, spawn accumulator, and world velocity inheritance.
+   - `DecalComponent` / `Render::DecalSystem`: Ring-buffered (`max N`, zero dynamic allocation) oriented box/quad surface decals (bullet impacts, scorch craters, blood splashes).
 
-### 3.2 `RTRT::Physics::PhysicsWorld` — Jolt v5.2.0 FPS & Query Extensions (PIMPL)
-Extend `Engine/include/RTRT/Physics/` (`PhysicsComponents.h`, `PhysicsWorld.h`) with zero Jolt header leakage:
-1. **Collision Layers & Layer Mask Filtering (`CollisionLayer` bitmask):**
-   - `Layer_StaticWorld (1<<0)`, `Layer_Player (1<<1)`, `Layer_EnemyHitbox (1<<2)`, `Layer_Projectile (1<<3)`, `Layer_Trigger (1<<4)`, `Layer_Pickup (1<<5)`, `Layer_Debris (1<<6)`.
-   - Note: `Layer_EnemyHitbox` uses **kinematic/query-only Jolt bodies** that **do not collide with each other** in Jolt broadphase (preventing O(N²) Jolt contact pairs among 250 enemies; crowd separation is handled by `HalSpatialGrid`), while participating at full SIMD speed in Jolt raycasts, projectile sweeps, and explosion overlaps!
-2. **Static Triangle Mesh & Convex Hull Colliders:**
-   - `AddStaticMesh( const Assets::Mesh & iMesh, const Mat4x4 & iWorldTransform, Core::EntityHandle iEntity )` wrapping `JPH::MeshShape` for modular `.glb` temple ruins, stairs, arches, and ramps.
+### 2.2 `RTRT::Assets::GreyboxPrimitives` — Procedural Blockout & Metric Grid Generator
+New header `Engine/include/RTRT/Assets/GreyboxPrimitives.h`:
+- Generates clean, manifold, tangent-equipped `Assets::Mesh` primitives with **world-space metric UV projection (`1 UV tile = 1.0 m x 1.0 m`)** so resizing or scaling a blockout brush never stretches checkerboard grid lines:
+  - `MakeGreyboxBox( iSize )`
+  - `MakeGreyboxRamp( iWidth, iHeight, iLength )`
+  - `MakeGreyboxStairs( iWidth, iTotalHeight, iTotalLength, iStepCount )`
+  - `MakeGreyboxCylinder( iRadius, iHeight, iSides )`
+  - `MakeGreyboxArch( iWidth, iHeight, iDepth, iArchRadius )`
+- `MakeMetricGridMaterial( ioRegistry, iBaseColor, iSubGridSize = 1.0f, iMajorGridSize = 5.0f )`: Procedurally generates crisp mipmapped checker/grid PBR albedo + roughness textures in memory (zero external image files required to build entire greybox levels!).
+
+### 2.3 `RTRT::Physics::PhysicsWorld` — Complete Jolt v5.2.0 Game Physics API (PIMPL)
+Extend `Engine/include/RTRT/Physics/{PhysicsComponents.h, PhysicsWorld.h}` (keeping `<Jolt/...>` strictly inside `PhysicsWorld.cpp`):
+1. **Configurable 16-Bit Collision Layers & Masks (`CollisionLayerMask`):**
+   - Engine presets: `StaticWorld`, `Character`, `KinematicHitbox` (query-only: **zero broadphase pairs against other `KinematicHitbox` bodies**, enabling 300 hitboxes with zero O(N²) Jolt contact overhead!), `DynamicProp`, `Projectile`, `TriggerVolume`, `Debris`.
+2. **Additional Collider Shapes:**
+   - `ShapeType::StaticMesh` (`JPH::MeshShape` built directly from `Assets::Mesh` triangles for modular `.glb` and `GreyboxStairs`/`GreyboxArch` geometry).
+   - `ShapeType::ConvexHull` (`JPH::ConvexHullShape` for fast dynamic debris/props).
 3. **Virtual Character Controller (`CharacterId` wrapping `JPH::CharacterVirtual`):**
-   - `CreateCharacter( const CharacterDesc & iDesc )` (`_Radius`, `_Height`, `_MaxSlopeAngleDeg`, `_StepUpHeight`, `_StepDownHeight`), `MoveCharacter( CharacterId, const Vec3 & iDesiredVelocity, const Vec3 & iGravity, float iDt, CharacterGroundState & oState )` — giving rock-solid stair climbing, wall sliding, slope clamping, and moving-gate pushing.
-4. **Swept Sphere/Capsule Casts & Sphere Overlap Queries:**
-   - `SweepSphere( iStart, iDirection, iDistance, iRadius, iLayerMask, RaycastHit & oHit )` for rockets, grenades, and thick plasma bolts.
-   - `OverlapSphere( iCenter, iRadius, iLayerMask, std::vector<Core::EntityHandle> & oEntities )` for explosions, bait-pickup triggers, and arena volume checks.
+   - Full stair step-up, step-down ground sticking, max walkable slope angle clamping, wall sliding, ceiling collision, supporting-body velocity inheritance (moving platforms/gates), and crouch shape switching (`SetCharacterHeight`).
+4. **Spatial & Swept Queries:**
+   - `Raycast` (closest hit) & `RaycastAll` (piercing beams like Laser Repeater), filtered by `CollisionLayerMask` + ignored `EntityHandle`.
+   - `SweepSphere` & `SweepCapsule` (thick projectiles, charge collision checks).
+   - `OverlapSphere` & `OverlapBox` (explosion radii, trigger volumes, pickup collection).
+5. **Debug Geometry Extraction:**
+   - `CollectDebugLines( DebugLineBuffer & ioLines, iFilterFlags )` emitting collider wireframes for `Render::DebugDrawPass`.
 
-### 3.3 `RTRT::Render` — Horde GPU Culling, Particles/Decals, & RT Proxy Scaling
-1. **CPU SIMD Frustum Culling in `DeferredPipeline` (`gbufferInstances` build):**
-   - Test world-transformed `GpuMeshHeader` AABBs against the 6 camera frustum planes before recording `Deferred_GBuffer`, cutting vertex/draw overhead when 100+ enemies are behind Hal during arena fights (while keeping shadow-casting / RT instances intact in `GpuAccelStruct`).
-2. **Lightweight GPU Instanced VFX & Projected/Quad Decal Pass:**
-   - Add an instanced billboard/mesh particle & surface-decal pass (`Deferred_VfxParticles` / `Deferred_Decals` in Slang) reading `GBufferDepth` for soft depth-faded explosions, plasma trails, muzzle flashes, blood/spark bursts, and ring-buffered scorch/bullet marks (avoiding creating full `EntityWorld` scene-graph nodes for 2,000 transient sparks!).
-3. **Horde Animation & Hybrid RT Acceleration Structure Scaling (`GpuScene` + `GpuAccelStruct`):**
-   - **Problem Found in Codebase Audit:** Rebuilding 250 full-detail skinned BLASes every frame when Hybrid RT is enabled would dominate frame time.
-   - **v1.0 Solution:**
-     - **Distance-Tiered Animation & Skinning LOD:**
-       - `0–25 m` (visible): Full 60 Hz pose & GPU compute skinning.
-       - `25–55 m` (visible): 30 Hz staggered pose evaluation (even/odd frame buckets by `entity._Index & 1`).
-       - `> 55 m` or outside view frustum: 15 Hz pose evaluation (`entity._Index & 3`); **skip GPU compute skinning dispatch completely for off-screen enemies when Hybrid RT is OFF**.
-     - **Hybrid RT Horde Mode (`DeferredHybridSettings`):** When Hybrid RT Shadows/GI is enabled during live gameplay, dynamic horde enemies either use a shared rigid/capsule proxy BLAS (`REFIT`/TLAS transform update only, zero per-frame 250-BLAS rebuild!) while **Photo Mode** triggers a single full-precision posed BLAS build upon entering freeze-frame!
+### 2.4 `RTRT::AI` — Reusable Horde Spatial Grid & 2.5D Flow-Field Navigation
+New engine subsystem `Engine/include/RTRT/AI/{SpatialHashGrid.h, FlowField2D.h}`:
+1. **`RTRT::AI::SpatialHashGrid`:**
+   - Zero-allocation flat counting-sort 2D/2.5D uniform grid (`Rebuild( span<SpatialAgent> )` in `O(N)`).
+   - Provides `QueryRadius( iPos, iRadius, oNeighbors )` and `ComputeSeparationVector( iAgentIdx, iSeparationWeight )` — usable by *any* crowd, boid, RTS, or horde game in RTRT.
+2. **`RTRT::AI::FlowField2D`:**
+   - **Offline / Editor Baker (`BakeFromPhysicsWorld`):** Samples `PhysicsWorld` over an arena AABB at configurable cell size (default `1.0 m`), recording walkable floor height `h`, wall-clearance penalty cost, ramp/stair connectivity (`|Δh| <= iMaxStepHeight`), and one-way ledge drop-offs (`Δh < -iMaxStepHeight` when drop height is safe). Serializes cleanly to binary `.rtrt_flow` or JSON.
+   - **Runtime Solver (`SolveToTargets( span<Vec3> iGoalPositions )`):** Multi-source bounded BFS/Dijkstra computing smooth 8-way gradient flow vectors across `25,600` cells (`160 m x 160 m`) in **`< 0.15 ms` on a single CPU core**, giving 300+ agents `O(1)` obstacle- and stair-aware navigation.
 
-### 3.4 `RTRT::AudioEngine` — Priority Voice Budgets & Music Crossfader
-Extend `Framework/src/AudioEngine.{h,cpp}`:
-1. **Sound Group Priority & Concurrency Caps:** Each registered sound ID specifies `_Priority (0..255)`, `_MaxConcurrentVoices` (e.g., `4` for Jackal footsteps, `8` for explosions, `16` for Overload Zealot screams), `_MinRetriggerIntervalSec`, and `_PitchVariance`. Lowest-priority / farthest voice is culled cleanly before miniaudio saturates.
-2. **Dual-Deck Streaming Music Crossfader:** `PlayMusicTrack( iTrackPath, iCrossfadeSec, iLoop )` + `PlayMusicSting( iStingPath )` supporting seamless `Peace` ↔ `War` ↔ `Boss` transitions without hitching the simulation thread.
-
-### 3.5 Offline Precompiled Shader Bundle (`Gpu::SlangCompiler` Cache)
-- Add a build-time / CLI shader-bake step (`HalShaderPacker` or `SlangCompiler` disk cache `.spvpack` / `.metalpack`) keyed by shader entry point + `IRayTracer` specialization (`HwRayQuery` vs `ComputeBvh`).
-- **`HAL_DEV` builds:** Load cached SPIR-V if hashes match, recompile live via `SlangCompiler` when `.slang` files change.
-- **`HAL_SHIPPING` builds:** Load 100% from bundled precompiled shader binary pack in `< 250 ms` on cold boot — **zero dependency on `VULKAN_SDK` or `slang.dll` on end-user itch.io machines**.
-
----
-
-## 4. ECS Gameplay Data Model (`Hal::HalWorld`)
-
-`HalWorld` wraps `World::EntityWorld &` and `Physics::PhysicsWorld &`, owning cache-friendly `Core::SparseSet<T>` pools:
-
-| SparseSet Pool | Attached To | Key Fields |
-|---|---|---|
-| `HalPlayerComponent` | Hal (1 entity) | `_MoveIntent`, `_Velocity`, `_YawDeg`, `_PitchDeg`, `_Grounded`, `_Crouching`, `_JumpBufferTimer`, `_CoyoteTimer`, `_CharacterId` |
-| `HalVitalityComponent` | Hal, Enemies, Breakable Secrets | `_Health`, `_MaxHealth`, `_OverchargeMaxHealth`, `_Armor`, `_MaxArmor`, `_OverchargeMaxArmor`, `_ArmorAbsorption (0.66f)`, `_Team`, `_Invulnerable` |
-| `HalWeaponInventoryComponent` | Hal | `_UnlockedMask`, `_DualPistolUnlocked`, `_ActiveSlot`, `_PendingSlot`, `_SwapTimer`, `_FireCooldown`, `_SpinupTimer`, `_AmmoPools[5]` |
-| `HalEnemyComponent` | Horde Enemies (100–300) | `_ArchetypeId`, `_State (SpawnIn, Idle, Approach, Windup, Attack, Charge, Stunned, Dead)`, `_StateTimer`, `_AttackCooldown`, `_StaggerAccum`, `_ChargeDir`, `_PhysicsHitboxId`, `_LodBucket` |
-| `HalFlyingComponent` | Winged Gargoyles | `_CruiseAltitude`, `_OrbitPhase`, `_SwoopOffset` |
-| `HalBossComponent` | Sanctum Titan | `_Phase (1..3)`, `_PylonLeftHp`, `_PylonRightHp`, `_CoreExposed`, `_AttackPatternIdx`, `_PatternTimer` |
-| `HalProjectileComponent` | Rockets, Grenades, Enemy Orbs | `_Owner`, `_Team`, `_Kind`, `_Velocity`, `_GravityScale`, `_BounceCount`, `_MaxBounces`, `_Radius`, `_DirectDamage`, `_SplashDamage`, `_SplashRadius`, `_Lifetime` |
-| `HalPickupComponent` | Floor Pickups & Pedestals | `_PickupDefId`, `_BobPhase`, `_RespawnDelay`, `_TriggerEncounterId` (for deadpan "bait pickup" traps!) |
-| `HalArenaGateComponent` | Sliding Stone Doors | `_ClosedPos`, `_OpenPos`, `_LerpAlpha`, `_Locked`, `_ColliderBodyId` |
-| `HalSecretZoneComponent` | Secret Alcoves / Walls | `_SecretIndex`, `_Discovered`, `_HintTextKey`, `_BreakableWall` |
-
-**Memory & Pointer Rule:** Systems iterate `SparseSet<T>::Data()` and `Handles()` by index and store only `Core::EntityHandle` across frames — **never raw component pointers**. Structural entity deletions during fixed-tick systems are pushed to `HalWorld::_DeferredDestroyQueue` and flushed once at the end of the fixed step.
+### 2.5 `RTRT::Render` & `RTRT::Gpu` — Culling, GPU VFX, 3D DebugDraw & Precompiled Shaders
+1. **CPU SIMD Frustum Culling (`DeferredPipeline`):** Plane-AABB visibility test skipping off-screen `Deferred_GBuffer` draws while keeping shadow/RT geometry valid.
+2. **GPU Instanced `ParticlePass` & `DecalPass` (`Shaders/Slang/Deferred/{Particles,Decals}.slang`):**
+   - Batched instanced billboard/mesh particles (soft-depth faded against `GBufferDepth`, additive & premultiplied alpha modes, flipbook UV animation, HDR emission).
+   - Ring-buffered projected box/quad decals applied before transparent forward pass.
+3. **3D `DebugDrawPass` (`Engine/include/RTRT/Render/DebugDrawPass.h`):**
+   - Immediate-mode C++ API (`DrawLine`, `DrawWireBox`, `DrawWireSphere`, `DrawWireCapsule`, `DrawArrow`, `DrawGrid`, `AddWorldLabel`) batched into a single dynamic vertex upload + Slang line pass (depth-tested + xray-overlay modes). Compiled/active in Dev/Editor builds, zero-cost no-op in Shipping builds.
+4. **Hybrid-RT Dynamic Crowd Proxy BLAS (`GpuAccelStruct`):** Allows hundreds of animated entities to use fast rigid/capsule proxy BLAS instances via `UpdateTlas` during real-time 60+ FPS Hybrid RT gameplay, switching to full posed-mesh BLAS automatically when frozen in Path-Traced Photo Mode.
+5. **Offline Precompiled Shader Pack (`Gpu::ShaderPack`) & Asset Archive (`Assets::PakArchive`):**
+   - Build-time CLI tool (`RTRTShaderPacker`) precompiles all engine `.slang` entry points & specializations (`HwRayQuery` + `ComputeBvh` for Vulkan SPIR-V 1.6; Metal MSL/metallib on macOS) into a single versioned binary archive (`Shaders.rtrtpack`), eliminating `VULKAN_SDK` / `slang.dll` runtime dependencies on player PCs and dropping cold-boot pipeline creation under `250 ms`.
+   - `RTRT::Assets::PakArchive` (`RTRTPakBuilder` + virtual filesystem reader in `RTRTCore`): packs shipped `.glb`, texture, audio, and level files into a single read-only `Assets.rtrtpak` container when `RTRT_SHIPPING=ON` — required by standard Asset Store EULAs (Fab, Unity Asset Store, Ovani, etc.) so store-bought assets are not redistributed as loose raw files in a ZIP.
 
 ---
 
-## 5. Deterministic Fixed-Timestep Frame Loop
+## 3. Phase 0 Specification: Reusable Editors & Services in `RTRTFramework`
 
-`AppHostConfig::_FixedStepSeconds` is locked to **`1.0 / 60.0` (`16.6667 ms`)**, with `AppHost` accumulator capped at **4 catch-up steps (`66.7 ms`)** to prevent spiral-of-death after window drag or asset load.
+To make authoring maps, greybox arenas, VFX, and character rigs fast and visual, `RTRTFramework` (`Framework/include/RTRT/Framework/Editor/`) is expanded into a complete **Reusable Engine Editor Suite** (accessible in `RenderLab` and via `F1` in any RTRT game built with `RTRT_SHIPPING=OFF`):
 
-### 5.1 Per-Tick Execution Order (`HumorlessHalApp::OnFixedUpdate(ctx, 1/60s)`)
-1. `SnapshotPreviousTransforms()` — Capture previous tick transforms for render interpolation.
-2. `HalInputMapper::CommitTickIntent()` — Latch mouse look delta, jump buffer (`0.12 s` window), coyote timer (`0.10 s`), weapon switch, and fire state.
-3. `HalPlayerController::Tick()` — Compute arcade planar accel/decel/air-control/jump/knockback velocity → `PhysicsWorld::MoveCharacter()`.
-4. `HalArenaTriggerSystem::Tick()` & `HalWaveDirector::Tick()` — Check trigger volumes / bait-pickup events, lock/unlock sliding gates, and spawn queued wave enemies up to active budget cap (`≤ 16` new spawns per tick to eliminate spawn frame spikes!).
-5. `HalSpatialGrid::Rebuild()` — Insert all alive enemy `(x, z, radius, EntityHandle)` records into flat pre-allocated `O(N)` counting-sort grid (`cellSize = 3.0 m`, zero heap allocations).
-6. `HalFlowField::Tick()` — If Hal moved `> 1.5 m` or `4` ticks (`66 ms`) elapsed since last update, run fast bounded BFS/Dijkstra from Hal's grid cell across the arena's walkable height/ramp grid (`~128x128` cells → `< 0.15 ms` on 1 CPU core!).
-7. `HalEnemySystem::Tick()` & `HalBossSystem::Tick()` — Evaluate FSM transitions, sample `HalFlowField` direction + `HalSpatialGrid` 1-ring neighbor separation + static wall avoidance, step enemy transforms, sync kinematic Jolt hitbox bodies, and spawn enemy projectiles / melee damage events.
-8. `HalWeaponSystem::Tick()` & `HalProjectileSystem::Tick()` — Fire hitscan raycasts (`PhysicsWorld::Raycast`) or spawn/step pooled projectiles (`PhysicsWorld::SweepSphere`), enqueue `HalDamageEvent` and `HalExplosionEvent`.
-9. `HalDamageSystem::Tick()` — Resolve explosions (`PhysicsWorld::OverlapSphere` + optional static-world LOS raycast), apply `66%` armor absorption, accumulate stagger, trigger `Stunned` or `Dead` / **Overkill Gibbing**, spawn heavy-kill bonus drops, and emit HUD/Audio/VFX events.
-10. `HalPickupSystem::Tick()` — Collect overlapping health/armor/ammo/secret items within player pickup cylinder.
-11. `HalWorld::FlushDeferredDestroys()` — Cleanly recycle dead entities, expired corpses/gibs, and spent projectiles.
+### 3.1 Map & Greybox Blockout Editor (`Framework::SceneEditor` Upgrade)
+- **Undo / Redo Command Stack (`EditorCommandHistory`):** Full `Ctrl+Z` / `Ctrl+Y` transaction support for transform gizmos, entity creation/deletion, property edits, and greybox brush resizing.
+- **Greybox Blockout Palette:** One-click placement and interactive 3D face/handle resizing of `GreyboxPrimitives` (Box, Stairs, Ramp, Cylinder, Arch) with automatic `1 m` grid snapping, color-tag presets, and auto-synced Jolt `StaticMesh` / `Box` colliders.
+- **Prefab & Modular Kit Browser:** Thumbnail/tree browser for `.glb` kits and `.prefab.json` assets with surface-normal & grid-snapped stamping (`Ctrl+D` duplicate, multi-entity box/click selection).
+- **Extensible Custom Component Inspector (`RegisterCustomInspector`):** Allows `HumorlessHal` (or any game) to plug ImGui inspector drawers and 3D `DebugDrawPass` gizmos for game-specific components (Spawn Zones, Sliding Arena Gates, Trigger Volumes, Wave Scripts, Bait Pickups) directly into `SceneEditor` without coupling `RTRTFramework` to Hal!
+- **Flow-Field Baker & Visualizer Panel:** Configure arena bounds & step height, click **"Bake Flow Field"**, and preview walkable cells, drop-off ledges, and live flow arrows toward the cursor in 3D.
+- **Play-In-Editor (PIE) Toolbar (`F5` Play / `Shift+F5` Stop / `F6` Possess/Eject Free-Cam):** Snapshots `EntityWorld` + game state in memory, drops the player directly at the camera or spawn marker for instant combat testing, and restores the exact pre-play editor state on Stop!
 
-### 5.2 Variable-Rate Render Frame (`OnUpdate` + `OnRenderUI` + `OnRenderVulkan`)
-1. Interpolate camera & visible entity transforms by `alpha = accumulator / fixedDt`; position 1st-person `HalViewWeaponRig` (recoil, bob, sway, draw/holster).
-2. Update `EntityWorld::UpdateAnimations` (using distance/frustum LOD buckets), `UpdateTransformHierarchy`, `HalVfxSystem` (GPU particles, gib chunks, decals), and `HalAudioDirector` (listener 3D pose + music crossfade).
-3. Extract `FramePacket` → `GpuScene::SyncFromFramePacket` → `GpuAccelStruct` (`UpdateTlas` / proxy BLAS) → `DeferredPipeline::RecordFrame` (or `PathTracerPipeline` when `HalPhotoMode` is active) → `HalHud` / `HalMenuUI` custom vector overlay.
+### 3.2 Particle & VFX Editor (`Framework::ParticleEditorPanel`)
+- Live WYSIWYG authoring panel for `.vfx.json` assets:
+  - Emitter shape (Point, Sphere, Cone, Box), continuous rate vs one-shot burst count (muzzle flash, rocket explosion, blood/gib burst, emerald plasma trail).
+  - Lifetime, speed, gravity, drag, rotation, size-over-life curve, HDR color/alpha-over-life gradient, blend mode, and texture/flipbook picker.
+  - Dedicated preview pedestal / looping Auto-Burst button + instant hot-reload across active emitters in the scene.
 
----
+### 3.3 Skeletal Animation, Socket & Event Editor (`Framework::AnimationEditorPanel`)
+- Dedicated character/weapon rig inspector for `.glb` assets:
+  - Clip list, play/pause/speed, frame-accurate timeline scrubber, and **A → B Clip Crossfade Previewer** to tune blend durations visually.
+  - **Interactive Bone Socket Authoring:** Pick any skeleton joint, attach a named socket (`Muzzle`, `ProjectileOrigin`, `WeakpointCore`), adjust local offset/rotation with `ImGuizmo`, and test-spawn a preview VFX/mesh on the socket.
+  - **Timeline Event Markers:** Place normalized-time markers (`Footstep_L`, `AttackRelease`, `RoarCue`) along clips and save cleanly to `<ModelName>.animmeta.json` (so re-exporting `.glb` from Blender never overwrites socket/event metadata!).
 
-## 6. Horde Navigation & Crowd Separation Details
+### 3.4 Runtime Debug & Telemetry Suite (`Framework::DebugTelemetryUI`)
+- Toggleable overlay (`F3` in Dev builds):
+  - **Rolling 1,000-Frame Profiler:** CPU system breakdown + GPU `RenderGraph` pass timestamps (`p50`, `p95`, `p99`, max spike graph).
+  - **3D Debug Visualization Toggles:** Jolt Physics colliders, `CharacterVirtual` ground/step contacts, Raycast/Explosion history trails (`2 s` persistence), `FlowField2D` vectors, `SpatialHashGrid` heatmaps, Enemy FSM state/HP floating labels, and active 3D Audio emitter spheres.
+  - **Entity & Resource Watchdog:** Live entity count, deferred-destroy queue size, particle/decal pool occupancy, and active `AudioEngine` voice budget bars.
 
-### 6.1 Baked 2.5D Walkable Arena Flow Grid (`.hal_flow.bin`)
-- **Cell Resolution:** `1.0 m x 1.0 m` cells covering the active arena bounds (a massive `160 m x 160 m` courtyard is only `25,600` cells = `~100 KB` in L2 cache!).
-- **Bake Process (in `HalLevelEditor` or at level compile):** Downward Jolt raycasts/capsule checks classify each cell's floor height `h`, walkability flag, wall-clearance cost (biasing enemies slightly away from sharp pillar corners), and 8-neighbor height delta (`|Δh| <= 0.55 m` connects stairs and ramps seamlessly; drop-offs `Δh < -0.55 m` allow one-way jump-downs where flagged!).
-- **Runtime Cost:** Recomputing Dijkstra integration + flow vectors every `4` ticks (`15 Hz`) across `25,600` cells takes **`< 0.15 ms` single-threaded**, giving **300 simultaneous enemies O(1) obstacle-aware pathfinding** around obelisks, sunken pits, stairs, and spawn alcoves.
-
-### 6.2 Crowd Separation Without Physics Pileups (`HalSpatialGrid`)
-- Flat counting-sort 2D spatial hash (`O(N)` build, contiguous array, zero `std::vector` per-cell allocations).
-- Each ground enemy queries its `3x3` cell neighborhood (capped at `12` nearest neighbors) and accumulates a smooth radial push vector when `dist < (rA + rB) * 1.15f`, combined with flow-field velocity and clamped against static Jolt wall normals when near `wallClearance < 1.2f`.
-- **Result:** Dense 200-enemy hordes fan out into wide, menacing crescent waves rather than collapsing into a single overlapping point!
-
----
-
-## 7. Data-Driven Configuration & Level File Formats
-
-All tuning and content descriptors use `nlohmann_json` (`Dependencies/nlohmann_json`), validated on load with clear diagnostic fallbacks:
-
-1. **`Config/Weapons.json` & `Config/Enemies.json`:** Immutable archetype tables (stats in `GDD_v1.0.md` Sections 6 & 7, `.glb` asset paths, animation clip mappings, muzzle/projectile sockets, sound IDs, gib prefab lists). Hot-reloadable via `F5` in `HAL_DEV`.
-2. **Level Package (`Assets/Levels/<LevelName>/`):**
-   - `<LevelName>.world.json` — Standard `RTRT::World::Serializer` visual scene (modular `.glb` temple meshes, lights, `SkyAtmosphere`, `WaterSurface`, `Terrain`).
-   - `<LevelName>.hal_level.json` — Gameplay layer referencing entity GUIDs: player spawn, arena gates, secret zones, pickup placements, and **Encounter Wave Scripts**:
-     ```json
-     {
-       "encounters": [
-         {
-           "id": "courtyard_ambush_01",
-           "triggerType": "OnPickupOrVolume",
-           "lockGates": ["gate_north", "gate_south"],
-           "musicState": "War",
-           "maxSimultaneousActive": 140,
-           "nextWaveAliveRatioThreshold": 0.25,
-           "waves": [
-             { "spawns": [{ "archetype": "anubis_swarmer", "zone": "alcove_east", "count": 24, "interval": 0.15 }] },
-             { "spawns": [
-                 { "archetype": "solar_caster", "zone": "terrace_upper", "count": 10, "interval": 0.25 },
-                 { "archetype": "overload_zealot", "zone": "dune_west", "count": 8, "interval": 0.40 },
-                 { "archetype": "bronze_minotaur", "zone": "temple_main_door", "count": 2, "interval": 0.80 }
-               ],
-               "activateRestockPedestals": ["ammo_depot_center"]
-             }
-           ]
-         }
-       ]
-     }
-     ```
-   - `<LevelName>.hal_flow.bin` — Pre-baked 2.5D flow-field topology grid.
-3. **Player Save & Settings (`<UserSaveDir>/HumorlessHal/`):**
-   - `settings.json` — Graphics preset, resolution, VSync, FOV, DLSS/Hybrid-RT toggles, audio bus volumes, KBM/Gamepad bindings, accessibility sliders, language (`en` / `fr`).
-   - `profile.json` — Unlocked episode levels, per-level best score / par time / max secrets / highest difficulty badge, unlocked H.A.L.-TAC Dossier entries, Survival Mode leaderboards, and active level arena-checkpoint state.
+### 3.5 Reusable Runtime Services in `RTRTFramework`
+1. **`AudioEngine` Priority Voice Budgets & Music Crossfader:** Per-category max voice caps, priority culling, pitch randomization, 3D attenuation curves, and seamless dual-deck `Peace` ↔ `War` ↔ `Sting` streaming crossfades.
+2. **`Framework::InputActionMap`:** Rebindable logical actions & axes binding simultaneously to Keyboard, Mouse (including `GLFW_RAW_MOUSE_MOTION`), and Gamepad with deadzone/curve processing and JSON persistence.
+3. **Optional Subsystems & `RTRT_SHIPPING` Hygiene:**
+   - Guard `enet` / `miniupnpc` behind `option(RTRT_FRAMEWORK_ENABLE_NETWORK "Enable ENet/UPnP networking in RTRTFramework" ON)` (or split target `RTRTFrameworkNet`) so single-player games like `HumorlessHal` don't link networking sockets at all.
+   - Guard `Editor` panels and `nativefiledialog` behind `#if !defined(RTRT_SHIPPING)` in shipping executables so end-user binaries contain zero OS file-dialog or editor attack surface.
 
 ---
 
-## 8. Performance Budgets & Profiling Instrumentation
+## 4. Layer 3 Specification: `HumorlessHal/` Gameplay Module
 
-### 8.1 Target Frame Budget (`16.67 ms` = 60 FPS Floor; `< 8.33 ms` = 120 FPS Target on Mid-Range Discrete GPU)
-**Reference Baseline Hardware:**
-- *Tier-1 Target (1080p–1440p High, 60–120+ FPS @ 200 enemies):* Desktop discrete GPU supporting Vulkan 1.3 (e.g., RTX 3060 / RX 6600 XT / Intel Arc A750) or Apple Silicon M2 Pro/Max (Metal 3.2+).
-- *Minimum Playable Spec (1080p Medium / Raster-Only, 60 FPS @ 120+ enemies):* GTX 1660 / RX 5600 / Apple M1 / Steam Deck-class APU.
+Because Layer 1 (`RTRTCore`) and Layer 2 (`RTRTFramework`) provide all engine mechanics and editors, `HumorlessHal/` stays remarkably clean, focused, and testable:
 
-| Subsystem | CPU Budget (`@ 200 Active Enemies`) | GPU Budget (`1080p High Raster`) | Key Optimization Guarantee |
-|---|---|---|---|
-| **Player + Jolt Physics Queries** | `≤ 0.80 ms` | — | Only 1 `CharacterVirtual`; enemies use query-only kinematic hitboxes without enemy-enemy Jolt pairs. |
-| **Spatial Grid + Flow Field + AI FSM** | `≤ 1.20 ms` | — | Flat counting-sort grid + 15 Hz single-source flow field (`< 0.15 ms`) + O(1) FSM evaluation. |
-| **Projectiles, Damage & Spawning** | `≤ 0.50 ms` | — | Object/handle pooling, max `16` enemy spawns per tick, zero mid-combat asset disk I/O (all level archetypes prewarmed at load!). |
-| **Skeletal Animation + Transform Sync** | `≤ 2.20 ms` | `≤ 0.80 ms` (Compute Skinning) | Distance + frustum 60/30/15 Hz animation LOD; off-screen skinning skipped in raster mode. |
-| **Render Extract + Frustum Culling** | `≤ 0.80 ms` | — | Plane-AABB SIMD frustum culling + dirty delta upload to `GpuScene` ring buffers. |
-| **Deferred G-Buffer + Lighting + Sky** | `≤ 0.60 ms` (record) | `≤ 5.50 ms` | `1.5k–4k` tris/enemy (`≤ 800k` dynamic enemy tris + `≤ 500k` visible temple tris). |
-| **VFX Particles, Decals & Post/UI** | `≤ 0.40 ms` | `≤ 1.80 ms` | Instanced GPU billboards, ring-buffered decals (`max 256`), `3.5 s` gib auto-fade. |
-| **Optional Hybrid RT + NRD / DLSS** | `≤ 0.40 ms` | `≤ 4.50 ms` (Opt-in) | Rigid/capsule proxy BLAS for moving horde; full posed BLAS reserved for Photo Mode. |
-| **Total Frame Budget** | **`≤ 6.90 ms` CPU** | **`≤ 8.10 ms` Raster (`≤ 12.6 ms` RT)** | Leaves generous headroom below **`16.67 ms`** (`99th-percentile`) to absorb peak explosive waves. |
+### 4.1 Directory Layout
+```text
+HumorlessHal/
+├── CMakeLists.txt                     # HumorlessHalCore (STATIC) + HumorlessHal (.exe / .app)
+├── Docs/                              # GDD_v1.0.md, TDD_v1.0.md, ROADMAP_AND_PRODUCTION.md
+├── Assets/                            # Cleanroom runtime assets + CREDITS_LICENSES.json (ZERO legacy RTRT/Assets imports!)
+│   ├── Greybox/                       # Greybox_01_MovementGym, Greybox_02_FiringRange, Greybox_03_ArenaCrucible
+│   ├── Characters/                    # Production .glb rigs + .animmeta.json sidecars
+│   ├── Weapons/                       # 6 view-weapon & pickup .glb rigs + .animmeta.json
+│   ├── Environments/                  # Modular Sandstone, Oasis, Catacomb, Sanctum .glb kits
+│   ├── Vfx/                           # .vfx.json particle presets + flipbook/decal textures
+│   ├── Audio/                         # Sfx/ & Music/ (verified redistributable licenses)
+│   ├── Levels/                        # Episode_01..04 & Survival_01..03 (.world.json + .hal_level.json + .rtrt_flow)
+│   └── UI/                            # Custom vector HUD/menu icons, fonts, H.A.L.-TAC illustrations
+├── Config/                            # GameplayConfig.json, Weapons.json, Enemies.json, Pickups.json, AudioBank.json, Locales/{EN,FR}.json
+├── Source/
+│   ├── Core/                          # HalTypes.h, HalConfig.h, HalWorld.h (SparseSet pools), HalEvents.h
+│   ├── App/                           # main.cpp, HumorlessHalApp.{h,cpp}
+│   ├── Player/                        # HalPlayerController.{h,cpp}, HalViewWeaponRig.{h,cpp}
+│   ├── Combat/                        # HalWeaponSystem.{h,cpp}, HalProjectileSystem.{h,cpp}, HalDamageSystem.{h,cpp}, HalPickupSystem.{h,cpp}
+│   ├── Enemies/                       # HalEnemySystem.{h,cpp}, HalBossSystem.{h,cpp}
+│   ├── Encounters/                    # HalWaveDirector.{h,cpp}, HalArenaGateSystem.{h,cpp}, HalLevelManager.{h,cpp}, HalSaveData.{h,cpp}
+│   ├── Presentation/                  # HalAudioDirector.{h,cpp}, HalCombatFeedback.{h,cpp}, HalPhotoMode.{h,cpp}
+│   ├── UI/                            # HalHud.{h,cpp}, HalMenus.{h,cpp}, HalTacCodexUI.{h,cpp}, HalTallyScreen.{h,cpp}
+│   └── Editor/                        # (#if !RTRT_SHIPPING) HalEditorInspectors.{h,cpp} — plugs Hal component gizmos/UI into Framework::SceneEditor
+└── Tests/
+    ├── HalUnitMain.cpp                # Headless gameplay & license/locale audit tests (<1 s)
+    └── HalHordeBenchmark.cpp          # 100/200/300-enemy deterministic CPU & GPU stress benchmark
+```
 
-### 8.2 Built-In Telemetry & Automated Verification
-- **Horde Profiler Overlay (`F3` in `HAL_DEV`):** Live rolling 1,000-frame p50 / p95 / p99 CPU & GPU pass timings (`RenderGraph::CollectTimestamps`), active enemy/projectile/gib/voice counts, and visual debug toggles (Flow-Field arrows, Spatial Grid occupancy, Jolt colliders, Spawn triggers).
-- **Deterministic CLI Benchmark (`HumorlessHal --horde-bench 200 --frames 1800`):** Runs an automated 30-second 200-enemy combat stress scenario (both headless simulation-only and full GPU rendered) and emits a machine-readable JSON performance report (`p50_ms`, `p99_ms`, `max_spike_ms`, `zero_alloc_violations`) for regression gating in CI/CTest.
+### 4.2 `HalWorld` ECS Gameplay Components (`Core::SparseSet<T, Core::EntityTag>`)
+| Component Pool | Purpose |
+|---|---|
+| `HalPlayerComponent` | Serious movement state (`10.5 m/s` omnidirectional, jump buffer `0.12 s`, coyote `0.10 s`), `Physics::CharacterId`. |
+| `HalVitalityComponent` | `100/200` Overcharge Health & Armor, `0.66f` flat absorption, team mask, stagger threshold, overkill gib threshold (`-35%` MaxHP). |
+| `HalWeaponInventoryComponent` | Unlocked weapon bitmask, Dual-Pistol flag, active/pending slot (`0.18 s` swap), direct-reserve `AmmoPools[5]`, minigun spinup timer. |
+| `HalEnemyComponent` | Archetype ID, FSM state (`SpawnIn`, `Idle`, `Approach`, `Windup`, `Attack`, `Charge`, `Stunned`, `Dead`), timers, `Physics::BodyId` (`KinematicHitbox`). |
+| `HalFlyingComponent` | Cruise altitude (`8–18 m`), orbit phase, swoop vector for Winged Sand-Gargoyles. |
+| `HalBossComponent` | Sanctum Titan phase (`1..3`), left/right shoulder pylon HP, exposed chest core state, pattern state machine. |
+| `HalProjectileComponent` | Owner, team, velocity, gravity scale, bounce count/max, sweep radius, direct/splash damage, splash radius, lifetime. |
+| `HalPickupComponent` | Pickup definition ID, hover bob phase, optional bait-trap encounter trigger ID. |
+| `HalArenaGateComponent` | Open/closed local positions, lock state, `Physics::BodyId` kinematic blocker. |
+| `HalSecretZoneComponent` | Secret index, discovered flag, optional explosive-breakable wall link. |
+
+### 4.3 Deterministic `1/60 s` Fixed-Step Execution Order (`OnFixedUpdate`)
+1. `EntityWorld::SnapshotPreviousTransforms()`
+2. `InputActionMap::CommitFixedTick()`
+3. `HalPlayerController::Tick()` → `PhysicsWorld::MoveCharacter()`
+4. `HalArenaGateSystem::Tick()` & `HalWaveDirector::Tick()` (`≤ 25%` alive wave-overlap rule; throttled `≤ 16` enemy spawns/tick)
+5. `AI::SpatialHashGrid::Rebuild()` & `AI::FlowField2D::SolveToTargets({ playerPos })` (`15 Hz` cadence)
+6. `HalEnemySystem::Tick()` & `HalBossSystem::Tick()` (FSM + flow vector + separation + kinematic hitbox sync)
+7. `HalWeaponSystem::Tick()` & `HalProjectileSystem::Tick()` (`Raycast` / `RaycastAll` / `SweepSphere`)
+8. `HalDamageSystem::Tick()` (`OverlapSphere` + LOS check, `66%` armor split, stagger, death, **Overkill Gibs** via `ParticleSystem` + short-lived gib chunks)
+9. `HalPickupSystem::Tick()`
+10. `HalWorld::FlushDeferredDestroys()`
 
 ---
 
-## 9. Build Modes: `HAL_DEV` vs `HAL_SHIPPING`
+## 5. Performance Budgets & Verification Targets (`@ 200 Active Enemies`)
 
-| Capability | `HAL_DEV` (`-DHAL_SHIPPING=OFF`, Default in Dev) | `HAL_SHIPPING` (`-DHAL_SHIPPING=ON`, itch.io Package) |
-|---|---|---|
-| **In-Game Level Editor (`F1`) & Gizmos** | Enabled (`HalLevelEditor` + `Framework::SceneEditor`) | Compiled out (`#if !HAL_SHIPPING`) |
-| **Horde Profiler (`F3`) & JSON Hot-Reload (`F5`)** | Enabled | Disabled (clean optional minimal FPS counter toggle in Options only) |
-| **Shader Loading** | Cached SPIR-V/Metal + live `.slang` recompile | **100% Precompiled Shader Pack** (zero `VULKAN_SDK` / `slang` compiler needed) |
-| **Window & Crash Polish** | Console attached, validation flags optional | Clean windowed/borderless-fullscreen boot, custom app icon, friendly GPU/driver check dialog on non-Vulkan-1.3 hardware |
+- **Target Frame Budget:** **`≤ 16.67 ms` (`60 FPS` p99 floor)**; **`~8.0–12.0 ms` (`85–125 FPS`)** typical on mid-range discrete Vulkan 1.3 / Apple M2 Pro GPUs at 1080p High Raster.
+- **CPU Simulation Total (`60 Hz` tick):** **`≤ 6.9 ms`** (`PhysicsWorld` `≤ 0.8 ms`, `SpatialHashGrid + FlowField2D + AI` `≤ 1.2 ms`, `Combat/Projectiles` `≤ 0.5 ms`, `Animation LOD + Transform Sync` `≤ 2.2 ms`, `Render Extract + SIMD Frustum Cull` `≤ 0.8 ms`, `Command Record + Audio/UI` `≤ 1.4 ms`).
+- **GPU Frame Total (`1080p High Raster`):** **`≤ 8.1 ms`** (`Compute Skinning` `≤ 0.8 ms`, `Deferred G-Buffer + Sky + Lighting` `≤ 5.5 ms`, `GPU Particles + Decals + Post + Vector HUD` `≤ 1.8 ms`); optional Hybrid RT + NRD/DLSS adds `~3.5–4.5 ms` using proxy horde BLAS.

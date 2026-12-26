@@ -19,7 +19,12 @@
 - **Hal's Characterization:** Where classic 90s/2000s action heroes crack wisecracks, Hal possesses **zero sense of humor**. Facing two hundred charging minotaurs and screaming bomb-runners out of an ancient-alien obelisk, Hal treats apocalyptic carnage with literal, stoic, bureaucratic professionalism.
 - **Voice & Narrative Presence:**
   - Sparing, ultra-dry deadpan voice callouts triggered only at high-impact beats (picking up a new heavy weapon, clearing a massive arena lock-in, discovering an absurdly hidden secret, or toppling a boss), paired with optional subtitles and a voice-frequency/mute toggle.
-  - **Zero Unskippable Cutscenes:** Action is never interrupted by camera-stealing cinematics. All lore, tactical briefings, monster anatomy notes, and dry field reports live inside Hal's toggleable **H.A.L.-TAC Field Dossier** (an homage to *Serious Sam*'s NETRICSA) and brief illustrated level splash/tally cards.
+  - **Zero Unskippable Cutscenes:** Action is never interrupted by camera-stealing cinematics. All lore, tactical briefings, monster anatomy notes, and dry field reports live inside Hal's toggleable **H.A.L.-TAC Field Dossier** (an homage to *Serious Sam*'s tactical computer) and brief illustrated level splash/tally cards.
+
+### 1.3 Tribute vs. Original IP Boundaries (Copyright & Trademark Safety)
+Because *Humorless Hal* will be published publicly on **itch.io**, it must remain **100% original intellectual property** — an affectionate mechanical tribute to classic horde shooters, never a clone or derivative of copyrighted material:
+- **Mechanics Are Inspiration; Expression Is 100% Original:** Fast backward-kiting combat, multi-wave courtyard lock-ins, overcharge pickups, and audio-telegraphed explosive runners are uncopyrightable genre mechanics. Every character name, monster design, silhouette, logo, UI emblem, sound effect, voice line, and musical melody in *Humorless Hal* must be completely original.
+- **Explicit Prohibitions:** Never reference or imitate Croteam trademarked names (*Serious Sam*, *Mental*, *NETRICSA*, *Sirian Werebull*, *Kleer*, *Beheaded Kamikaze*), iconic copyrighted emblems (the *Serious* bomb logo), Sam Stone's exact attire/catchphrases, or audio impressions of copyrighted monster screams.
 
 ---
 
@@ -37,15 +42,39 @@
 
 ## 3. Product Content Scope (Prototype → Demo → itch.io v1.0)
 
-To ensure the project grows cleanly from a proven gameplay core into a complete commercial itch.io release without scope creep, content is structured across three product tiers:
+To ensure the project grows cleanly from a proven engine and gameplay core into a complete commercial itch.io release without wasted art effort, content is gated across four stages — starting with **100% placeholder Greybox Test Maps** before any production environment or character art is introduced:
 
-| Feature / Content | Stage 1: Horde Prototype | Stage 2: Public itch.io Demo | Stage 3: itch.io v1.0 Release |
+| Feature / Content | Stage 1: Greybox Gameplay Validation | Stage 2: Public itch.io Demo | Stage 3: itch.io v1.0 Release |
 |---|---|---|---|
-| **Campaign Episode** | 1 Greybox Horde Test Arena | **Level 1** (Sunlit Temple Courtyard) | **4 Interconnected Episode Levels** + Final Boss Sanctum |
-| **Endless Survival Mode** | Debug Wave Spawner | **1 Survival Arena** + Local High Scores | **3 Themed Survival Arenas** + Medal Tiers & Score Tallies |
-| **Weapons** | 2 (Heavy Pistol, Rocket Launcher) | 4 (+ Coach Shotgun, Rotary Minigun) | **All 6 Weapons** (+ Dual Pistol upgrade, Grenade Launcher, Laser Cannon) |
-| **Enemy Roster** | 2–3 (Swarmer, Caster, optional Brute) | 4 (Swarmer, Caster, Bomb-Runner, Minotaur Brute) | **5 Horde Archetypes + 1 Multi-Phase Sanctum Titan Boss** |
-| **Narrative / UX** | Basic HUD + Restart | Commercial Vector Menus/HUD + H.A.L.-TAC Dossier | Full EN + FR Localization, 4 Difficulties, Accessibility, Path-Traced Photo Mode |
+| **Playable Maps** | **3 Pure Greybox Validation Maps** (*Movement Gym*, *Firing Range*, *Arena Crucible*) | **Level 1** (*The Sunlit Colonnade*) | **4 Interconnected Episode Levels** + Final Boss Sanctum |
+| **Visuals & Audio** | Procedural metric 1m-grid blocks, color-coded enemy proxies, procedural synth SFX | Production Sandstone `.glb` kit, stylized PBR enemies/weapons, recorded SFX/Music | Full 4-biome PBR kits, VFX polish, Hal deadpan voice lines, Path-Traced Photo Mode |
+| **Endless Survival Mode** | Wave Director Stress Harness (`100–250+` proxies) | **1 Survival Arena** + Local High Scores | **3 Themed Survival Arenas** + Medal Tiers & Score Tallies |
+| **Weapons** | 2 → 6 (validated first as geometric proxies) | 4 (Pistol, Coach Shotgun, Minigun, Rocket Launcher) | **All 6 Weapons** (+ Dual Pistol upgrade, Grenade Launcher, Laser Repeater) |
+| **Enemy Roster** | 2 → 5 (color-coded geometric capsules/rigs) | 4 (Swarmer, Caster, Bomb-Runner, Minotaur Brute) | **5 Horde Archetypes + 1 Multi-Phase Sanctum Titan Boss** |
+| **Narrative / UX** | Minimal functional combat HUD + Debug Telemetry | Commercial Vector Menus/HUD + H.A.L.-TAC Dossier | Full EN + FR Localization, 4 Difficulties, Accessibility |
+
+---
+
+## 3A. Greybox Gameplay Validation Suite (Pre-Production Mandate)
+
+**Core Design Rule:** *If combat is not exhilarating with colored boxes on a checkered floor, high-resolution textures will not save it.* Before building any production temple level or importing final monster art, every movement, weapon, AI, and wave-pacing parameter must be tuned and signed off inside three dedicated **Greybox Maps** constructed entirely with RTRT's procedural metric blockout primitives:
+
+### 3A.1 Greybox Visual Readability Grammar
+- **World-Space `1.0 m` Metric Grid Material:** Neutral mid-grey (`#7A7E85`) walls and (`#545860`) floors with crisp `1 m` and `5 m` measurement lines so jump distances, splash radii, and sightlines are readable by eye.
+- **Functional Color Coding:**
+  - *Traversable Stairs / Ramps / Jump-Down Ledges:* Warm Amber (`#D98A2B`).
+  - *Sliding Arena Gates & Triggers:* Cyan (`#2BC4D9`).
+  - *Breakable Secret Walls & Pickups:* Emerald Green / Gold.
+  - *Enemy Silhouettes:* Unmistakable high-contrast solid proxy colors matching their final role — **Ivory** (Jackal Swarmer), **Neon Green** (Solar Caster), **Blazing Red-Orange** (Overload Zealot), **Deep Bronze-Crimson** (Minotaur Brute), **Violet** (Flying Gargoyle).
+
+### 3A.2 The Three Mandatory Greybox Maps
+1. **`Greybox_01_MovementGym` — Locomotion, Stairs & Rocket-Jump Course**
+   - Standardized test stations: step-height ladder (`0.15 m` → `0.55 m`) tested while backpedaling blind; slope ramps (`15°`, `30°`, `45°`, `50°` slide wall); multi-tier `12 m` drop platforms validating zero-fall-damage air control; `1.1 m` crouch vents; vertical meter wall for rocket-jump height calibration; and a timed figure-8 pill/shard kiting track.
+2. **`Greybox_02_FiringRange` — Arsenal, Ballistics, Splash & Gib Lab**
+   - Distance-marked shooting lanes (`5 m`, `15 m`, `30 m`, `60 m`) with Armored (`66%` absorption) and Unarmored target dummies displaying live floating DPS/stagger/overkill-gib readouts; angled bank-shot walls for the Bounce Grenade Launcher; and infinite ammo/health reset pedestals.
+3. **`Greybox_03_ArenaCrucible` — Full 200-Enemy Horde Loop Validation (`120 m x 120 m`)**
+   - Full-scale geometric arena reproducing Serious Sam's core spatial grammar using pure primitives: wide open center court, 12 colonnade sightline-breaking pillars, a central stepped obelisk plinth, two elevated side terraces connected by wide stairs and jump-off ledges, 4 perimeter spawn alcoves with sliding cyan gates, perimeter ammo depots, and 1 deadpan "bait `+2 HP` pill" trap pedestal in a side alcove.
+   - **Go/No-Go Production Gate:** Must deliver an addictive, repeatable 3-wave 150–200+ enemy encounter at ≥ 60 FPS using **only** greybox geometry and procedural audio before Level 1 art assembly begins.
 
 ---
 

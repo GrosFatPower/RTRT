@@ -1,197 +1,162 @@
-# HUMORLESS HAL — Development Roadmap, Production Pipeline & itch.io Shipping Plan
+# HUMORLESS HAL — Development Roadmap, Asset Provenance, License Compliance & itch.io Shipping Plan
 
-**Status:** Locked Execution & Production Specification  
-**Goal:** Take *Humorless Hal* from initial repository scaffolding on branch `HumorlessHal` to a **Public itch.io Vertical-Slice Demo** and a **Commercial itch.io Version 1.0 Release** (Windows x64 Primary + macOS Apple Silicon Secondary).  
+**Status:** Locked Execution, Legal Compliance & Production Specification  
+**Core Execution Principle:** **Foundations First → Greybox Gameplay Validation Second → Production Art & Content Third → Commercial Polish & itch.io Launch Fourth.**  
 **Companion Documents:** `GDD_v1.0.md` • `TDD_v1.0.md`
 
 ---
 
-## 1. Master Phased Strategy
+## 1. Four-Phase "Engine-First, Greybox-Validated" Master Roadmap
 
-To prevent the classic indie FPS trap of spending months on art before combat feels electric — or building a tech prototype that lacks commercial tooling to finish — development is organized into **4 Phases (10 Concrete Milestones)**, each with objective functional, automated-test, and frame-time exit criteria:
+No production game code is written until the reusable `RTRTCore` and `RTRTFramework` engine/editor foundations pass automated verification (**Phase 0**), and no production environment/character art is integrated into levels until the full 200-enemy Serious Sam combat loop is proven fun inside pure placeholder **Greybox Test Maps** (**Phase 1**):
 
 ```mermaid
 flowchart LR
-  subgraph P1["Phase 1: Core & 200-Enemy Prototype"]
-    M1["M1: App Scaffold & Jolt Player Movement"] --> M2["M2: Combat Core, Pistol & Rocket Launcher"]
-    M2 --> M3["M3: Flow-Field AI, 2 Enemies & Gibs"]
-    M3 --> M4["M4: 200+ Horde Scalability & Editor"]
+  subgraph P0["Phase 0: RTRT Engine & Editor Foundations"]
+    E1["E1: ECS Hooks, Greybox Primitives, Jolt Character/Mesh & DebugDraw"] --> E2["E2: AI FlowField/SpatialGrid, Anim Sockets/Blend & GPU Particles/Decals"]
+    E2 --> E3["E3: Reusable Editors (Map/PIE, Particle, Anim/Socket, Profiler) & Audio"]
+    E3 --> E4["E4: Offline ShaderPack & RTRT_SHIPPING Build Pipeline"]
+  end
+  subgraph P1["Phase 1: Pure Greybox Gameplay Validation"]
+    E4 --> G1["G1: Hal Scaffold & Greybox_01_MovementGym"]
+    G1 --> G2["G2: 6-Weapon/Armor Framework & Greybox_02_FiringRange"]
+    G2 --> G3["G3: 200-Enemy Horde Loop in Greybox_03_ArenaCrucible"]
   end
   subgraph P2["Phase 2: Public itch.io Demo"]
-    M4 --> M5["M5: Demo Arsenal, 4 Enemies & Audio/Music"]
-    M5 --> M6["M6: Level 1, Commercial UX & HAL_SHIPPING"]
+    G3 --> P2A["M5: Production Assets (4 Weapons, 4 Enemies) & Peace/War Audio"]
+    P2A --> P2B["M6: Level 1, Commercial UX, H.A.L.-TAC & itch.io Demo"]
   end
-  subgraph P3["Phase 3: Full Episode & Boss"]
-    M6 --> M7["M7: Full 6-Weapon & 5-Enemy Roster"]
-    M7 --> M8["M8: Levels 2–4, Sanctum Titan Boss & Survival"]
-  end
-  subgraph P4["Phase 4: Polish & itch.io v1.0"]
-    M8 --> M9["M9: Localization, Photo Mode, RT/DLSS & Balance"]
-    M9 --> M10["M10: Cross-Platform QA & itch.io v1.0 Launch"]
+  subgraph P34["Phase 3 & 4: Full Episode & itch.io v1.0"]
+    P2B --> P3A["M7–M8: Full Roster, Levels 2–4, Sanctum Titan Boss & 3 Survival Arenas"]
+    P3A --> P4A["M9–M10: EN/FR Locale, Photo Mode, Win64+macOS QA & itch.io v1.0"]
   end
 ```
 
 ---
 
-## 2. Detailed Milestone Breakdown & Exit Criteria
+## 2. Detailed Milestone Breakdown & Objective Exit Gates
 
-### Phase 1 — Core Feel & 200-Enemy Technical Prototype (Greybox + Synth Audio)
+### Phase 0 — Reusable `RTRTCore` & `RTRTFramework` Foundations (100% Game-Agnostic)
 
-#### **M1 — Module Scaffolding, Engine Hooks & Serious Movement**
-- **Scope:**
-  - Create top-level `HumorlessHal/` CMake module (`HumorlessHalCore` + `HumorlessHal` target + `HalUnitTests`), wired into root `CMakeLists.txt`.
-  - Implement `EntityWorld` destroy callback & render transform interpolation alpha (`RTRTCore`).
-  - Extend `RTRT::Physics::PhysicsWorld` (PIMPL) with `CollisionLayer` masks, `AddStaticMesh` (`JPH::MeshShape`), `CharacterVirtual` wrapper, `SweepSphere`, and `OverlapSphere`.
-  - Implement `HalPlayerController` (`10.5 m/s` omnidirectional speed, snappy accel/decel, `65%` air control, stair step-up, crouch, zero fall damage) in a **Greybox Movement & Stairs Test Gym**.
-- **Exit Gate:**
-  - Player kiting backward up stairs, across slopes, and off high terraces at 60+ FPS feels effortless and snag-free.
-  - Unit tests pass for movement acceleration curves, coyote/jump buffering, and Jolt `CharacterVirtual` stair/slope collision.
+#### **Milestone E1 — Core ECS Extensions, Greybox Primitives, Jolt Game Physics & 3D `DebugDrawPass`**
+- **Deliverables (`Engine/`):**
+  - `World::EntityWorld`: companion `SparseSet` destroy listeners, in-memory world snapshot/restore (for PIE), and fixed-step transform interpolation alpha in `Render::Extractor`.
+  - `Assets::GreyboxPrimitives`: procedural metric-UV Box, Ramp, Stairs, Cylinder, Arch + procedural mipmapped `1 m` / `5 m` Metric Grid PBR material generator.
+  - `Physics::PhysicsWorld` (PIMPL over Jolt v5.2.0): 16-bit `CollisionLayerMask` (including non-self-colliding `KinematicHitbox`), `StaticMesh` (`JPH::MeshShape`), `ConvexHull`, `CharacterVirtual` wrapper (step-up, slope limit, crouch resize), `RaycastAll`, `SweepSphere`/`SweepCapsule`, `OverlapSphere`/`OverlapBox`, and wireframe debug line extraction.
+  - `Render::DebugDrawPass`: immediate-mode 3D lines, wire boxes/spheres/capsules, arrows, grids, and world labels in Slang.
+- **Exit Gate:** Unit tests in `Tests/Unit/` pass for `CharacterVirtual` stair/slope physics, layer-filtered sweeps/overlaps, `GreyboxPrimitives` manifold/UV checks, and headless Vulkan `DebugDrawPass` rendering.
 
-#### **M2 — Combat Pipeline, Heavy Pistol, Rocket Launcher & Overcharge Pickups**
-- **Scope:**
-  - Implement `HalWorld` `SparseSet` pools, `Config/GameplayConfig.json` + `Weapons.json` + `Pickups.json` loader, and `HalDamageSystem` (`100/200` Health & Armor, `66%` armor absorption, rocket-jump self-impulse).
-  - Implement `HalWeaponSystem` (direct reserve ammo, `0.18 s` quick-swap), `HalViewWeaponRig` (procedural bob/recoil/muzzle flash), **Heavy Service Pistol** (hitscan), and **Goliath Rocket Launcher** (`SweepSphere` projectile + `OverlapSphere` explosion + LOS check).
-  - Implement `HalPickupSystem` (pills/shards up to 200, medkits/armor up to 100, rocket crates) and minimal vector combat HUD.
-  - Add initial GPU billboard particle & ring-buffered decal pass in `RTRT::Render::DeferredPipeline`.
-- **Exit Gate:**
-  - Both weapons fire, swap, knock back, gib dummy targets, and interact cleanly with health/armor/ammo pickups; 100% deterministic damage/armor unit tests pass.
+#### **Milestone E2 — Crowd Navigation (`RTRT::AI`), Animation Blending/Sockets & GPU Particles/Decals**
+- **Deliverables (`Engine/`):**
+  - `RTRT::AI::SpatialHashGrid` (zero-alloc `O(N)` counting-sort neighbor & separation solver) + `RTRT::AI::FlowField2D` (`PhysicsWorld` walkable floor/ramp/ledge baker + `< 0.15 ms` multi-target Dijkstra solver).
+  - `World::AnimatorComponent` + `Assets::AnimationMeta`: clip crossfade blending, named 3D `BoneSockets` (`GetSocketWorldMatrix`), normalized-time `AnimEvents`, and `60/30/15 Hz` distance/frustum Animation LOD.
+  - `DeferredPipeline`: CPU SIMD frustum culling, GPU instanced `ParticlePass` (`.vfx.json` soft-depth billboards/flipbooks), ring-buffered `DecalPass`, and Hybrid-RT crowd proxy BLAS mode.
+- **Exit Gate:** Automated benchmark proves `SpatialHashGrid` + `FlowField2D` solves 300 moving agents in `< 0.5 ms` CPU; unit tests verify clip crossfading, bone socket transforms, frustum culling, and headless particle/decal rendering.
 
-#### **M3 — Flow-Field Navigation, First Two Enemy Archetypes & Arcade Gibs**
-- **Scope:**
-  - Implement `HalSpatialGrid` (zero-alloc counting-sort 2D grid) and `HalFlowField` (`1.0 m` 2.5D walkable grid baker + 15 Hz Dijkstra solver).
-  - Upgrade `World::AnimatorComponent` with clip crossfading and non-looping completion flags.
-  - Implement `HalEnemySystem` FSM (`SpawnIn`, `Idle`, `Approach`, `Windup`, `Attack`, `Stunned`, `Dead`), stagger thresholds, and **Overkill Arcade Gibbing** (`3.5 s` bouncing chunk fade-out).
-  - Build **Anubis Jackal-Fiend** (fast melee swarmer) and **Solar Cultist** (emerald projectile caster) with proxy `.glb` rigs and procedural `AudioEngine` SFX.
-- **Exit Gate:**
-  - Mixed groups of 30–50 Swarmers + Casters navigate around temple pillars and up ramps smoothly without snagging or collapsing into one point; projectiles are clearly readable and dodgeable.
+#### **Milestone E3 — Reusable Editor Suite (`RTRTFramework`), Audio Priority/Crossfader & Input Action Map**
+- **Deliverables (`Framework/` & `Apps/RenderLab` verification):**
+  - **`SceneEditor` Upgrade (Map & Greybox Editor):** Undo/Redo command stack (`Ctrl+Z`/`Y`), multi-select, grid/surface snapping, interactive Greybox Brush tool, prefab browser, custom game-component inspector hook, Flow-Field bake/preview UI, and **Play-In-Editor (PIE)** (`F5` Play / `Shift+F5` Restore).
+  - **`ParticleEditorPanel`:** Live curve/gradient emitter authoring & `.vfx.json` hot-reload.
+  - **`AnimationEditorPanel`:** Clip timeline scrubber, crossfade previewer, interactive `ImGuizmo` Bone Socket placement, event marker authoring, and `.animmeta.json` sidecar export.
+  - **`DebugTelemetryUI` (`F3`):** Rolling 1,000-frame p50/p95/p99 CPU & GPU pass profiler + 3D physics/AI/audio debug toggles.
+  - **`AudioEngine` Upgrade & `InputActionMap`:** Priority voice budgets, max concurrency culling, dual-deck streaming music crossfader, and unified KBM + Gamepad JSON-rebindable `InputActionMap`.
+- **Exit Gate:** All four editor panels (Map/Greybox + PIE, Particle, Animation/Socket, Telemetry) are operational and dogfooded directly inside `RenderLab` before creating `HumorlessHal`.
 
-#### **M4 — 200+ Horde Scalability, In-Engine `HalLevelEditor` & Greybox Prototype Arena**
-- **Scope:**
-  - Implement `DeferredPipeline` CPU SIMD frustum culling, distance/frustum 60/30/15 Hz skeletal animation & GPU skinning LOD, and Hybrid-RT horde proxy BLAS path.
-  - Build **`HalLevelEditor` (`F1` in `HAL_DEV`)** extending `Framework::SceneEditor`: place modular `.glb` blocks, author Spawn Zones, Trigger Volumes, Sliding Gates, Bait Pickups, Wave Scripts, one-click **"Bake Flow Grid"**, and instant **Play-From-Here**.
-  - Implement `HalWaveDirector` (`≤ 25%` alive wave-overlap rule + per-tick `≤ 16` spawn throttle) and `HalHordeBenchmark` (`--horde-bench 200`).
-  - Assemble the **Prototype Sandstone Greybox Arena** (repeatable 3-wave encounter + restart).
-- **Exit Gate (Go/No-Go Fun & Performance Gate):**
-  - **100+ active enemies** sustained comfortably above 60 FPS; **200+ active enemies** benchmarked within `< 16.67 ms` p99 on Tier-1 hardware with zero mid-wave heap-spike stalls.
-  - Core loop (backpedal-kiting, rocket crowd-gibbing, dodging caster volleys, grabbing perimeter pickups) is demonstrably fun before full art production begins.
+#### **Milestone E4 — Offline `ShaderPack`, `Assets::PakArchive`, Optional Networking Split & `RTRT_SHIPPING` Mode**
+- **Deliverables (`Engine/`, `Framework/`, `CMakeLists.txt`):**
+  - `RTRTShaderPacker` build step + `Gpu::ShaderPack` runtime loader (`.rtrtpack` precompiled SPIR-V 1.6 / Metal shaders).
+  - `RTRTPakBuilder` + `RTRT::Assets::PakArchive` virtual mount (`Assets.rtrtpak` read-only shipping container so Asset Store packs are never redistributed as loose extractable folders).
+  - `RTRT_SHIPPING` compile flag stripping `Editor`, `DebugDrawPass`, and `nativefiledialog` from shipping targets; decouple optional `enet`/`miniupnpc` from single-player targets.
+- **Exit Gate:** Clean-directory smoke test runs a packaged `RTRT_SHIPPING` test executable with `VULKAN_SDK` removed from `PATH` and boots in `< 0.5 s`.
 
 ---
 
-### Phase 2 — Public itch.io Vertical-Slice Demo
+### Phase 1 — Pure Greybox Gameplay Validation (Zero External Production Art)
 
-#### **M5 — Demo Arsenal (4 Weapons), 4 Enemy Archetypes & Dynamic Peace/War Audio**
-- **Scope:**
-  - Add **Double-Barrel Coach Shotgun** and **M-600 Rotary Minigun**.
-  - Add **Overload Zealot** (audio-telegraphed suicidal bomb-runner with chain-detonation!) and **Bronze Minotaur** (telegraphed bull-charger + heavy drop).
-  - Upgrade `RTRT::AudioEngine` with priority voice caps and Dual-Deck **Peace ↔ War ↔ Victory Sting** music crossfading; integrate Hal's initial dry deadpan voice callouts.
-  - Replace greybox weapon/enemy proxies for the Demo quartet with stylized production `.glb` models, PBR ORM textures, and curated SFX.
-- **Exit Gate:**
-  - Overload Zealot scream is 100% audible over 150 active enemies + Minigun fire; chain-detonating a Bomb-Runner inside a Jackal pack works reliably and feels thrilling.
+#### **Milestone G1 — `HumorlessHal` Scaffold & `Greybox_01_MovementGym`**
+- **Scope:** Create `HumorlessHal/` module (`HumorlessHalCore` + `HumorlessHal` + `HalUnitTests`), plug Hal custom inspectors into `Framework::SceneEditor`, implement `HalPlayerController` (`10.5 m/s` omnidirectional Serious kiting, `65%` air control, crouch, zero fall damage, rocket-jump impulse), and build **`Greybox_01_MovementGym`** using the new Greybox Editor.
+- **Exit Gate:** Blind backward stair-climbing, `45°` ramp transitions, ledge drops, and kiting tracks feel crisp, snag-free, and responsive at 60–120+ FPS.
 
-#### **M6 — Level 1 (*The Sunlit Colonnade*), Commercial UX, `HAL_SHIPPING` & itch.io Demo Launch**
-- **Scope:**
-  - Author **Level 1 (*The Sunlit Colonnade*)** end-to-end with modular Sandstone `.glb` kit, 4 escalating arenas, 6 secrets (including 1 deadpan bait-pill ambush), per-arena checkpoints, and End-of-Level Tally Screen + **1 Endless Survival Arena (*Sandstone Arena*)**.
-  - Build custom vector **Title Screen, Pause Menu, Options (Video/Audio/Controls/Accessibility), Save/Profile system, and H.A.L.-TAC Field Dossier (`Tab`)**.
-  - Implement **Offline Precompiled Shader Pack** + **`HAL_SHIPPING` CMake configuration** + automated CPack / itch.io `butler` packaging + `CREDITS_LICENSES.json` validator.
-- **Exit Gate (Public Milestone):**
-  - Standalone `HAL_SHIPPING` ZIP boots in `< 1.5 s` on a clean Windows PC **without Vulkan SDK installed**; zero raw ImGui debug windows reachable.
-  - **Publish Free Public Demo (`v0.5`) on itch.io** to gather player telemetry, movement/difficulty feedback, and wishlists/followers.
+#### **Milestone G2 — Complete Combat/Weapon Mechanics & `Greybox_02_FiringRange`**
+- **Scope:** Implement `HalWorld` pools, JSON data configs, `HalDamageSystem` (`100/200` Overcharge HP/Armor, `66%` absorption, stagger, overkill gibs), `HalPickupSystem`, direct-reserve `HalWeaponSystem` (starting with Pistol + Rocket Launcher and validating all 6 weapon firing patterns using clean geometric proxy meshes + `.vfx.json` particle presets + procedural synth SFX), minimal vector HUD, and **`Greybox_02_FiringRange`**.
+- **Exit Gate:** All weapon mechanics (hitscan, multi-pellet shotgun fan, minigun spinup, rocket splash/rocket-jump, bouncing grenades, piercing plasma bolts) and armor/overcharge math verified in `HalUnitTests` and live on Firing Range dummies.
+
+#### **Milestone G3 — Full Horde AI, Wave Director & 200-Enemy Gate in `Greybox_03_ArenaCrucible`**
+- **Scope:** Implement `HalEnemySystem` (all 5 horde archetype behaviors using color-coded geometric proxies!), `HalWaveDirector` (`≤ 25%` alive wave-overlap rule + `≤ 16` spawns/tick throttle), `HalArenaGateSystem`, bait-pickup ambush triggers, Peace/War synth music transitions, and **`Greybox_03_ArenaCrucible`** (`120 m x 120 m` pillars/obelisk/terraces arena) + `--horde-bench 200`.
+- **Exit Gate (Mandatory Pre-Production Gate):**
+  - **Gameplay Sign-Off:** Surviving a 3-wave, 200-enemy onslaught in `Greybox_03_ArenaCrucible` is genuinely thrilling using *only* colored geometric proxies.
+  - **Performance Sign-Off:** `p99 <= 16.67 ms` (`≥ 60 FPS`) sustained with **200+ active enemies**, projectiles, decals, and gibs, with zero mid-combat allocation stalls.
 
 ---
 
-### Phase 3 — Full Content Production (Episode Levels 2–4, Full Roster & Final Boss)
+### Phase 2 — Asset Integration & Public itch.io Vertical-Slice Demo
 
-#### **M7 — Complete 6-Weapon & 5-Enemy Roster + Demo Feedback Tuning**
-- **Scope:**
-  - Integrate player feedback from the itch.io Public Demo into movement, HUD clarity, and wave pacing.
-  - Implement **Dual Heavy Pistols** upgrade, **Jackal Bounce Grenade Launcher**, and **Star-Priest Laser Repeater** (completing all 6 weapons).
-  - Implement **Winged Sand-Gargoyle** (`HalFlyingComponent` aerial harasser, completing all 5 horde archetypes).
-- **Exit Gate:**
-  - All 6 weapons and 5 horde archetypes validated together in `HalHordeBenchmark` at 200+ active entities with full production `.glb` assets, animations, VFX, and audio.
+#### **Milestone M5 — Production Asset Pipeline Integration (4 Demo Weapons, 4 Demo Enemies, Recorded Audio)**
+- **Scope:** Import, rig-verify (in `AnimationEditorPanel`), and license-audit (`CREDITS_LICENSES.json`) stylized production `.glb` assets, PBR ORM materials, `.vfx.json` effects, recorded SFX, Peace/War music stems, and Hal's initial dry deadpan voice lines for the Demo roster (Pistol, Coach Shotgun, Minigun, Rocket Launcher; Jackal Swarmer, Solar Caster, Overload Zealot, Bronze Minotaur).
 
-#### **M8 — Episode Levels 2–4, Sanctum Titan Final Boss & 3-Arena Endless Survival**
-- **Scope:**
-  - Build modular environment kits and author **Level 2 (*Oasis of the Sunken Gods*)**, **Level 3 (*Catacombs of the Star-Priests*)**, and **Level 4 (*The Great Pyramid Sanctum*)**, each with 5–8 secrets, H.A.L.-TAC lore tablets, and distinct combat geometry.
-  - Implement `HalBossSystem` and the 3-phase **Sanctum Titan (Khnum-Omega)** final boss encounter (shockwave jump-rings, weak-point shoulder pylons, shootable homing meteors, chest core climax + horde waves).
-  - Expand **Endless Survival Mode** to all 3 biome arenas (*Sandstone*, *Oasis*, *Sanctum*) with Bronze/Silver/Gold/Humorless medals.
-- **Exit Gate:**
-  - Full 4-level Episode + Boss + 3 Survival Arenas playable start-to-finish with persistent profile unlocks, checkpoints, and end-credits roll.
+#### **Milestone M6 — Level 1 (*The Sunlit Colonnade*), Commercial UX & Public itch.io Demo Launch**
+- **Scope:** Assemble **Level 1 (*The Sunlit Colonnade*)** + **1 Endless Survival Arena (*Sandstone Arena*)** with modular Sandstone `.glb` kit, 6 secrets, checkpoints, custom vector Title/Options/Pause/Tally screens, **H.A.L.-TAC Field Dossier (`Tab`)**, Save/Profile persistence, and `RTRT_SHIPPING` package → **Publish Free Public Demo (`v0.5`) on itch.io**.
 
 ---
 
-### Phase 4 — Commercial Polish, Cross-Platform QA & itch.io v1.0 Release
+### Phase 3 & Phase 4 — Full Episode Content, Polish & itch.io v1.0 Launch
 
-#### **M9 — EN/FR Localization, Path-Traced Photo Mode, Hybrid RT/DLSS & 4-Difficulty Balance**
-- **Scope:**
-  - Complete **English (EN)** and **French (FR)** localization across all UI, subtitles, H.A.L.-TAC entries, and level tallies.
-  - Integrate **Zero-Reload Path-Traced Photo Mode (`F9`)** using RTRT's `PathTracerPipeline` + Intel OIDN 2.5 (builds full posed BLAS on freeze, orbit camera, exposure/FOV controls, PNG export).
-  - Tune and capability-gate optional **Hybrid RT Shadows/GI + NVIDIA DLSS** graphics presets (`Low / Medium / High / Ultra-RT`).
-  - Balance all **4 Difficulty Tiers (`Tourist`, `Normal`, `Hard`, `Humorless`)** and Gamepad aim-magnetism/deadzone ergonomics.
-- **Exit Gate:**
-  - Full playthrough verified in both EN and FR across `Tourist` and `Humorless` difficulties; Photo Mode exports crisp denoised screenshots mid-explosion without state corruption on resume.
-
-#### **M10 — Windows x64 + macOS Apple Silicon Release Candidates & itch.io v1.0 Launch**
-- **Scope:**
-  - Clean-machine compatibility testing across NVIDIA, AMD, and Intel GPUs on Windows 10/11 (`Vulkan 1.3`, both HW Ray Query and Compute BVH fallback) and Apple Silicon M-series Macs (`Metal 3.2+` `.app` bundle).
-  - Final `CREDITS_LICENSES.json` audit, itch.io store page assets (trailer captured in gameplay + Photo Mode key art, localized EN/FR store description, hardware specs), and `butler` channel deployment (`windows-x64`, `macos-arm64`).
-- **Exit Gate:**
-  - Zero P0/P1 crashes, zero missing textures/glyphs/licenses, `< 16.67 ms` p99 frame-time target met on reference specs → **Ship v1.0 on itch.io**.
+- **Milestone M7 — Remaining Production Assets & Demo Feedback Tuning:** Finalize production `.glb`/VFX/audio for Dual Pistols, Bounce Grenade Launcher, Star-Priest Laser Repeater, and Winged Sand-Gargoyle; fold itch.io Demo player feedback into combat tuning.
+- **Milestone M8 — Levels 2–4, Sanctum Titan Final Boss & 3-Arena Survival Mode:** Author *Oasis of the Sunken Gods*, *Catacombs of the Star-Priests*, and *The Great Pyramid Sanctum* + 3-phase **Sanctum Titan (Khnum-Omega)** boss + all 3 biome Survival Arenas.
+- **Milestone M9 — EN/FR Localization, Path-Traced Photo Mode, Hybrid RT/DLSS & 4-Difficulty Balance:** Full English & French localization parity, `F9` freeze-frame OIDN Path-Traced Photo Mode, optional Hybrid RT/DLSS presets, and Tourist/Normal/Hard/Humorless tuning.
+- **Milestone M10 — Cross-Platform Release Candidates & itch.io v1.0 Launch:** Clean-machine QA across Windows x64 (NVIDIA/AMD/Intel Vulkan 1.3) & macOS Apple Silicon (Metal 3.2+ `.app`), final `THIRD_PARTY_LICENSES.txt` + `CREDITS_LICENSES.json` audit, and itch.io `butler` release.
 
 ---
 
-## 3. 3D Art, Animation & Audio Asset Pipeline Standards
+## 3. Asset Provenance & Division of Responsibilities
 
-To ensure consistent visual readability, 200-enemy GPU performance, and legal compliance on itch.io, every asset imported into `HumorlessHal/Assets/` must obey the following technical specs:
+To remove all ambiguity around where every mesh, texture, animation, font, sound, and music file comes from, asset sourcing follows a strict **Agent-Generated vs. Creator/Store-Sourced Matrix**:
 
-### 3.1 3D Geometry & Texture Budgets (`.glb` Binary glTF 2.0)
-| Asset Category | Triangle Budget | Texture Resolution & Packing | Rig / Collision Requirements |
+| Asset Category | Phase 1 (Greybox) Provenance | Phase 2–3 (itch.io Production) Provenance | Who Produces / Integrates |
 |---|---|---|---|
-| **1st-Person View Weapon (x6)** | `4,000 – 10,000` tris | `1024²` or `2048²` (`BaseColor` sRGB + `Normal` + `ORM` Occlusion/Roughness/Metallic + optional `Emissive`) | Root + Muzzle socket + animated slide/barrels/hands (`Draw`, `Idle`, `Fire`). |
-| **Light/Medium Horde Enemy (x4)** | **`1,500 – 3,200` tris** | `1024²` (`BaseColor` + `Normal` + `ORM` + `Emissive` eyes/cores) | `≤ 28` bones! Shared humanoid/biped rig where possible (`Idle`, `Run`, `Attack`, `Stun`, `Death`). |
-| **Bronze Minotaur Brute (x1)** | **`3,500 – 5,000` tris** | `1024² – 2048²` | `≤ 35` bones (`Idle`, `Walk`, `ChargeRoar`, `ChargeRun`, `Recover`, `MeleeSmash`, `Death`). |
-| **Sanctum Titan Boss (x1)** | `12,000 – 20,000` tris | `2048²` x 2 material sets | `≤ 48` bones + destructible pylon sub-meshes / weak-point hitboxes. |
-| **Modular Temple Kit Piece** | `100 – 2,500` tris/module | Trim-sheet & tileable `1024² – 2048²` sandstone/basalt/alien PBR textures | Grid-snapped pivots (`1 m` / `2 m` / `4 m` increments); clean manifold geometry for Jolt `MeshShape`. |
-| **Gibs, Projectiles & Pickups** | `80 – 450` tris | Shared `512² – 1024²` atlas + bright unlit/emissive core | Simple sphere/capsule collision radius in JSON. |
+| **Greybox Maps & Test Primitives** | `RTRT::Assets::GreyboxPrimitives` + procedural `1 m` Metric Grid PBR textures | Kept in Dev builds as regression gyms | **100% Agent-Generated in C++** (zero external files). |
+| **Particle Presets (`.vfx.json`) & Simple Flipbooks/Decals** | Procedural soft radial/spark/ring sprites + `.vfx.json` curves | Tuned in `ParticleEditorPanel` + procedural/Blender-baked smoke & shockwave sprites | **Agent-Generated** (Python/Blender procedural bakes + `.vfx.json`). |
+| **Modular Architecture Kits, Obelisks, Gates & Pickups** | Parametric Greybox blocks | **Hybrid:** Either **User-Provided Royalty-Free / CC0 Modular Desert/Sci-Fi Packs** *OR* **Agent-Modeled Stylized Low/Mid-Poly `.glb` Modules via Blender MCP** + CC0 PBR sandstone/basalt texture sets (e.g., AmbientCG / PolyHaven CC0) | **Shared:** User provides preferred store kit *or* Agent models clean architectural `.glb` blocks in Blender + CC0 PBR materials. |
+| **Rigged & Animated Enemies (x5) + Sanctum Titan Boss** | Color-coded geometric capsules/articulated proxy `.glb` rigs | **User-Provided / Curated Store or CC0 Packs** (e.g., Quaternius CC0, KayKit, Fab/Unity/CGTrader/itch.io royalty-free monster packs, Mixamo animations) | **User Sources Packs → Agent Integrates** (Agent rescales, packs ORM textures, normalizes skeletons in Blender MCP, authors `.animmeta.json` sockets/events, and logs licenses). |
+| **1st-Person Animated View Weapons (x6)** | Clean low-poly geometric proxy `.glb` weapons | **User-Provided Royalty-Free / CC0 FPS Weapon Pack** (or Blender-kitbashed stylized meshes animated in Blender for rigid mechanical parts like minigun barrels / shotgun break-action) | **User Sources Packs** (organic hands/hero guns) **→ Agent Rigs Muzzle Sockets & `.animmeta.json`**. |
+| **UI Icons, Fonts & Level Cards** | Built-in crisp procedural `ImDrawList` vector geometry | Open-Font-License (`OFL-1.1`) geometric display/HUD fonts + custom vector HUD icons; optional `image-generator` splash art *(only if you opt into itch.io's Generative-AI tag; otherwise 100% in-engine Path-Traced Photo Mode renders!)* | **Agent-Authored Vector HUD + In-Engine Path-Traced Photo Mode Renders** (avoids AI-art stigma on itch.io!). |
+| **SFX, Peace/War Music & Hal Voice** | `AudioEngine` procedural synth waveforms (`ProceduralSoundDesc`) | **User-Provided Royalty-Free Audio Packs** (e.g., Sonniss GDC Commercial-Free Archive, Ovani Sound, Kenney CC0, Freesound CC0) + recorded/licensed voice lines for Hal | **User Sources Audio Stems → Agent Wires `AudioBank.json` Priority & Crossfades**. |
 
-### 3.2 Mandatory Licensing & Attribution Gate (`CREDITS_LICENSES.json`)
-Every external CC0, Royalty-Free commercial pack, font, SFX, or music stem placed in `HumorlessHal/Assets/` **must** be logged at import time in `HumorlessHal/Assets/CREDITS_LICENSES.json`:
-- Fields: `assetPathPattern`, `sourceName`, `author`, `url`, `licenseType` (`Original`, `CC0-1.0`, `CC-BY-4.0`, `RoyaltyFreeCommercial`), `attributionText`, `aiGenerated` (`false` by policy for clean non-AI store tagging unless explicitly flagged).
-- **Automated CMake/CTest Check (`unit_hal_asset_license_audit`):** Scans `HumorlessHal/Assets/` and **fails the build** if any shipped `.glb`, `.png`, `.ogg`, `.wav`, or `.ttf` file is uncovered by a valid redistributable license entry, and auto-generates the in-game **Credits** screen text!
+> **Key Store-Tag Recommendation (Zero Generative-AI Stigma on itch.io):** By using **in-engine Path-Traced Photo Mode renders** of your actual 3D arenas for level splash cards and itch.io store key art — combined with CC0/royalty-free 3D/audio packs and Blender-modeled architecture — *Humorless Hal* can ship on itch.io with **zero AI-generated assets**, avoiding mandatory Generative-AI store disclosures and maximizing indie community goodwill.
 
 ---
 
-## 4. Quality Assurance, Testing & Regression Matrix
+## 4. Copyright, Cleanroom Asset Quarantine & Third-Party Library License Audit
 
-Following RTRT's established engineering culture (63 automated engine tests in `Tests/`), `HumorlessHal` maintains four automated verification tiers:
+Even for a **100% free** public release on itch.io, redistributing unlicensed assets or violating software license notice clauses creates legal takedown liability. The following compliance controls are mandatory:
 
-1. **Fast Headless Gameplay Unit Tests (`HalUnitTests`, `< 1 s`, runs on every build):**
-   - Movement accel/decel/air-control kinematics.
-   - `66%` armor absorption, `100` base cap vs `200` overcharge cap, overkill gib threshold arithmetic.
-   - Weapon direct-reserve ammo consumption, quick-swap timing, explosion linear falloff, and self-damage reduction.
-   - `HalSpatialGrid` neighbor accuracy, `HalFlowField` obstacle/stair routing, and `HalWaveDirector` `≤ 25%` overlap & per-tick spawn throttling.
-   - JSON config schema validation + `EN`/`FR` localization key parity check (`Locale_EN` keys == `Locale_FR` keys) + `CREDITS_LICENSES.json` coverage check.
-2. **Headless Deterministic Horde Stress Simulation (`HumorlessHal --horde-bench 250 --headless --frames 3600`):**
-   - Simulates 60 full seconds (`3,600` fixed ticks) of 250 active enemies, projectiles, explosions, gibs, and deferred entity destruction **without a GPU**, verifying zero crashes, zero dangling `EntityHandle` dereferences, stable memory footprint, and `< 4.5 ms/tick` CPU simulation time.
-3. **GPU Render & Frame-Time Regression (`HumorlessHal --horde-bench 200 --frames 1200`):**
-   - Validates `DeferredPipeline` + GPU skinning + frustum culling + particles/decals + optional Hybrid RT proxy BLAS, asserting `p99 <= 16.67 ms` on reference hardware.
-4. **Shipping Package Smoke Test (`HalPackageSmoke`):**
-   - Extracts the CPack-generated `HAL_SHIPPING` archive into an isolated temp directory (with `VULKAN_SDK` unset in environment!), boots `HumorlessHal.exe --smoke-frames 120`, and verifies clean startup from precompiled shaders, audio init, level load, and zero-error exit.
+### 4.1 Quarantine of Existing Root `RTRT/Assets/` Directory
+- The existing root `RTRT/Assets/` folder contains rendering research benchmarks and test scenes (`bedroom`, `ajax`, `veach`, `ccity`, etc.) whose redistribution rights are academic, non-commercial, or unverified.
+- **Hard Quarantine Rule:** `HumorlessHal` **must never reference, load, or package any file from root `RTRT/Assets/`**. Only files inside `HumorlessHal/Assets/` are packaged, and every single file in `HumorlessHal/Assets/` is validated on every CTest run by `unit_hal_asset_license_audit` against `HumorlessHal/Assets/CREDITS_LICENSES.json`.
+- **Forbidden Store Licenses:** "Editorial Use Only", "Non-Commercial (CC-BY-NC)", "No Derivatives (CC-BY-ND)" when modified, or raw ripped game assets are strictly rejected. Note: Standard Unity Asset Store / Fab **Standard EULA** generally permits shipping assets embedded inside a compiled/packaged standalone game, whereas shipping *raw loose extractable asset-pack folders* can violate store EULAs if redistributed as an open asset dump — therefore, `RTRT_SHIPPING` will bundle `HumorlessHal/Assets/` into a simple read-only **`Assets.rtrtpak`** container (not as DRM, simply standard game resource archiving as required by standard asset-store EULAs!).
 
----
+### 4.2 Verified RTRT Third-Party Software License Audit
+Audited directly against root `CMakeLists.txt` and `Dependencies/`:
 
-## 5. itch.io Packaging & Distribution Checklist
+| Library / SDK | Usage in Humorless Hal | Verified SPDX License | Shipping Obligation for itch.io (`THIRD_PARTY_LICENSES.txt`) |
+|---|---|---|---|
+| **GLFW** (`Dependencies/glfw`) | Windowing & input | `Zlib` | Permissive; include copyright notice. |
+| **GLM** (`Dependencies/glm`) | Vector/matrix math | `MIT` / Happy Bunny | Permissive; include MIT copyright notice. |
+| **Jolt Physics v5.2.0** (FetchContent) | `RTRT::Physics` collision | `MIT` | Permissive; include copyright & permission notice. |
+| **volk** & **VulkanMemoryAllocator** | Vulkan 1.3 loader & VMA | `MIT` | Permissive; include copyright & permission notices. |
+| **Dear ImGui** & **ImGuizmo** | Vector HUD/menus (Editor stripped in Shipping) | `MIT` | Permissive; include copyright & permission notices. |
+| **nlohmann_json** | Config/Save/Level JSON | `MIT` | Permissive; include copyright & permission notice. |
+| **tinygltf**, **tinyobjloader**, **tinybvh** | `.glb` loading & Compute BVH | `MIT` | Permissive; include copyright & permission notices. |
+| **RadeonRays** (`Dependencies/RadeonRays`) | Legacy math/BVH utility in `RTRTCore` | `MIT` (AMD) | Permissive; include AMD MIT copyright notice. |
+| **miniaudio** (`Dependencies/miniaudio`) | Cross-platform audio mixing | `MIT-0` / `Unlicense` | Public-domain equivalent; attribution optional (included for completeness). |
+| **stb** (`stb_image`, `stb_image_write`, `stb_image_resize`) | Image decode/encode | `MIT` / `Unlicense` | Public-domain equivalent; include notice. |
+| **tinydir** (`Dependencies/tinydir`) | Directory enumeration | `BSD-2-Clause` | Permissive; reproduce BSD-2 copyright notice in binary docs. |
+| **Intel OIDN 2.5.1** (`OpenImageDenoise.dll/.dylib`) | Photo Mode AI denoiser | `Apache-2.0` | Permissive; include full Apache-2.0 `LICENSE` and OIDN `NOTICE` text. |
+| **Apple `metal-cpp`** (macOS build) | Metal 3.2+ C++ headers | `Apache-2.0` | Permissive; include Apache-2.0 notice in macOS bundle. |
+| **Slang Compiler** (`slang.dll/.dylib`) | Offline shader compilation (`RTRTShaderPacker`) | `Apache-2.0 WITH LLVM-exception` | **Not shipped in `RTRT_SHIPPING` builds** (shaders are precompiled to `Shaders.rtrtpack` at build time!). |
+| **nativefiledialog**, **ENet**, **miniupnpc** | Dev file dialogs & multiplayer (`TetrisGame`) | `Zlib`, `MIT`, `BSD-3-Clause` | **Excluded from `HumorlessHal` shipping binary** via `#if !RTRT_SHIPPING` and optional network CMake split. |
+| **NVIDIA Streamline / DLSS SDK** (`sl.*.dll`, `nvngx_dlss.dll`) | Optional Windows RTX DLSS-SR/RR | **Proprietary NVIDIA RTX SDK EULA** | **Special Care Required:** Redistribution of NGX/Streamline DLLs is permitted in end-user games *only* when following NVIDIA's mandatory UI naming ("NVIDIA DLSS"), copyright attribution in Credits/EULA, and unmodified signed DLL rules. **Fallback Option:** Building with `-DRTRT_ENABLE_DLSS=OFF` produces a **100% pure Open-Source-licensed distribution** with zero proprietary DLLs! |
 
-### 5.1 Automated Build & `butler` Deployment
-- **Windows x64 (`humorless-hal-win64` channel):**
-  - Portable self-contained folder: `HumorlessHal.exe`, precompiled `Shaders.pack`, `Assets/`, `Config/`, `CREDITS.txt`, `README.txt`, plus optional runtime DLLs (`OpenImageDenoise.dll` + Streamline DLSS DLLs dynamically loaded only if present/supported; zero Visual C++ debug DLL dependencies).
-  - Deployed via `butler push build/package/win64 <user>/humorless-hal:windows-x64 --userversion <X.Y.Z>` (enabling tiny delta patches for itch.io app users!).
-- **macOS Apple Silicon (`humorless-hal-macos-arm64` channel):**
-  - Self-contained `HumorlessHal.app` bundle (`RTRT_GPU_BACKEND=METAL`, precompiled Metal shader pack, bundled `libOpenImageDenoise.dylib` with `@executable_path/../Frameworks` rpath, ad-hoc or Developer ID signed).
-
-### 5.2 Key Project Risks & Mitigations
-| Risk | Impact | Mitigation Baked Into Specs |
-|---|---|---|
-| **3D Content & Animation Bottleneck** | Stalls progress between M4 Prototype and v1.0. | Strict `1.5k–5k` tri stylized spec, shared biped rigs, modular trim-sheet temple kits, and early Public Demo (`M6`) validating 1 level + 4 enemies before building Levels 2–4. |
-| **200-Enemy Frame-Time Spikes** | Breaks fast-FPS aiming feel even if average FPS is 90+. | Max `16` spawns/tick cap, prewarmed level assets (zero mid-combat disk I/O), zero-alloc `HalSpatialGrid`, 15 Hz flow field, distance/frustum animation LOD, and proxy BLAS for Hybrid RT. |
-| **Arena Visual Clutter at 200+ Monsters** | Player loses track of projectiles or gets stuck on corpses. | Saturated warm-sand vs neon-projectile color separation, zero enemy hitscan attacks, and `3.5 s` fading gibs/corpses. |
-| **Clean-PC Driver / Missing SDK Failures on itch.io** | Bad day-1 player reviews on non-dev machines. | Offline precompiled shader pack (`HAL_SHIPPING`), `ComputeBvh` automatic fallback on GPUs without `VK_KHR_ray_query`, and automated `HalPackageSmoke` test with `VULKAN_SDK` stripped. |
+### 4.3 Automated Release-Gate Compliance Checks (`CTest`)
+1. **`unit_third_party_license_bundle`:** Verifies `THIRD_PARTY_LICENSES.txt` exists, includes every active CMake dependency's copyright/notice text (including conditional NVIDIA DLSS notice if `RTRT_HAS_DLSS=1` and Intel OIDN Apache-2.0 `NOTICE` if `RTRT_HAS_OIDN=1`), and is copied into the CPack output root.
+2. **`unit_hal_asset_license_audit`:** Verifies 100% of files under `HumorlessHal/Assets/` match an approved entry in `CREDITS_LICENSES.json`, verifies zero file paths point outside `HumorlessHal/Assets/` (enforcing the `RTRT/Assets/` quarantine), and generates the in-game Credits roll automatically.
