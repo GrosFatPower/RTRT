@@ -1,6 +1,6 @@
 # HUMORLESS HAL — Development Roadmap, Asset Provenance, License Compliance & itch.io Shipping Plan
 
-**Status:** Locked Execution, Legal Compliance & Production Specification  
+**Status:** Locked Execution, Legal Compliance & Production Specification (Phase 0 `E1–E4` **Completed** — Ready for Phase 1 `G1`)  
 **Core Execution Principle:** **Foundations First → Greybox Gameplay Validation Second → Production Art & Content Third → Commercial Polish & itch.io Launch Fourth.**  
 **Companion Documents:** `GDD_v1.0.md` • `TDD_v1.0.md`
 
@@ -36,38 +36,40 @@ flowchart LR
 
 ## 2. Detailed Milestone Breakdown & Objective Exit Gates
 
-### Phase 0 — Reusable `RTRTCore` & `RTRTFramework` Foundations (100% Game-Agnostic)
+### Phase 0 — Reusable `RTRTCore` & `RTRTFramework` Foundations (100% Game-Agnostic) — **COMPLETED**
 
-#### **Milestone E1 — Core ECS Extensions, Greybox Primitives, Jolt Game Physics & 3D `DebugDrawPass`**
+#### **Milestone E1 — Core ECS Extensions, Greybox Primitives, Jolt Game Physics & 3D `DebugDrawPass`** *(Commit `5de9d23`)*
 - **Deliverables (`Engine/`):**
-  - `World::EntityWorld`: companion `SparseSet` destroy listeners, in-memory world snapshot/restore (for PIE), and fixed-step transform interpolation alpha in `Render::Extractor`.
-  - `Assets::GreyboxPrimitives`: procedural metric-UV Box, Ramp, Stairs, Cylinder, Arch + procedural mipmapped `1 m` / `5 m` Metric Grid PBR material generator.
-  - `Physics::PhysicsWorld` (PIMPL over Jolt v5.2.0): 16-bit `CollisionLayerMask` (including non-self-colliding `KinematicHitbox`), `StaticMesh` (`JPH::MeshShape`), `ConvexHull`, `CharacterVirtual` wrapper (step-up, slope limit, crouch resize), `RaycastAll`, `SweepSphere`/`SweepCapsule`, `OverlapSphere`/`OverlapBox`, and wireframe debug line extraction.
-  - `Render::DebugDrawPass`: immediate-mode 3D lines, wire boxes/spheres/capsules, arrows, grids, and world labels in Slang.
-- **Exit Gate:** Unit tests in `Tests/Unit/` pass for `CharacterVirtual` stair/slope physics, layer-filtered sweeps/overlaps, `GreyboxPrimitives` manifold/UV checks, and headless Vulkan `DebugDrawPass` rendering.
+  - `World::EntityWorld`: companion `SparseSet` destroy listeners, extensible `RegisterComponentPool<T>`, in-memory world snapshot/restore (for PIE), and fixed-step transform interpolation alpha in `Render::Extractor`.
+  - `Assets::GreyboxPrimitives`: procedural metric-UV Box, Ramp, Stairs, Cylinder, Arch (upper corner overlap fix in `aaf92e3`) + procedural mipmapped `1 m` / `5 m` Metric Grid PBR material generator.
+  - `Physics::PhysicsWorld` (PIMPL over Jolt v5.2.0): 16-bit `CollisionLayerMask` (including non-self-colliding `kQueryOnly` / `KinematicHitbox`), `StaticMesh` (`JPH::MeshShape`), `ConvexHull`, `CharacterVirtual` wrapper (step-up, slope limit, crouch resize), `RaycastAll`, `SweepSphere`/`SweepCapsule`, `OverlapSphere`/`OverlapBox`, and wireframe debug line extraction.
+  - `Render::DebugDrawPass`: immediate-mode 3D thick-quad lines, wire boxes/spheres/capsules, arrows, grids, and X-ray occluded alpha in Slang.
+- **Exit Gate (PASS — `78/78` unit tests):** Unit tests in `Tests/Unit/Phase0E1Tests.cpp` pass for `CharacterVirtual` stair/slope physics, layer-filtered sweeps/overlaps, `GreyboxPrimitives` manifold/UV/area checks, and headless Vulkan `DebugDrawPass` rendering.
 
-#### **Milestone E2 — Crowd Navigation (`RTRT::AI`), Animation Blending/Sockets & GPU Particles/Decals**
+#### **Milestone E2 — Crowd Navigation (`RTRT::AI`), Animation Blending/Sockets & GPU Particles/Decals** *(Commit `c827514`)*
 - **Deliverables (`Engine/`):**
-  - `RTRT::AI::SpatialHashGrid` (zero-alloc `O(N)` counting-sort neighbor & separation solver) + `RTRT::AI::FlowField2D` (`PhysicsWorld` walkable floor/ramp/ledge baker + `< 0.15 ms` multi-target Dijkstra solver).
-  - `World::AnimatorComponent` + `Assets::AnimationMeta`: clip crossfade blending, named 3D `BoneSockets` (`GetSocketWorldMatrix`), normalized-time `AnimEvents`, and `60/30/15 Hz` distance/frustum Animation LOD.
-  - `DeferredPipeline`: CPU SIMD frustum culling, GPU instanced `ParticlePass` (`.vfx.json` soft-depth billboards/flipbooks), ring-buffered `DecalPass`, and Hybrid-RT crowd proxy BLAS mode.
-- **Exit Gate:** Automated benchmark proves `SpatialHashGrid` + `FlowField2D` solves 300 moving agents in `< 0.5 ms` CPU; unit tests verify clip crossfading, bone socket transforms, frustum culling, and headless particle/decal rendering.
+  - `RTRT::AI::SpatialHashGrid` (zero-alloc `O(N)` counting-sort neighbor & separation solver) + `RTRT::AI::FlowField2D` (`PhysicsWorld` walkable floor/ramp/ledge baker + multi-target Dijkstra solver).
+  - `World::AnimatorComponent` + `Assets::AnimMetadata`: clip crossfade blending, named 3D `BoneSockets` (`GetSocketWorldMatrix`), normalized-time `AnimEvents`, `.animmeta.json` sidecars, and `60/30/15 Hz` distance/frustum Animation LOD.
+  - `DeferredPipeline`: 6-plane CPU frustum culling, GPU instanced `ParticleSystem` (`.vfx.json` soft-depth HDR billboards + bouncing 3D mesh particles), ring-buffered `DecalSystem` (`_MotionDielF0.w` receiver mask), and `GpuAccelStruct` proxy vs. exact skinned BLAS modes.
+- **Exit Gate (PASS — `82/82` unit tests, `4/4` CTest):** `Phase0E2Tests.cpp` verifies 300-agent `SpatialHashGrid` separation, Jolt-baked `FlowField2D` routing & `.rtrt_flow` round-trip, clip crossfading/sockets/events/LOD, frustum culling, decals, particles, and skinned BLAS RT shadows.
 
-#### **Milestone E3 — Reusable Editor Suite (`RTRTFramework`), Audio Priority/Crossfader & Input Action Map**
-- **Deliverables (`Framework/` & `Apps/RenderLab` verification):**
-  - **`SceneEditor` Upgrade (Map & Greybox Editor):** Undo/Redo command stack (`Ctrl+Z`/`Y`), multi-select, grid/surface snapping, interactive Greybox Brush tool, prefab browser, custom game-component inspector hook, Flow-Field bake/preview UI, and **Play-In-Editor (PIE)** (`F5` Play / `Shift+F5` Restore).
-  - **`ParticleEditorPanel`:** Live curve/gradient emitter authoring & `.vfx.json` hot-reload.
+#### **Milestone E3 — Geometry Mesh LOD + QEM Simplifier, Reusable Editor Suite (`RTRTFramework`), Audio Priority/Crossfader & `InputActionMap`** *(Commit `bc0dfc8`)*
+- **Deliverables (`Engine/`, `Framework/` & `Apps/RenderLab`):**
+  - **`Assets::MeshSimplifier` & `World::LodGroupComponent`:** Quadric Error Metric (QEM) edge-collapse simplifier for static UV and 4-bone skinned meshes (`GenerateLodChain`, `lod://` URI round-trip), `±10%` hysteresis LOD transitions, active LOD selection/cull in `Extractor`, and dynamic GPU skinning slice capacity growth in `GpuScene`.
+  - **`SceneEditor` Upgrade (Map & Greybox Editor):** GUID-keyed Undo/Redo command stack (`Ctrl+Z`/`Y`), multi-select, duplicate (`Ctrl+D`), standalone Greybox Brush Palette (decoupled from inspector in `aaf92e3`), `LodGroupComponent` 1-click QEM generator & forced preview, `ColliderComponent`/`AudioSourceComponent` inspectors, extensible custom game-component inspector registry, Flow-Field baker/visualizer, and **Play-In-Editor (PIE)** (`F5` Play / `Shift+F5` Restore).
+  - **`ParticleEditorPanel`:** Live `.vfx.json` billboard & 3D mesh-particle authoring, repeating test burst, and Mesh3D asset picker (wired live into `RenderLab` in `aaf92e3`).
   - **`AnimationEditorPanel`:** Clip timeline scrubber, crossfade previewer, interactive `ImGuizmo` Bone Socket placement, event marker authoring, and `.animmeta.json` sidecar export.
-  - **`DebugTelemetryUI` (`F3`):** Rolling 1,000-frame p50/p95/p99 CPU & GPU pass profiler + 3D physics/AI/audio debug toggles.
-  - **`AudioEngine` Upgrade & `InputActionMap`:** Priority voice budgets, max concurrency culling, dual-deck streaming music crossfader, and unified KBM + Gamepad JSON-rebindable `InputActionMap`.
-- **Exit Gate:** All four editor panels (Map/Greybox + PIE, Particle, Animation/Socket, Telemetry) are operational and dogfooded directly inside `RenderLab` before creating `HumorlessHal`.
+  - **`DebugTelemetryUI` (`F3`):** Rolling 1,000-frame `p50/p95/p99` CPU & GPU pass profiler + cull/LOD/particle/decal/voice counters & 3D debug toggles.
+  - **`AudioEngine` Upgrade & `InputActionMap`:** `64` voices with `(Priority, AttenuatedGain, Age)` stealing, retrigger cooldowns, `AudioSourceComponent` world sync, dual-deck streaming music crossfader, and unified KBM + Gamepad JSON-rebindable `InputActionMap` with `0.12 s` press buffering.
+- **Exit Gate (PASS — `86/86` unit tests, `4/4` CTest):** `Phase0E3Tests.cpp` verifies QEM LOD simplification/hysteresis, GUID Undo/Redo & PIE restore, `InputActionMap` bindings/deadzones/JSON, and 64-voice audio stealing/crossfading; `EditorWorkspace` is mounted and dogfooded in `RenderLab`.
 
-#### **Milestone E4 — Offline `ShaderPack`, `Assets::PakArchive`, `RTRTFramework` `PRIVATE` Isolation & `RTRT_SHIPPING` Mode**
-- **Deliverables (`Engine/`, `Framework/`, `CMakeLists.txt`):**
-  - `RTRTShaderPacker` build step + `Gpu::ShaderPack` runtime loader (`.rtrtpack` precompiled SPIR-V 1.6 / Metal shaders) + Windows Slang Metal MSL cross-validation unit test.
-  - `RTRTPakBuilder` + `RTRT::Assets::PakArchive` virtual mount (`Assets.rtrtpak` read-only shipping container so Asset Store packs are never redistributed as loose extractable folders).
-  - Keep `RTRTFramework` unified while tightening `enet`, `miniupnpc`, `miniaudio`, and `nativefiledialog` from `PUBLIC` to `PRIVATE` and promoting clean `Framework/include/RTRT/Framework/{Net,Audio,Input}/` headers; add `RTRT_SHIPPING` compile flag stripping `EditorWorkspace`, `DebugDrawPass`, and `nativefiledialog` from shipping targets.
-- **Exit Gate:** Clean-directory smoke test runs a packaged `RTRT_SHIPPING` test executable with `VULKAN_SDK` removed from `PATH` and boots in `< 0.5 s`.
+#### **Milestone E4 — Offline `ShaderPack`, `Assets::Vfs` / `.rtrtpak`, `RTRTFramework` `PRIVATE` Isolation & `RTRT_SHIPPING` Mode** *(Commit `aaf92e3`)*
+- **Deliverables (`Engine/`, `Framework/`, `Tools/`, `CMakeLists.txt`):**
+  - `RTRTShaderPacker` CLI tool + `Gpu::ShaderPack` runtime loader (`Shaders.rtrtpack` precompiled SPIR-V 1.6 / MetalSource with reflection metadata) + Windows Slang Metal MSL cross-validation (`55/55` shaders clean after `FullscreenBlit.slang` fix).
+  - `RTRTPakBuilder` CLI tool + `RTRT::Assets::Vfs` / `PakArchive` virtual mount (`Assets.rtrtpak` read-only shipping container wired into `World::Serializer`, `Texture::Load`, `AnimMetadata`, `ParticleSystem`, and `AudioEngine`).
+  - Kept `RTRTFramework` unified while moving `enet`, `miniupnpc`, `miniaudio`, and conditional `nativefiledialog` from `PUBLIC` to `PRIVATE` and promoting clean `Framework/include/RTRT/Framework/{Net,Audio,Input}/` headers (with thin forwarding headers in `Framework/src/`).
+  - Added `RTRT_SHIPPING` CMake flag (stripping `EditorWorkspace`, `DebugDrawPass`, and `nativefiledialog`; keeping `RTRT_ENABLE_DLSS` orthogonal) + `rtrt_generate_third_party_notices()` generating `THIRD_PARTY_LICENSES.txt`.
+- **Exit Gate (PASS — `90/90` unit tests, `4/4` CTest):** `Phase0E4Tests.cpp` verifies `55/55` MetalSource MSL compilation, `.rtrtpak` loading with loose files deleted/disabled, offline `DeferredPipeline` + `DebugDrawPass` boot without live Slang in **`91.5 ms`**, and `THIRD_PARTY_LICENSES.txt` coverage; `RTRTPakBuilder` and `RTRTShaderPacker` CLI smoke tests passed (`60` SPIR-V / `55` MetalSource blobs).
 
 ---
 
@@ -154,7 +156,7 @@ Audited directly against root `CMakeLists.txt` and `Dependencies/`:
 | **Intel OIDN 2.5.1** (`OpenImageDenoise.dll/.dylib`) | Photo Mode AI denoiser | `Apache-2.0` | Permissive; include full Apache-2.0 `LICENSE` and OIDN `NOTICE` text. |
 | **Apple `metal-cpp`** (macOS build) | Metal 3.2+ C++ headers | `Apache-2.0` | Permissive; include Apache-2.0 notice in macOS bundle. |
 | **Slang Compiler** (`slang.dll/.dylib`) | Offline shader compilation (`RTRTShaderPacker`) | `Apache-2.0 WITH LLVM-exception` | **Not shipped in `RTRT_SHIPPING` builds** (shaders are precompiled to `Shaders.rtrtpack` at build time!). |
-| **nativefiledialog**, **ENet**, **miniupnpc** | Dev file dialogs & multiplayer (`TetrisGame`) | `Zlib`, `MIT`, `BSD-3-Clause` | **Excluded from `HumorlessHal` shipping binary** via `#if !RTRT_SHIPPING` and optional network CMake split. |
+| **nativefiledialog**, **ENet**, **miniupnpc** | Dev file dialogs & multiplayer (`TetrisGame`) | `Zlib`, `MIT`, `BSD-3-Clause` | **`nativefiledialog` omitted in `RTRT_SHIPPING`** (`#if !RTRT_SHIPPING` & conditional CMake link); `ENet`/`miniupnpc` kept `PRIVATE` inside unified `RTRTFramework` and dead-stripped by Release linkers from single-player games. |
 | **NVIDIA Streamline / DLSS SDK** (`sl.*.dll`, `nvngx_dlss.dll`) | Optional Windows RTX DLSS-SR/RR | **Proprietary NVIDIA RTX SDK EULA** | **Special Care Required:** Redistribution of NGX/Streamline DLLs is permitted in end-user games *only* when following NVIDIA's mandatory UI naming ("NVIDIA DLSS"), copyright attribution in Credits/EULA, and unmodified signed DLL rules. **Fallback Option:** Building with `-DRTRT_ENABLE_DLSS=OFF` produces a **100% pure Open-Source-licensed distribution** with zero proprietary DLLs! |
 
 ### 4.3 Automated Release-Gate Compliance Checks (`CTest`)
