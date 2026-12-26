@@ -307,6 +307,24 @@ struct ParticleEmitterComponent
   bool        _BurstFired      = false;
 };
 
+// ----------------------------------------------------------------------------
+// LodGroupComponent
+// Distance-based geometry LOD selector with hysteresis and forced editor preview.
+// ----------------------------------------------------------------------------
+struct LodGroupComponent
+{
+  static constexpr uint32_t kMaxLevels = 4u;
+
+  Core::MeshHandle _Meshes[kMaxLevels];
+  std::string      _MeshUris[kMaxLevels];
+  float            _MaxDistances[kMaxLevels] = { 15.0f, 35.0f, 70.0f, 150.0f };
+  uint32_t         _LevelCount               = 0u;
+  float            _MaxDrawDistance          = 0.0f; // 0 = no distance culling
+  int32_t          _ForcedLevel              = -1;   // -1 = automatic
+  uint32_t         _ActiveLevel              = 0u;
+  bool             _DistanceCulled           = false;
+};
+
 } // namespace RTRT::World
 
 #endif /* _RTRT_World_Components_ */

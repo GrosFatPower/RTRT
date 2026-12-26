@@ -210,6 +210,7 @@ public:
                             const Vec3 & iViewerPos,
                             const Mat4x4 * iViewProj = nullptr,
                             const AnimationLodSettings & iSettings = {} );
+  void UpdateLodGroups( const Vec3 & iViewerPos, float iHysteresisRatio = 0.10f );
   void UpdateTransformHierarchy();
   void UpdateTransformHierarchyInterpolated( float iAlpha );
   void UpdateSkinning( const Assets::Registry & iAssets, bool iComputeCpuVertices = true );

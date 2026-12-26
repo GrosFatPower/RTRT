@@ -19,7 +19,7 @@ namespace RTRT
 namespace
 {
 constexpr float PI_F = 3.14159265358979323846f;
-constexpr size_t MAX_VOICES = 32;
+constexpr size_t MAX_VOICES = AudioEngine::kMaxVoices;
 
 struct SoundResource
 {
@@ -27,15 +27,66 @@ struct SoundResource
   ma_uint32          _Channels   = 1;
   ma_uint32          _SampleRate = 44100;
   AudioBus           _Bus        = AudioBus::Sfx;
+
+  float DurationSeconds() const noexcept
+  {
+    if ( ( _Channels == 0u ) || ( _SampleRate == 0u ) )
+      return 0.0f;
+    return static_cast<float>(_PcmFrames.size() / _Channels) / static_cast<float>(_SampleRate);
+  }
 };
 
 struct AudioVoice
 {
   ma_sound        _Sound;
   ma_audio_buffer _Buffer;
-  bool            _InUse      = false;
-  uint64_t        _StartFrame = 0;
+  bool            _HasHardwareSound  = false;
+  bool            _InUse             = false;
+  uint64_t        _StartFrame        = 0u;
+  AudioPriority   _Priority          = AudioPriority::Normal;
+  float           _AttenuatedGain    = 1.0f;
+  float           _RemainingDuration = 0.0f;
+  bool            _Loop              = false;
+  std::string     _SoundId;
 };
+
+struct MusicDeck
+{
+  ma_sound        _Sound;
+  ma_audio_buffer _Buffer;
+  bool            _HasHardwareSound = false;
+  bool            _Active           = false;
+  std::string     _SoundId;
+  float           _Gain             = 0.0f;
+  float           _TargetGain       = 0.0f;
+  float           _FadeRate         = 1.0f; // gain change per second
+};
+
+float ComputeDistanceAttenuation( const Vec3 & iListenerPos,
+                                  const Vec3 & iSourcePos,
+                                  float iMinDist,
+                                  float iMaxDist ) noexcept
+{
+  const float minD = std::max(0.1f, iMinDist);
+  const float maxD = std::max(minD + 0.1f, iMaxDist);
+  const float d    = glm::length(iSourcePos - iListenerPos);
+  if ( d <= minD )
+    return 1.0f;
+  if ( d >= maxD )
+    return 0.0f;
+  const float t = ( d - minD ) / ( maxD - minD );
+  return std::clamp(1.0f - t, 0.0f, 1.0f);
+}
+
+bool IsBetterVictim( const AudioVoice & iCandidate, const AudioVoice & iCurrentWorst ) noexcept
+{
+  if ( static_cast<uint8_t>(iCandidate._Priority) != static_cast<uint8_t>(iCurrentWorst._Priority) )
+    return static_cast<uint8_t>(iCandidate._Priority) < static_cast<uint8_t>(iCurrentWorst._Priority);
+  if ( std::fabs(iCandidate._AttenuatedGain - iCurrentWorst._AttenuatedGain) > 1e-4f )
+    return iCandidate._AttenuatedGain < iCurrentWorst._AttenuatedGain;
+  return iCandidate._StartFrame < iCurrentWorst._StartFrame;
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -43,115 +94,241 @@ struct AudioVoice
 // ----------------------------------------------------------------------------
 struct AudioEngine::Impl
 {
-  ma_engine                           _Engine;
-  ma_sound_group                      _SfxGroup;
-  ma_sound_group                      _MusicGroup;
-  bool                                _Initialized = false;
+  ma_engine      _Engine;
+  ma_sound_group _SfxGroup;
+  ma_sound_group _MusicGroup;
+  bool           _Initialized = false;
 
-  float                               _MasterVolume = 1.0f;
-  float                               _SfxVolume    = 0.8f;
-  float                               _MusicVolume  = 0.7f;
-  bool                                _Muted        = false;
+  float _MasterVolume = 1.0f;
+  float _SfxVolume    = 0.8f;
+  float _MusicVolume  = 0.7f;
+  bool  _Muted        = false;
+
+  Vec3  _ListenerPos = Vec3(0.0f);
 
   std::unordered_map<std::string, SoundResource> _SoundBank;
-  AudioVoice                          _Voices[MAX_VOICES];
-  uint64_t                            _FrameCounter = 0;
+  std::unordered_map<std::string, double>        _LastPlayTime;
+
+  AudioVoice _Voices[MAX_VOICES];
+  MusicDeck  _MusicDecks[2];
+  int        _ActiveMusicDeck = 0;
+
+  uint64_t _FrameCounter         = 0u;
+  double   _SimTime              = 0.0;
+  uint32_t _StolenVoicesTotal    = 0u;
+  uint32_t _CooldownSkippedTotal = 0u;
 
   ~Impl()
   {
     Shutdown();
   }
 
-  void Shutdown()
+  void ReleaseVoiceHardware( AudioVoice & ioVoice )
   {
-    if( !_Initialized )
+    if ( ioVoice._HasHardwareSound )
     {
-      return;
+      ma_sound_stop(&ioVoice._Sound);
+      ma_sound_uninit(&ioVoice._Sound);
+      ma_audio_buffer_uninit(&ioVoice._Buffer);
+      ioVoice._HasHardwareSound = false;
     }
-
-    for( size_t i = 0; i < MAX_VOICES; ++i )
-    {
-      if( _Voices[i]._InUse )
-      {
-        ma_sound_uninit( &_Voices[i]._Sound );
-        ma_audio_buffer_uninit( &_Voices[i]._Buffer );
-        _Voices[i]._InUse = false;
-      }
-    }
-
-    ma_sound_group_uninit( &_SfxGroup );
-    ma_sound_group_uninit( &_MusicGroup );
-    ma_engine_uninit( &_Engine );
-
-    _SoundBank.clear();
-    _Initialized = false;
+    ioVoice._InUse = false;
+    ioVoice._SoundId.clear();
+    ioVoice._RemainingDuration = 0.0f;
   }
 
-  AudioVoice * AcquireVoice()
+  void ReleaseDeckHardware( MusicDeck & ioDeck )
   {
-    _FrameCounter++;
-
-    // 1. Try finding a voice that has naturally finished or is unused
-    for( size_t i = 0; i < MAX_VOICES; ++i )
+    if ( ioDeck._HasHardwareSound )
     {
-      if( !_Voices[i]._InUse )
-      {
+      ma_sound_stop(&ioDeck._Sound);
+      ma_sound_uninit(&ioDeck._Sound);
+      ma_audio_buffer_uninit(&ioDeck._Buffer);
+      ioDeck._HasHardwareSound = false;
+    }
+    ioDeck._Active = false;
+    ioDeck._SoundId.clear();
+    ioDeck._Gain       = 0.0f;
+    ioDeck._TargetGain = 0.0f;
+  }
+
+  void Shutdown()
+  {
+    for ( size_t i = 0; i < MAX_VOICES; ++i )
+      ReleaseVoiceHardware(_Voices[i]);
+    ReleaseDeckHardware(_MusicDecks[0]);
+    ReleaseDeckHardware(_MusicDecks[1]);
+
+    if ( _Initialized )
+    {
+      ma_sound_group_uninit(&_SfxGroup);
+      ma_sound_group_uninit(&_MusicGroup);
+      ma_engine_uninit(&_Engine);
+      _Initialized = false;
+    }
+
+    _SoundBank.clear();
+    _LastPlayTime.clear();
+  }
+
+  AudioVoice * AcquireVoice( AudioPriority iPriority, float iAttenuatedGain )
+  {
+    ++_FrameCounter;
+
+    // 1. Reuse free or finished voice slot.
+    for ( size_t i = 0; i < MAX_VOICES; ++i )
+    {
+      if ( !_Voices[i]._InUse )
         return &_Voices[i];
-      }
-      if( ma_sound_at_end( &_Voices[i]._Sound ) )
+
+      if ( _Voices[i]._HasHardwareSound && ma_sound_at_end(&_Voices[i]._Sound) )
       {
-        ma_sound_uninit( &_Voices[i]._Sound );
-        ma_audio_buffer_uninit( &_Voices[i]._Buffer );
-        _Voices[i]._InUse = false;
+        ReleaseVoiceHardware(_Voices[i]);
         return &_Voices[i];
       }
     }
 
-    // 2. All voices busy: steal oldest active voice
-    size_t oldestIdx = 0;
-    uint64_t oldestFrame = _Voices[0]._StartFrame;
-    for( size_t i = 1; i < MAX_VOICES; ++i )
+    // 2. All voices busy: pick worst victim by (Priority, AttenuatedGain, Age).
+    size_t worstIdx = 0u;
+    for ( size_t i = 1; i < MAX_VOICES; ++i )
     {
-      if( _Voices[i]._StartFrame < oldestFrame )
-      {
-        oldestFrame = _Voices[i]._StartFrame;
-        oldestIdx = i;
-      }
+      if ( IsBetterVictim(_Voices[i], _Voices[worstIdx]) )
+        worstIdx = i;
     }
 
-    AudioVoice * victim = &_Voices[oldestIdx];
-    ma_sound_uninit( &victim->_Sound );
-    ma_audio_buffer_uninit( &victim->_Buffer );
-    victim->_InUse = false;
-    return victim;
+    AudioVoice & victim = _Voices[worstIdx];
+    // Never steal a strictly higher-priority voice.
+    if ( static_cast<uint8_t>(iPriority) < static_cast<uint8_t>(victim._Priority) )
+      return nullptr;
+    // Equal priority: only steal if incoming sound is at least as loud (or equal gain steals oldest).
+    if ( ( static_cast<uint8_t>(iPriority) == static_cast<uint8_t>(victim._Priority) )
+      && ( iAttenuatedGain + 1e-4f < victim._AttenuatedGain ) )
+    {
+      return nullptr;
+    }
+
+    ReleaseVoiceHardware(victim);
+    ++_StolenVoicesTotal;
+    return &victim;
+  }
+
+  bool CheckAndRecordCooldown( const std::string & iSoundId, float iCooldownSeconds )
+  {
+    if ( iCooldownSeconds <= 0.0f )
+    {
+      _LastPlayTime[iSoundId] = _SimTime;
+      return true;
+    }
+
+    auto it = _LastPlayTime.find(iSoundId);
+    if ( ( it != _LastPlayTime.end() ) && ( ( _SimTime - it->second ) < static_cast<double>(iCooldownSeconds) ) )
+    {
+      ++_CooldownSkippedTotal;
+      return false;
+    }
+
+    _LastPlayTime[iSoundId] = _SimTime;
+    return true;
   }
 
   void ApplyMasterVolume()
   {
-    if( !_Initialized )
-    {
+    if ( !_Initialized )
       return;
-    }
-    float vol = _Muted ? 0.0f : _MasterVolume;
-    ma_engine_set_volume( &_Engine, vol );
+    const float vol = _Muted ? 0.0f : _MasterVolume;
+    ma_engine_set_volume(&_Engine, vol);
   }
 
   void ApplySfxVolume()
   {
-    if( !_Initialized )
-    {
+    if ( !_Initialized )
       return;
-    }
-    ma_sound_group_set_volume( &_SfxGroup, _SfxVolume );
+    ma_sound_group_set_volume(&_SfxGroup, _SfxVolume);
   }
 
   void ApplyMusicVolume()
   {
-    if( !_Initialized )
-    {
+    if ( !_Initialized )
       return;
+    ma_sound_group_set_volume(&_MusicGroup, _MusicVolume);
+  }
+
+  bool PlayInternal( const std::string & iSoundId,
+                     bool iSpatial3D,
+                     const Vec3 & iWorldPos,
+                     const AudioPlayOptions & iOptions )
+  {
+    auto it = _SoundBank.find(iSoundId);
+    if ( it == _SoundBank.end() )
+      return false;
+
+    const SoundResource & res = it->second;
+    if ( res._PcmFrames.empty() )
+      return false;
+
+    if ( !CheckAndRecordCooldown(iSoundId, iOptions._CooldownSeconds) )
+      return false;
+
+    const float distGain = iSpatial3D
+      ? ComputeDistanceAttenuation(_ListenerPos, iWorldPos, iOptions._MinDistance, iOptions._MaxDistance)
+      : 1.0f;
+    const float clampedVol = std::clamp(iOptions._Volume, 0.0f, 2.0f);
+    const float attenuatedGain = clampedVol * distGain;
+
+    AudioVoice * voice = AcquireVoice(iOptions._Priority, attenuatedGain);
+    if ( !voice )
+      return false;
+
+    const float pitch = std::clamp(iOptions._Pitch, 0.1f, 4.0f);
+    voice->_InUse             = true;
+    voice->_StartFrame        = _FrameCounter;
+    voice->_Priority          = iOptions._Priority;
+    voice->_AttenuatedGain    = attenuatedGain;
+    voice->_Loop              = iOptions._Loop;
+    voice->_RemainingDuration = std::max(0.01f, res.DurationSeconds() / pitch);
+    voice->_SoundId           = iSoundId;
+    voice->_HasHardwareSound  = false;
+
+    if ( _Initialized )
+    {
+      ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
+        ma_format_f32,
+        res._Channels,
+        res._PcmFrames.size() / res._Channels,
+        res._PcmFrames.data(),
+        nullptr);
+
+      if ( ma_audio_buffer_init(&bufConfig, &voice->_Buffer) == MA_SUCCESS )
+      {
+        ma_sound_group * targetGroup = ( res._Bus == AudioBus::Music ) ? &_MusicGroup : &_SfxGroup;
+        if ( ma_sound_init_from_data_source(&_Engine, &voice->_Buffer, 0, targetGroup, &voice->_Sound) == MA_SUCCESS )
+        {
+          voice->_HasHardwareSound = true;
+          ma_sound_set_looping(&voice->_Sound, iOptions._Loop ? MA_TRUE : MA_FALSE);
+          ma_sound_set_volume(&voice->_Sound, clampedVol);
+          ma_sound_set_pitch(&voice->_Sound, pitch);
+          if ( iSpatial3D )
+          {
+            ma_sound_set_spatialization_enabled(&voice->_Sound, MA_TRUE);
+            ma_sound_set_position(&voice->_Sound, iWorldPos.x, iWorldPos.y, iWorldPos.z);
+            ma_sound_set_min_distance(&voice->_Sound, std::max(0.1f, iOptions._MinDistance));
+            ma_sound_set_max_distance(&voice->_Sound, std::max(iOptions._MinDistance + 0.1f, iOptions._MaxDistance));
+            ma_sound_set_attenuation_model(&voice->_Sound, ma_attenuation_model_inverse);
+          }
+          else
+          {
+            ma_sound_set_spatialization_enabled(&voice->_Sound, MA_FALSE);
+          }
+          ma_sound_start(&voice->_Sound);
+        }
+        else
+        {
+          ma_audio_buffer_uninit(&voice->_Buffer);
+        }
+      }
     }
-    ma_sound_group_set_volume( &_MusicGroup, _MusicVolume );
+
+    return true;
   }
 };
 
@@ -159,7 +336,7 @@ struct AudioEngine::Impl
 // AudioEngine
 // ----------------------------------------------------------------------------
 AudioEngine::AudioEngine()
-  : _Impl( std::make_unique<Impl>() )
+  : _Impl(std::make_unique<Impl>())
 {
 }
 
@@ -167,16 +344,14 @@ AudioEngine::~AudioEngine() = default;
 
 bool AudioEngine::Initialize()
 {
-  if( _Impl->_Initialized )
-  {
+  if ( _Impl->_Initialized )
     return true;
-  }
 
   ma_engine_config engineConfig = ma_engine_config_init();
   engineConfig.listenerCount = 1;
 
-  ma_result res = ma_engine_init( &engineConfig, &_Impl->_Engine );
-  if( res != MA_SUCCESS )
+  ma_result res = ma_engine_init(&engineConfig, &_Impl->_Engine);
+  if ( res != MA_SUCCESS )
   {
     std::cerr << "[AudioEngine] Warning: Failed to initialize audio device (code " << res
               << "). Sound will run in silent fallback mode." << std::endl;
@@ -184,13 +359,14 @@ bool AudioEngine::Initialize()
     return false;
   }
 
-  ma_sound_group_init( &_Impl->_Engine, 0, nullptr, &_Impl->_SfxGroup );
-  ma_sound_group_init( &_Impl->_Engine, 0, nullptr, &_Impl->_MusicGroup );
+  ma_sound_group_init(&_Impl->_Engine, 0, nullptr, &_Impl->_SfxGroup);
+  ma_sound_group_init(&_Impl->_Engine, 0, nullptr, &_Impl->_MusicGroup);
 
-  for( size_t i = 0; i < MAX_VOICES; ++i )
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
   {
-    _Impl->_Voices[i]._InUse = false;
-    _Impl->_Voices[i]._StartFrame = 0;
+    _Impl->_Voices[i]._InUse            = false;
+    _Impl->_Voices[i]._HasHardwareSound = false;
+    _Impl->_Voices[i]._StartFrame       = 0u;
   }
 
   _Impl->_Initialized = true;
@@ -203,10 +379,8 @@ bool AudioEngine::Initialize()
 
 void AudioEngine::Shutdown()
 {
-  if( _Impl )
-  {
+  if ( _Impl )
     _Impl->Shutdown();
-  }
 }
 
 bool AudioEngine::IsInitialized() const
@@ -216,11 +390,9 @@ bool AudioEngine::IsInitialized() const
 
 void AudioEngine::SetMasterVolume( float iVolume )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return;
-  }
-  _Impl->_MasterVolume = std::clamp( iVolume, 0.0f, 1.0f );
+  _Impl->_MasterVolume = std::clamp(iVolume, 0.0f, 1.0f);
   _Impl->ApplyMasterVolume();
 }
 
@@ -231,11 +403,9 @@ float AudioEngine::GetMasterVolume() const
 
 void AudioEngine::SetSfxVolume( float iVolume )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return;
-  }
-  _Impl->_SfxVolume = std::clamp( iVolume, 0.0f, 1.0f );
+  _Impl->_SfxVolume = std::clamp(iVolume, 0.0f, 1.0f);
   _Impl->ApplySfxVolume();
 }
 
@@ -246,11 +416,9 @@ float AudioEngine::GetSfxVolume() const
 
 void AudioEngine::SetMusicVolume( float iVolume )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return;
-  }
-  _Impl->_MusicVolume = std::clamp( iVolume, 0.0f, 1.0f );
+  _Impl->_MusicVolume = std::clamp(iVolume, 0.0f, 1.0f);
   _Impl->ApplyMusicVolume();
 }
 
@@ -261,10 +429,8 @@ float AudioEngine::GetMusicVolume() const
 
 void AudioEngine::SetMuted( bool iMuted )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return;
-  }
   _Impl->_Muted = iMuted;
   _Impl->ApplyMasterVolume();
 }
@@ -278,31 +444,27 @@ bool AudioEngine::RegisterSoundFile( const std::string & iSoundId,
                                      const std::string & iFilePath,
                                      AudioBus iBus )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return false;
-  }
 
-  ma_decoder_config decoderConfig = ma_decoder_config_init( ma_format_f32, 2, 44100 );
+  ma_decoder_config decoderConfig = ma_decoder_config_init(ma_format_f32, 2, 44100);
   ma_uint64 totalFrameCount = 0;
   void * pFrames = nullptr;
 
-  ma_result res = ma_decode_file( iFilePath.c_str(), &decoderConfig, &totalFrameCount, &pFrames );
-  if( res != MA_SUCCESS || !pFrames || totalFrameCount == 0 )
-  {
+  ma_result res = ma_decode_file(iFilePath.c_str(), &decoderConfig, &totalFrameCount, &pFrames);
+  if ( ( res != MA_SUCCESS ) || !pFrames || ( totalFrameCount == 0 ) )
     return false;
-  }
 
   SoundResource resource;
-  resource._Channels = 2;
+  resource._Channels   = 2;
   resource._SampleRate = 44100;
-  resource._Bus = iBus;
-  const float * floatData = static_cast<const float *>( pFrames );
-  resource._PcmFrames.assign( floatData, floatData + ( totalFrameCount * 2 ) );
+  resource._Bus        = iBus;
+  const float * floatData = static_cast<const float *>(pFrames);
+  resource._PcmFrames.assign(floatData, floatData + ( totalFrameCount * 2 ));
 
-  ma_free( pFrames, nullptr );
+  ma_free(pFrames, nullptr);
 
-  _Impl->_SoundBank[iSoundId] = std::move( resource );
+  _Impl->_SoundBank[iSoundId] = std::move(resource);
   return true;
 }
 
@@ -310,329 +472,398 @@ namespace
 {
 float EvaluateOscillator( WaveformType iType, float iPhase, float iDutyCycle )
 {
-  float p = std::fmod( iPhase, 2.0f * PI_F );
-  if( p < 0.0f )
-  {
+  float p = std::fmod(iPhase, 2.0f * PI_F);
+  if ( p < 0.0f )
     p += 2.0f * PI_F;
-  }
 
-  switch( iType )
+  switch ( iType )
   {
   case WaveformType::Sine:
-    return std::sin( p );
+    return std::sin(p);
 
   case WaveformType::Square:
-    return ( p < ( 2.0f * PI_F * std::clamp( iDutyCycle, 0.05f, 0.95f ) ) ) ? 1.0f : -1.0f;
+    return ( p < ( 2.0f * PI_F * std::clamp(iDutyCycle, 0.05f, 0.95f) ) ) ? 1.0f : -1.0f;
 
   case WaveformType::Triangle:
   {
-    float norm = p / ( 2.0f * PI_F );
-    return 2.0f * std::fabs( 2.0f * ( norm - std::floor( norm + 0.5f ) ) ) - 1.0f;
+    const float norm = p / ( 2.0f * PI_F );
+    return 2.0f * std::fabs(2.0f * ( norm - std::floor(norm + 0.5f) )) - 1.0f;
   }
 
   case WaveformType::Sawtooth:
   {
-    float norm = p / ( 2.0f * PI_F );
-    return 2.0f * ( norm - std::floor( norm + 0.5f ) );
+    const float norm = p / ( 2.0f * PI_F );
+    return 2.0f * ( norm - std::floor(norm + 0.5f) );
   }
 
   case WaveformType::Noise:
   default:
-    return ( ( (float)std::rand() / (float)RAND_MAX ) * 2.0f ) - 1.0f;
+    return ( ( static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX) ) * 2.0f ) - 1.0f;
   }
 }
 } // namespace
 
 bool AudioEngine::RegisterProceduralSound( const std::string & iSoundId,
-                                          const ProceduralSoundDesc & iDesc,
-                                          AudioBus iBus )
+                                           const ProceduralSoundDesc & iDesc,
+                                           AudioBus iBus )
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return false;
-  }
 
   const uint32_t sampleRate = 44100;
-  float duration = std::max( 0.01f, iDesc._Duration );
-  size_t totalFrames = static_cast<size_t>( duration * sampleRate );
+  const float duration = std::max(0.01f, iDesc._Duration);
+  const size_t totalFrames = static_cast<size_t>(duration * sampleRate);
 
   SoundResource resource;
-  resource._Channels = 1;
+  resource._Channels   = 1;
   resource._SampleRate = sampleRate;
-  resource._Bus = iBus;
-  resource._PcmFrames.resize( totalFrames );
+  resource._Bus        = iBus;
+  resource._PcmFrames.resize(totalFrames);
 
-  float aTime = std::max( 0.001f, iDesc._AttackTime );
-  float dTime = std::max( 0.001f, iDesc._DecayTime );
-  float rTime = std::max( 0.001f, iDesc._ReleaseTime );
-  float sLevel = std::clamp( iDesc._SustainLevel, 0.0f, 1.0f );
+  float aTime = std::max(0.001f, iDesc._AttackTime);
+  float dTime = std::max(0.001f, iDesc._DecayTime);
+  float rTime = std::max(0.001f, iDesc._ReleaseTime);
+  const float sLevel = std::clamp(iDesc._SustainLevel, 0.0f, 1.0f);
 
-  // Normalize envelope stages if longer than total duration
-  float totalEnv = aTime + dTime + rTime;
-  if( totalEnv > duration )
+  const float totalEnv = aTime + dTime + rTime;
+  if ( totalEnv > duration )
   {
-    float scale = ( duration * 0.95f ) / totalEnv;
+    const float scale = ( duration * 0.95f ) / totalEnv;
     aTime *= scale;
     dTime *= scale;
     rTime *= scale;
   }
-  float sTime = std::max( 0.0f, duration - aTime - dTime - rTime );
+  const float sTime = std::max(0.0f, duration - aTime - dTime - rTime);
 
   float phase = 0.0f;
   float phaseHarm2 = 0.0f;
   float phaseHarm3 = 0.0f;
 
-  for( size_t i = 0; i < totalFrames; ++i )
+  for ( size_t i = 0; i < totalFrames; ++i )
   {
-    float t = static_cast<float>( i ) / static_cast<float>( sampleRate );
+    const float t = static_cast<float>(i) / static_cast<float>(sampleRate);
 
-    // ADSR Envelope
     float env = 0.0f;
-    if( t < aTime )
-    {
+    if ( t < aTime )
       env = t / aTime;
-    }
-    else if( t < ( aTime + dTime ) )
-    {
-      float dt = t - aTime;
-      env = 1.0f - ( 1.0f - sLevel ) * ( dt / dTime );
-    }
-    else if( t < ( aTime + dTime + sTime ) )
-    {
+    else if ( t < ( aTime + dTime ) )
+      env = 1.0f - ( 1.0f - sLevel ) * ( ( t - aTime ) / dTime );
+    else if ( t < ( aTime + dTime + sTime ) )
       env = sLevel;
-    }
     else
-    {
-      float rt = t - ( aTime + dTime + sTime );
-      env = sLevel * std::max( 0.0f, 1.0f - ( rt / rTime ) );
-    }
+      env = sLevel * std::max(0.0f, 1.0f - ( ( t - ( aTime + dTime + sTime ) ) / rTime ));
 
-    // Frequency sweep curve
-    float progress = static_cast<float>( i ) / static_cast<float>( totalFrames );
-    float curve = std::pow( progress, std::max( 0.01f, iDesc._FrequencyExp ) );
-    float baseFreq = iDesc._StartFrequency + ( iDesc._EndFrequency - iDesc._StartFrequency ) * curve;
+    const float progress = static_cast<float>(i) / static_cast<float>(totalFrames);
+    const float curve = std::pow(progress, std::max(0.01f, iDesc._FrequencyExp));
+    const float baseFreq = iDesc._StartFrequency + ( iDesc._EndFrequency - iDesc._StartFrequency ) * curve;
 
-    // Arpeggio step or chord
     float semitones = 0.0f;
-    if( iDesc._ArpSpeed > 0.001f )
+    if ( iDesc._ArpSpeed > 0.001f )
     {
-      int step = static_cast<int>( t / iDesc._ArpSpeed ) % 4;
-      if( step == 1 ) semitones = iDesc._ArpInterval2;
-      else if( step == 2 ) semitones = iDesc._ArpInterval3;
-      else if( step == 3 ) semitones = iDesc._ArpInterval4;
+      const int step = static_cast<int>(t / iDesc._ArpSpeed) % 4;
+      if ( step == 1 )      semitones = iDesc._ArpInterval2;
+      else if ( step == 2 ) semitones = iDesc._ArpInterval3;
+      else if ( step == 3 ) semitones = iDesc._ArpInterval4;
     }
 
-    float activeFreq = baseFreq * std::pow( 2.0f, semitones / 12.0f );
-    float dtPhase = ( 2.0f * PI_F * activeFreq ) / static_cast<float>( sampleRate );
+    const float activeFreq = baseFreq * std::pow(2.0f, semitones / 12.0f);
+    const float dtPhase = ( 2.0f * PI_F * activeFreq ) / static_cast<float>(sampleRate);
     phase += dtPhase;
     phaseHarm2 += dtPhase * 2.0f;
     phaseHarm3 += dtPhase * 3.0f;
 
-    float wave = EvaluateOscillator( iDesc._Waveform, phase, iDesc._DutyCycle );
-    if( iDesc._Harmonic2Weight > 0.0f )
-    {
-      wave += iDesc._Harmonic2Weight * EvaluateOscillator( iDesc._Waveform, phaseHarm2, iDesc._DutyCycle );
-    }
-    if( iDesc._Harmonic3Weight > 0.0f )
-    {
-      wave += iDesc._Harmonic3Weight * EvaluateOscillator( iDesc._Waveform, phaseHarm3, iDesc._DutyCycle );
-    }
+    float wave = EvaluateOscillator(iDesc._Waveform, phase, iDesc._DutyCycle);
+    if ( iDesc._Harmonic2Weight > 0.0f )
+      wave += iDesc._Harmonic2Weight * EvaluateOscillator(iDesc._Waveform, phaseHarm2, iDesc._DutyCycle);
+    if ( iDesc._Harmonic3Weight > 0.0f )
+      wave += iDesc._Harmonic3Weight * EvaluateOscillator(iDesc._Waveform, phaseHarm3, iDesc._DutyCycle);
 
-    // Chord synthesis if simultaneous intervals requested (ArpSpeed == 0)
-    if( iDesc._ArpSpeed <= 0.001f && ( iDesc._ArpInterval2 != 0.0f || iDesc._ArpInterval3 != 0.0f ) )
+    if ( ( iDesc._ArpSpeed <= 0.001f ) && ( ( iDesc._ArpInterval2 != 0.0f ) || ( iDesc._ArpInterval3 != 0.0f ) ) )
     {
       float count = 1.0f;
-      if( iDesc._ArpInterval2 != 0.0f )
+      if ( iDesc._ArpInterval2 != 0.0f )
       {
-        float f2 = baseFreq * std::pow( 2.0f, iDesc._ArpInterval2 / 12.0f );
-        wave += EvaluateOscillator( iDesc._Waveform, ( 2.0f * PI_F * f2 * t ), iDesc._DutyCycle );
+        const float f2 = baseFreq * std::pow(2.0f, iDesc._ArpInterval2 / 12.0f);
+        wave += EvaluateOscillator(iDesc._Waveform, ( 2.0f * PI_F * f2 * t ), iDesc._DutyCycle);
         count += 1.0f;
       }
-      if( iDesc._ArpInterval3 != 0.0f )
+      if ( iDesc._ArpInterval3 != 0.0f )
       {
-        float f3 = baseFreq * std::pow( 2.0f, iDesc._ArpInterval3 / 12.0f );
-        wave += EvaluateOscillator( iDesc._Waveform, ( 2.0f * PI_F * f3 * t ), iDesc._DutyCycle );
+        const float f3 = baseFreq * std::pow(2.0f, iDesc._ArpInterval3 / 12.0f);
+        wave += EvaluateOscillator(iDesc._Waveform, ( 2.0f * PI_F * f3 * t ), iDesc._DutyCycle);
         count += 1.0f;
       }
       wave /= count;
     }
 
-    // Noise mix
-    if( iDesc._NoiseMix > 0.0f )
+    if ( iDesc._NoiseMix > 0.0f )
     {
-      float noise = ( ( (float)std::rand() / (float)RAND_MAX ) * 2.0f ) - 1.0f;
+      const float noise = ( ( static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX) ) * 2.0f ) - 1.0f;
       wave = ( wave * ( 1.0f - iDesc._NoiseMix ) ) + ( noise * iDesc._NoiseMix );
     }
 
-    float sample = wave * env * iDesc._Volume;
-    resource._PcmFrames[i] = std::clamp( sample, -1.0f, 1.0f );
+    resource._PcmFrames[i] = std::clamp(wave * env * iDesc._Volume, -1.0f, 1.0f);
   }
 
-  _Impl->_SoundBank[iSoundId] = std::move( resource );
+  _Impl->_SoundBank[iSoundId] = std::move(resource);
   return true;
 }
 
 bool AudioEngine::HasSound( const std::string & iSoundId ) const
 {
-  if( !_Impl )
-  {
+  if ( !_Impl )
     return false;
-  }
-  return _Impl->_SoundBank.find( iSoundId ) != _Impl->_SoundBank.end();
+  return _Impl->_SoundBank.find(iSoundId) != _Impl->_SoundBank.end();
 }
 
 void AudioEngine::PlaySound2D( const std::string & iSoundId,
-                              float iVolume,
-                              float iPitch )
+                               float iVolume,
+                               float iPitch )
 {
-  if( !_Impl || !_Impl->_Initialized )
-  {
-    return;
-  }
+  AudioPlayOptions opts;
+  opts._Volume = iVolume;
+  opts._Pitch  = iPitch;
+  PlaySound2DEx(iSoundId, opts);
+}
 
-  auto it = _Impl->_SoundBank.find( iSoundId );
-  if( it == _Impl->_SoundBank.end() )
-  {
-    return;
-  }
-
-  const SoundResource & res = it->second;
-  if( res._PcmFrames.empty() )
-  {
-    return;
-  }
-
-  AudioVoice * voice = _Impl->AcquireVoice();
-  if( !voice )
-  {
-    return;
-  }
-
-  ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
-    ma_format_f32,
-    res._Channels,
-    res._PcmFrames.size() / res._Channels,
-    res._PcmFrames.data(),
-    nullptr
-  );
-
-  if( ma_audio_buffer_init( &bufConfig, &voice->_Buffer ) != MA_SUCCESS )
-  {
-    return;
-  }
-
-  ma_sound_group * targetGroup = ( res._Bus == AudioBus::Music ) ? &_Impl->_MusicGroup : &_Impl->_SfxGroup;
-  if( ma_sound_init_from_data_source( &_Impl->_Engine, &voice->_Buffer, 0, targetGroup, &voice->_Sound ) != MA_SUCCESS )
-  {
-    ma_audio_buffer_uninit( &voice->_Buffer );
-    return;
-  }
-
-  voice->_InUse = true;
-  voice->_StartFrame = _Impl->_FrameCounter;
-
-  ma_sound_set_spatialization_enabled( &voice->_Sound, MA_FALSE );
-  ma_sound_set_volume( &voice->_Sound, std::clamp( iVolume, 0.0f, 2.0f ) );
-  ma_sound_set_pitch( &voice->_Sound, std::clamp( iPitch, 0.1f, 4.0f ) );
-  ma_sound_start( &voice->_Sound );
+bool AudioEngine::PlaySound2DEx( const std::string & iSoundId,
+                                 const AudioPlayOptions & iOptions )
+{
+  if ( !_Impl )
+    return false;
+  return _Impl->PlayInternal(iSoundId, false, Vec3(0.0f), iOptions);
 }
 
 void AudioEngine::UpdateListener( const Vec3 & iPosition,
-                                 const Vec3 & iForward,
-                                 const Vec3 & iUp,
-                                 const Vec3 & iVelocity )
+                                  const Vec3 & iForward,
+                                  const Vec3 & iUp,
+                                  const Vec3 & iVelocity )
 {
-  if( !_Impl || !_Impl->_Initialized )
-  {
+  if ( !_Impl )
     return;
-  }
 
-  ma_engine_listener_set_position( &_Impl->_Engine, 0, iPosition.x, iPosition.y, iPosition.z );
-  ma_engine_listener_set_direction( &_Impl->_Engine, 0, iForward.x, iForward.y, iForward.z );
-  ma_engine_listener_set_world_up( &_Impl->_Engine, 0, iUp.x, iUp.y, iUp.z );
-  ma_engine_listener_set_velocity( &_Impl->_Engine, 0, iVelocity.x, iVelocity.y, iVelocity.z );
+  _Impl->_ListenerPos = iPosition;
+
+  if ( !_Impl->_Initialized )
+    return;
+
+  ma_engine_listener_set_position(&_Impl->_Engine, 0, iPosition.x, iPosition.y, iPosition.z);
+  ma_engine_listener_set_direction(&_Impl->_Engine, 0, iForward.x, iForward.y, iForward.z);
+  ma_engine_listener_set_world_up(&_Impl->_Engine, 0, iUp.x, iUp.y, iUp.z);
+  ma_engine_listener_set_velocity(&_Impl->_Engine, 0, iVelocity.x, iVelocity.y, iVelocity.z);
 }
 
 void AudioEngine::PlaySound3D( const std::string & iSoundId,
-                              const Vec3 & iWorldPos,
-                              float iVolume,
-                              float iPitch,
-                              float iMinDistance,
-                              float iMaxDistance )
+                               const Vec3 & iWorldPos,
+                               float iVolume,
+                               float iPitch,
+                               float iMinDistance,
+                               float iMaxDistance )
 {
-  if( !_Impl || !_Impl->_Initialized )
-  {
-    return;
-  }
+  AudioPlayOptions opts;
+  opts._Volume      = iVolume;
+  opts._Pitch       = iPitch;
+  opts._MinDistance = iMinDistance;
+  opts._MaxDistance = iMaxDistance;
+  PlaySound3DEx(iSoundId, iWorldPos, opts);
+}
 
-  auto it = _Impl->_SoundBank.find( iSoundId );
-  if( it == _Impl->_SoundBank.end() )
-  {
-    return;
-  }
+bool AudioEngine::PlaySound3DEx( const std::string & iSoundId,
+                                 const Vec3 & iWorldPos,
+                                 const AudioPlayOptions & iOptions )
+{
+  if ( !_Impl )
+    return false;
+  return _Impl->PlayInternal(iSoundId, true, iWorldPos, iOptions);
+}
+
+// ----------------------------------------------------------------------------
+// Dual-Deck Music Crossfader
+// ----------------------------------------------------------------------------
+bool AudioEngine::PlayMusic( const std::string & iSoundId,
+                             float iFadeSeconds,
+                             bool iLoop )
+{
+  if ( !_Impl )
+    return false;
+
+  auto it = _Impl->_SoundBank.find(iSoundId);
+  if ( it == _Impl->_SoundBank.end() )
+    return false;
 
   const SoundResource & res = it->second;
-  if( res._PcmFrames.empty() )
+  if ( res._PcmFrames.empty() )
+    return false;
+
+  const float fade = std::max(0.0f, iFadeSeconds);
+  const float fadeRate = ( fade > 1e-4f ) ? ( 1.0f / fade ) : 1e6f;
+
+  // Fade out current active deck.
+  MusicDeck & outgoing = _Impl->_MusicDecks[_Impl->_ActiveMusicDeck];
+  if ( outgoing._Active )
   {
-    return;
+    outgoing._TargetGain = 0.0f;
+    outgoing._FadeRate   = fadeRate;
+    if ( fade <= 1e-4f )
+      _Impl->ReleaseDeckHardware(outgoing);
   }
 
-  AudioVoice * voice = _Impl->AcquireVoice();
-  if( !voice )
+  // Switch to the other deck for incoming track (first track always starts on Deck A = 0).
+  const int nextDeckIdx = ( !_Impl->_MusicDecks[0]._Active && !_Impl->_MusicDecks[1]._Active )
+    ? 0
+    : ( 1 - _Impl->_ActiveMusicDeck );
+  _Impl->_ActiveMusicDeck = nextDeckIdx;
+  MusicDeck & incoming = _Impl->_MusicDecks[nextDeckIdx];
+  _Impl->ReleaseDeckHardware(incoming);
+
+  incoming._Active     = true;
+  incoming._SoundId    = iSoundId;
+  incoming._Gain       = ( fade > 1e-4f ) ? 0.0f : 1.0f;
+  incoming._TargetGain = 1.0f;
+  incoming._FadeRate   = fadeRate;
+
+  if ( _Impl->_Initialized )
   {
-    return;
+    ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
+      ma_format_f32,
+      res._Channels,
+      res._PcmFrames.size() / res._Channels,
+      res._PcmFrames.data(),
+      nullptr);
+
+    if ( ma_audio_buffer_init(&bufConfig, &incoming._Buffer) == MA_SUCCESS )
+    {
+      if ( ma_sound_init_from_data_source(&_Impl->_Engine, &incoming._Buffer, 0, &_Impl->_MusicGroup, &incoming._Sound) == MA_SUCCESS )
+      {
+        incoming._HasHardwareSound = true;
+        ma_sound_set_spatialization_enabled(&incoming._Sound, MA_FALSE);
+        ma_sound_set_looping(&incoming._Sound, iLoop ? MA_TRUE : MA_FALSE);
+        ma_sound_set_volume(&incoming._Sound, incoming._Gain);
+        ma_sound_start(&incoming._Sound);
+      }
+      else
+      {
+        ma_audio_buffer_uninit(&incoming._Buffer);
+      }
+    }
   }
 
-  ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
-    ma_format_f32,
-    res._Channels,
-    res._PcmFrames.size() / res._Channels,
-    res._PcmFrames.data(),
-    nullptr
-  );
+  return true;
+}
 
-  if( ma_audio_buffer_init( &bufConfig, &voice->_Buffer ) != MA_SUCCESS )
-  {
+void AudioEngine::StopMusic( float iFadeSeconds )
+{
+  if ( !_Impl )
     return;
+
+  const float fade = std::max(0.0f, iFadeSeconds);
+  const float fadeRate = ( fade > 1e-4f ) ? ( 1.0f / fade ) : 1e6f;
+
+  for ( int i = 0; i < 2; ++i )
+  {
+    MusicDeck & deck = _Impl->_MusicDecks[i];
+    if ( !deck._Active )
+      continue;
+    deck._TargetGain = 0.0f;
+    deck._FadeRate   = fadeRate;
+    if ( fade <= 1e-4f )
+      _Impl->ReleaseDeckHardware(deck);
+  }
+}
+
+void AudioEngine::UpdateMusic( float iDeltaTime )
+{
+  if ( !_Impl || ( iDeltaTime <= 0.0f ) )
+    return;
+
+  for ( int i = 0; i < 2; ++i )
+  {
+    MusicDeck & deck = _Impl->_MusicDecks[i];
+    if ( !deck._Active )
+      continue;
+
+    const float diff = deck._TargetGain - deck._Gain;
+    const float maxStep = deck._FadeRate * iDeltaTime;
+    if ( std::fabs(diff) <= maxStep )
+      deck._Gain = deck._TargetGain;
+    else
+      deck._Gain += ( diff > 0.0f ? maxStep : -maxStep );
+
+    deck._Gain = std::clamp(deck._Gain, 0.0f, 1.0f);
+
+    if ( deck._HasHardwareSound )
+      ma_sound_set_volume(&deck._Sound, deck._Gain);
+
+    if ( ( deck._TargetGain <= 0.0f ) && ( deck._Gain <= 1e-4f ) )
+      _Impl->ReleaseDeckHardware(deck);
+  }
+}
+
+void AudioEngine::Update( float iDeltaTime )
+{
+  if ( !_Impl )
+    return;
+
+  const float dt = std::max(0.0f, iDeltaTime);
+  _Impl->_SimTime += static_cast<double>(dt);
+
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
+  {
+    AudioVoice & v = _Impl->_Voices[i];
+    if ( !v._InUse )
+      continue;
+
+    if ( v._HasHardwareSound && ma_sound_at_end(&v._Sound) )
+    {
+      _Impl->ReleaseVoiceHardware(v);
+      continue;
+    }
+
+    if ( !v._Loop )
+    {
+      v._RemainingDuration -= dt;
+      if ( v._RemainingDuration <= 0.0f )
+        _Impl->ReleaseVoiceHardware(v);
+    }
   }
 
-  ma_sound_group * targetGroup = ( res._Bus == AudioBus::Music ) ? &_Impl->_MusicGroup : &_Impl->_SfxGroup;
-  if( ma_sound_init_from_data_source( &_Impl->_Engine, &voice->_Buffer, 0, targetGroup, &voice->_Sound ) != MA_SUCCESS )
+  UpdateMusic(dt);
+}
+
+AudioStats AudioEngine::GetStats() const
+{
+  AudioStats stats;
+  stats._MaxVoices = kMaxVoices;
+  if ( !_Impl )
+    return stats;
+
+  uint32_t active = 0u;
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
   {
-    ma_audio_buffer_uninit( &voice->_Buffer );
-    return;
+    if ( _Impl->_Voices[i]._InUse )
+      ++active;
   }
 
-  voice->_InUse = true;
-  voice->_StartFrame = _Impl->_FrameCounter;
+  stats._ActiveVoices         = active;
+  stats._StolenVoicesTotal    = _Impl->_StolenVoicesTotal;
+  stats._CooldownSkippedTotal = _Impl->_CooldownSkippedTotal;
+  stats._MusicDeckAGain       = _Impl->_MusicDecks[0]._Gain;
+  stats._MusicDeckBGain       = _Impl->_MusicDecks[1]._Gain;
 
-  ma_sound_set_spatialization_enabled( &voice->_Sound, MA_TRUE );
-  ma_sound_set_position( &voice->_Sound, iWorldPos.x, iWorldPos.y, iWorldPos.z );
-  ma_sound_set_min_distance( &voice->_Sound, std::max( 0.1f, iMinDistance ) );
-  ma_sound_set_max_distance( &voice->_Sound, std::max( iMinDistance + 0.1f, iMaxDistance ) );
-  ma_sound_set_attenuation_model( &voice->_Sound, ma_attenuation_model_inverse );
-  ma_sound_set_volume( &voice->_Sound, std::clamp( iVolume, 0.0f, 2.0f ) );
-  ma_sound_set_pitch( &voice->_Sound, std::clamp( iPitch, 0.1f, 4.0f ) );
-  ma_sound_start( &voice->_Sound );
+  const MusicDeck & activeDeck = _Impl->_MusicDecks[_Impl->_ActiveMusicDeck];
+  if ( activeDeck._Active )
+    stats._ActiveMusicId = activeDeck._SoundId;
+
+  return stats;
 }
 
 void AudioEngine::StopAllSounds()
 {
-  if( !_Impl || !_Impl->_Initialized )
-  {
+  if ( !_Impl )
     return;
-  }
 
-  for( size_t i = 0; i < MAX_VOICES; ++i )
-  {
-    if( _Impl->_Voices[i]._InUse )
-    {
-      ma_sound_stop( &_Impl->_Voices[i]._Sound );
-      ma_sound_uninit( &_Impl->_Voices[i]._Sound );
-      ma_audio_buffer_uninit( &_Impl->_Voices[i]._Buffer );
-      _Impl->_Voices[i]._InUse = false;
-    }
-  }
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
+    _Impl->ReleaseVoiceHardware(_Impl->_Voices[i]);
 }
 
 } // namespace RTRT

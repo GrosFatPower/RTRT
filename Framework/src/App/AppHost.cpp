@@ -331,7 +331,9 @@ bool AppHost::InitializeVulkanBackend()
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO & io = ImGui::GetIO();
+#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+#endif
     ImGui::StyleColorsDark();
 
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN

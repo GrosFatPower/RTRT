@@ -38,14 +38,29 @@ void Extractor::Extract( World::EntityWorld & ioWorld,
       continue;
 
     const World::SkinInstanceComponent * skin = ioWorld.GetSkinInstance(entity);
+    const World::LodGroupComponent     * lod  = ioWorld.GetComponent<World::LodGroupComponent>(entity);
+
+    Core::MeshHandle activeMesh = rend->_Mesh;
+    bool             isVisible  = rend->_Visible;
+    if ( lod && ( lod->_LevelCount > 0u ) )
+    {
+      if ( lod->_DistanceCulled )
+      {
+        isVisible = false;
+      }
+      else if ( ( lod->_ActiveLevel < lod->_LevelCount ) && lod->_Meshes[lod->_ActiveLevel].IsValid() )
+      {
+        activeMesh = lod->_Meshes[lod->_ActiveLevel];
+      }
+    }
 
     InstanceDelta delta;
     delta._Entity               = entity;
-    delta._Mesh                 = rend->_Mesh;
+    delta._Mesh                 = activeMesh;
     delta._Material             = rend->_Material;
     delta._WorldMatrix          = tr->_WorldMatrix;
     delta._PrevWorldMatrix      = tr->_PrevWorldMatrix;
-    delta._Visible              = rend->_Visible;
+    delta._Visible              = isVisible;
     delta._CastShadow           = rend->_CastShadow;
     delta._ReceivesDecals       = rend->_ReceivesDecals;
     delta._RayTraceMask         = rend->_RayTraceMask;

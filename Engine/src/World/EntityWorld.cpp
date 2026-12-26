@@ -197,6 +197,38 @@ void EntityWorld::RegisterBuiltInPools()
     oComp._BurstFired      = false;
   };
   RegisterComponentPool<ParticleEmitterComponent>("particleEmitter", std::move(emitterHooks));
+
+  ComponentHooks<LodGroupComponent> lodHooks;
+  lodHooks._Serialize = []( const LodGroupComponent & iComp, JsonArchiveWriter & ioW )
+  {
+    ioW.WriteUInt32("levelCount", iComp._LevelCount);
+    ioW.WriteFloat("maxDrawDistance", iComp._MaxDrawDistance);
+    ioW.WriteInt("forcedLevel", iComp._ForcedLevel);
+    for ( uint32_t i = 0u; i < LodGroupComponent::kMaxLevels; ++i )
+    {
+      const std::string uriKey  = "uri" + std::to_string(i);
+      const std::string distKey = "dist" + std::to_string(i);
+      ioW.WriteString(uriKey.c_str(), iComp._MeshUris[i]);
+      ioW.WriteFloat(distKey.c_str(), iComp._MaxDistances[i]);
+    }
+  };
+  lodHooks._Deserialize = []( LodGroupComponent & oComp, const JsonArchiveReader & iR )
+  {
+    oComp._LevelCount      = std::min(iR.ReadUInt32("levelCount", 0u), LodGroupComponent::kMaxLevels);
+    oComp._MaxDrawDistance = iR.ReadFloat("maxDrawDistance", 0.0f);
+    oComp._ForcedLevel     = iR.ReadInt("forcedLevel", -1);
+    for ( uint32_t i = 0u; i < LodGroupComponent::kMaxLevels; ++i )
+    {
+      const std::string uriKey  = "uri" + std::to_string(i);
+      const std::string distKey = "dist" + std::to_string(i);
+      oComp._MeshUris[i]     = iR.ReadString(uriKey.c_str(), "");
+      oComp._MaxDistances[i] = iR.ReadFloat(distKey.c_str(), oComp._MaxDistances[i]);
+      oComp._Meshes[i]       = Core::MeshHandle::Invalid();
+    }
+    oComp._ActiveLevel    = 0u;
+    oComp._DistanceCulled = false;
+  };
+  RegisterComponentPool<LodGroupComponent>("lodGroup", std::move(lodHooks));
 }
 
 uint32_t EntityWorld::RegisterDestroyListener( EntityDestroyCallback iCallback )
@@ -1158,6 +1190,86 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
 
     skin._SkinningDirty = false;
     _DirtyRenderables.insert(entity);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// UpdateLodGroups
+// Evaluates distance-based LOD transitions with +/- hysteresis band and marks
+// renderables dirty strictly when _ActiveLevel or _DistanceCulled changes.
+// ----------------------------------------------------------------------------
+void EntityWorld::UpdateLodGroups( const Vec3 & iViewerPos, float iHysteresisRatio )
+{
+  Core::SparseSet<LodGroupComponent, Core::EntityTag> * pool = TryGetPool<LodGroupComponent>();
+  if ( !pool || pool->Empty() )
+    return;
+
+  const float hyst = std::clamp(iHysteresisRatio, 0.0f, 0.45f);
+  const auto & handles = pool->Handles();
+  auto & data          = pool->Data();
+
+  for ( size_t idx = 0u; idx < handles.size(); ++idx )
+  {
+    const Core::EntityHandle entity = handles[idx];
+    LodGroupComponent & lod = data[idx];
+    if ( lod._LevelCount == 0u )
+      continue;
+
+    const uint32_t levelCount = std::min(lod._LevelCount, LodGroupComponent::kMaxLevels);
+    uint32_t nextLevel = std::min(lod._ActiveLevel, levelCount - 1u);
+    bool nextCulled = lod._DistanceCulled;
+
+    if ( lod._ForcedLevel >= 0 )
+    {
+      nextLevel  = std::min(static_cast<uint32_t>(lod._ForcedLevel), levelCount - 1u);
+      nextCulled = false;
+    }
+    else
+    {
+      const TransformComponent * tr = GetTransform(entity);
+      const Vec3 worldPos = tr ? Vec3(tr->_WorldMatrix[3]) : Vec3(0.0f);
+      const float dist = glm::length(worldPos - iViewerPos);
+
+      // Distance culling with hysteresis band around _MaxDrawDistance
+      if ( lod._MaxDrawDistance > 0.0f )
+      {
+        const float cullOutDist = lod._MaxDrawDistance * ( nextCulled ? ( 1.0f - hyst ) : ( 1.0f + hyst ) );
+        nextCulled = ( dist > cullOutDist );
+      }
+      else
+      {
+        nextCulled = false;
+      }
+
+      if ( !nextCulled )
+      {
+        // Step up (coarser) only when exceeding threshold * (1 + hyst)
+        while ( ( nextLevel + 1u ) < levelCount )
+        {
+          const float threshold = lod._MaxDistances[nextLevel] * ( 1.0f + hyst );
+          if ( dist > threshold )
+            ++nextLevel;
+          else
+            break;
+        }
+        // Step down (finer) only when falling below threshold * (1 - hyst)
+        while ( nextLevel > 0u )
+        {
+          const float threshold = lod._MaxDistances[nextLevel - 1u] * ( 1.0f - hyst );
+          if ( dist < threshold )
+            --nextLevel;
+          else
+            break;
+        }
+      }
+    }
+
+    if ( ( nextLevel != lod._ActiveLevel ) || ( nextCulled != lod._DistanceCulled ) )
+    {
+      lod._ActiveLevel    = nextLevel;
+      lod._DistanceCulled = nextCulled;
+      MarkRenderableDirty(entity);
+    }
   }
 }
 

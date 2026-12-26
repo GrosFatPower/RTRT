@@ -253,7 +253,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _World.Clear();
   _Assets.Clear();
   _Extractor.ResetLegacyMapping();
-  _SceneEditor.SetSelectedEntity(Core::EntityHandle::Invalid());
+  _EditorWorkspace.SceneEd().SetSelectedEntity(Core::EntityHandle::Invalid());
   _LmbPickArmed = false;
 
   if ( _SoftRasterizer )
@@ -314,6 +314,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
 
   _NeedFullAccelBuild = false;
   _NeedTlasUpdate     = false;
+  _EditorWorkspace.CaptureBaseline(_World, _Assets);
   _StatusMessage      = "Loaded: " + std::filesystem::path(resolvedPath).filename().string();
   return true;
 }
@@ -1050,14 +1051,14 @@ void VulkanRenderLabApp::ProcessViewportPicking(
     _LmbPickArmed = false;
     const Vec2 clickPos(io.MousePos.x, io.MousePos.y);
     const Core::EntityHandle picked = PickEntityAtScreenPos(clickPos, iViewportPos, iViewportSize);
-    _SceneEditor.SetSelectedEntity(picked);
+    _EditorWorkspace.SceneEd().SetSelectedEntity(picked);
   }
 }
 
 void VulkanRenderLabApp::CollectSelectedGpuInstances( std::vector<uint32_t> & oInstances ) const
 {
   oInstances.clear();
-  const Core::EntityHandle root = _SceneEditor.GetSelectedEntity();
+  const Core::EntityHandle root = _EditorWorkspace.SceneEd().GetSelectedEntity();
   if ( !root.IsValid() || !_World.IsAlive(root) )
     return;
 
@@ -1144,7 +1145,12 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   _World.SnapshotPreviousTransforms();
   _World.UpdateAnimations(iDeltaTime, _Assets);
   _World.UpdateTransformHierarchy();
+  _World.UpdateLodGroups(_Camera.GetPos());
   _World.UpdateSkinning(_Assets, _SoftScene != nullptr);
+
+  _EditorWorkspace.Telemetry().RecordFrame(
+    _LastDeltaTime * 1000.0f,
+    ( _ActivePipeline == ActivePipeline::HybridDeferred ) ? _Deferred.GetLastPassTimings() : std::vector<Gpu::PassTiming>{});
 
   Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
@@ -1296,6 +1302,12 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       ImGui::MenuItem("Animation", nullptr, &_ShowAnimationPanel);
       ImGui::Separator();
       ImGui::MenuItem("Scene Hierarchy & Inspector", nullptr, &_ShowEditorPanels);
+      bool showGreybox = _EditorWorkspace.SceneEd().GetShowGreyboxPalette();
+      if ( ImGui::MenuItem("Greybox Brush Palette", nullptr, &showGreybox) )
+        _EditorWorkspace.SceneEd().SetShowGreyboxPalette(showGreybox);
+      ImGui::MenuItem("Particle Editor (.vfx.json)", nullptr, &_EditorWorkspace._ShowParticleEd);
+      ImGui::MenuItem("Animation Editor (Sockets/Events)", nullptr, &_EditorWorkspace._ShowAnimationEd);
+      ImGui::MenuItem("Debug Telemetry (F3)", nullptr, &_EditorWorkspace._ShowTelemetry);
       ImGui::EndMenu();
     }
 
@@ -1551,7 +1563,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
 
   // Reusable Framework Editor Panels (Materials, Background, Lights, Camera, Animation)
   Framework::EditorPanelFlags panelFlags;
-  Core::EntityHandle selectedEntity = _SceneEditor.GetSelectedEntity();
+  Core::EntityHandle selectedEntity = _EditorWorkspace.SceneEd().GetSelectedEntity();
 
   panelFlags.Merge(_EditorPanels.DrawMaterialsPanel(_ShowMaterialsPanel, _World, _Assets, selectedEntity));
   panelFlags.Merge(_EditorPanels.DrawBackgroundPanel(_ShowBackgroundPanel, _BgState));
@@ -1559,8 +1571,8 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
   panelFlags.Merge(_EditorPanels.DrawCameraPanel(_ShowCameraPanel, _Camera, _CamState));
   panelFlags.Merge(_EditorPanels.DrawAnimationPanel(_ShowAnimationPanel, _World, _Assets, _AnimState));
 
-  if ( selectedEntity != _SceneEditor.GetSelectedEntity() )
-    _SceneEditor.SetSelectedEntity(selectedEntity);
+  if ( selectedEntity != _EditorWorkspace.SceneEd().GetSelectedEntity() )
+    _EditorWorkspace.SceneEd().SetSelectedEntity(selectedEntity);
 
   if ( panelFlags._TransparencyChanged )
     _NeedTlasUpdate = true;
@@ -1571,10 +1583,12 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     _SoftSceneDirty = true;
   }
 
-  // Reusable SceneEditor panels (Hierarchy & Inspector)
-  if ( _ShowEditorPanels )
+  // Unified EditorWorkspace (dockspace already drawn above; sync visibility flags & hotkeys)
+  _EditorWorkspace._ShowDockspace   = false;
+  _EditorWorkspace._ShowSceneEditor = _ShowEditorPanels;
+  const Framework::SceneEditorResult edRes = _EditorWorkspace.DrawWorkspace(_World, _Assets, nullptr, _LastDeltaTime);
+  if ( _ShowEditorPanels || _EditorWorkspace.SceneEd().GetShowGreyboxPalette() )
   {
-    const Framework::SceneEditorResult edRes = _SceneEditor.DrawPanels(_World, _Assets);
     if ( edRes._WorldLoaded )
     {
       SyncLoadedCameraAndLights();
@@ -1608,17 +1622,17 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
 
     if ( lctrlDown )
     {
-      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Scale);
+      _EditorWorkspace.SceneEd().SetGizmoOperation(Framework::GizmoOperation::Scale);
       _GizmoModifierActive = true;
     }
     else if ( lshiftDown )
     {
-      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Rotate);
+      _EditorWorkspace.SceneEd().SetGizmoOperation(Framework::GizmoOperation::Rotate);
       _GizmoModifierActive = true;
     }
     else if ( _GizmoModifierActive )
     {
-      _SceneEditor.SetGizmoOperation(Framework::GizmoOperation::Translate);
+      _EditorWorkspace.SceneEd().SetGizmoOperation(Framework::GizmoOperation::Translate);
       _GizmoModifierActive = false;
     }
   }
@@ -1636,7 +1650,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
   _Camera.ComputeLookAtMatrix(view);
   _Camera.ComputeProjMatrix(aspect, proj);
 
-  if ( _SceneEditor.DrawGizmo(_World, view, proj, vpPos, vpSize, _Camera.IsOrthographic()) )
+  if ( _EditorWorkspace.SceneEd().DrawGizmo(_World, view, proj, vpPos, vpSize, _Camera.IsOrthographic()) )
   {
     _NeedTlasUpdate = true;
     _SoftSceneDirty = true;

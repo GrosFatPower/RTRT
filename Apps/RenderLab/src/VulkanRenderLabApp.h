@@ -4,6 +4,7 @@
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/App/AppHost.h>
 #include <RTRT/Framework/Editor/EditorPanels.h>
+#include <RTRT/Framework/Editor/EditorWorkspace.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/Render/DeferredPipeline.h>
 #include <RTRT/Render/DlssUpscaler.h>
@@ -169,7 +170,7 @@ private:
   Gpu::Format                   _PendingShotFormat     = Gpu::Format::RGBA8Unorm;
 
   // Reusable Framework Editor panels & UI state
-  Framework::SceneEditor           _SceneEditor;
+  Framework::EditorWorkspace       _EditorWorkspace;
   Framework::EditorPanels          _EditorPanels;
   Framework::BackgroundPanelState  _BgState;
   Framework::CameraPanelState      _CamState;

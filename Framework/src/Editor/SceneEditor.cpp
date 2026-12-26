@@ -1,5 +1,12 @@
 #include <RTRT/Framework/Editor/SceneEditor.h>
+#include <RTRT/Framework/Audio/AudioSourceComponent.h>
 
+#include <RTRT/AI/FlowField2D.h>
+#include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/MeshSimplifier.h>
+#include <RTRT/Physics/PhysicsComponents.h>
+#include <RTRT/Physics/PhysicsWorld.h>
+#include <RTRT/Render/DebugDrawPass.h>
 #include <RTRT/World/Serializer.h>
 
 #include "imgui.h"
@@ -46,12 +53,226 @@ void DecomposeLocalMatrix( const Mat4x4 & iMat, Vec3 & oPos, Vec4 & oRot, Vec3 &
   oRot = Vec4(q.x, q.y, q.z, q.w);
 }
 
+std::string MeshKeyForLod( const Assets::Mesh & iMesh )
+{
+  return !iMesh._SourcePath.empty() ? iMesh._SourcePath : iMesh._Name;
+}
+
 } // namespace
+
+// ----------------------------------------------------------------------------
+// Selection, Custom Inspectors & Duplicate
+// ----------------------------------------------------------------------------
+void SceneEditor::RegisterCustomInspector( const std::string & iPoolName, CustomInspectorFn iFn )
+{
+  if ( !iPoolName.empty() && iFn )
+    _CustomInspectors[iPoolName] = std::move(iFn);
+}
+
+void SceneEditor::SetSelectedEntity( Core::EntityHandle iEntity )
+{
+  _SelectedEntity = iEntity;
+  _SelectedEntities.clear();
+  if ( iEntity.IsValid() )
+    _SelectedEntities.push_back(iEntity);
+}
+
+void SceneEditor::EmitFlowFieldDebug( Render::DebugDrawPass & ioDebugDraw ) const
+{
+  if ( _FlowField && _FlowField->IsValid() )
+    _FlowField->EmitDebugPrimitives(ioDebugDraw, 1u);
+}
+
+Core::EntityHandle SceneEditor::DuplicateSelected( World::EntityWorld & ioWorld, Assets::Registry & ioAssets )
+{
+  if ( !_SelectedEntity.IsValid() || !ioWorld.IsAlive(_SelectedEntity) )
+    return Core::EntityHandle::Invalid();
+
+  const World::TagComponent * srcTag = ioWorld.GetTag(_SelectedEntity);
+  const std::string baseName = ( srcTag && !srcTag->_Name.empty() ) ? srcTag->_Name : "Entity";
+  const Core::EntityHandle dup = ioWorld.CreateEntity(baseName + "_Copy");
+
+  if ( const World::TransformComponent * srcTr = ioWorld.GetTransform(_SelectedEntity) )
+  {
+    if ( World::TransformComponent * dstTr = ioWorld.GetTransform(dup) )
+    {
+      dstTr->_LocalPos   = srcTr->_LocalPos + Vec3(1.0f, 0.0f, 0.0f);
+      dstTr->_LocalRot   = srcTr->_LocalRot;
+      dstTr->_LocalScale = srcTr->_LocalScale;
+      dstTr->_Dirty      = true;
+    }
+    if ( srcTr->_Parent.IsValid() )
+      ioWorld.SetParent(dup, srcTr->_Parent);
+  }
+
+  if ( const World::RenderableComponent * srcRend = ioWorld.GetRenderable(_SelectedEntity) )
+    ioWorld.AddRenderable(dup, *srcRend);
+  if ( const World::LightComponent * srcLight = ioWorld.GetLight(_SelectedEntity) )
+    ioWorld.AddLight(dup, *srcLight);
+  if ( const World::CameraComponent * srcCam = ioWorld.GetCamera(_SelectedEntity) )
+    ioWorld.AddCamera(dup, *srcCam);
+  if ( const World::WaterSurfaceComponent * srcWater = ioWorld.GetWaterSurface(_SelectedEntity) )
+    ioWorld.AddWaterSurface(dup, *srcWater);
+
+  if ( const World::GreyboxBrushComponent * srcBrush = ioWorld.GetComponent<World::GreyboxBrushComponent>(_SelectedEntity) )
+  {
+    ioWorld.AddComponent<World::GreyboxBrushComponent>(dup, *srcBrush);
+    Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(ioWorld, ioAssets, dup);
+  }
+  if ( const World::LodGroupComponent * srcLod = ioWorld.GetComponent<World::LodGroupComponent>(_SelectedEntity) )
+    ioWorld.AddComponent<World::LodGroupComponent>(dup, *srcLod);
+  if ( const Physics::ColliderComponent * srcCol = ioWorld.GetComponent<Physics::ColliderComponent>(_SelectedEntity) )
+  {
+    Physics::ColliderComponent copy = *srcCol;
+    copy._RuntimeBody = Physics::BodyId{};
+    copy._Dirty       = true;
+    ioWorld.AddComponent<Physics::ColliderComponent>(dup, copy);
+  }
+  if ( const AudioSourceComponent * srcAudio = ioWorld.GetComponent<AudioSourceComponent>(_SelectedEntity) )
+    ioWorld.AddComponent<AudioSourceComponent>(dup, *srcAudio);
+
+  ioWorld.UpdateTransformHierarchy();
+  SetSelectedEntity(dup);
+  return dup;
+}
+
+Core::EntityHandle SceneEditor::SpawnGreyboxEntity( World::EntityWorld & ioWorld,
+                                                    Assets::Registry & ioAssets,
+                                                    World::GreyboxShapeType iShape,
+                                                    const char * iLabel )
+{
+  const Core::EntityHandle entity = ioWorld.CreateEntity(std::string("Greybox_") + iLabel + "_" + std::to_string(ioWorld.EntityCount()));
+  if ( World::TransformComponent * tr = ioWorld.GetTransform(entity) )
+  {
+    tr->_LocalPos = _BrushSpawnPos;
+    tr->_Dirty    = true;
+  }
+
+  World::GreyboxBrushComponent brush;
+  brush._Shape        = iShape;
+  brush._AutoCollider = true;
+  switch ( iShape )
+  {
+  case World::GreyboxShapeType::Box:
+    brush._Dimensions = Vec3(4.0f, 2.0f, 4.0f);
+    break;
+  case World::GreyboxShapeType::Ramp:
+    brush._Dimensions = Vec3(4.0f, 2.5f, 6.0f);
+    break;
+  case World::GreyboxShapeType::Stairs:
+    brush._Dimensions = Vec3(3.0f, 2.0f, 5.0f);
+    brush._StepCount  = 8u;
+    break;
+  case World::GreyboxShapeType::Cylinder:
+    brush._Dimensions = Vec3(2.0f, 4.0f, 2.0f);
+    brush._Sides      = 24u;
+    break;
+  case World::GreyboxShapeType::Arch:
+    brush._Dimensions        = Vec3(5.0f, 4.0f, 1.5f);
+    brush._ArchOpeningWidth  = 2.6f;
+    brush._ArchOpeningHeight = 3.0f;
+    brush._Sides             = 16u;
+    break;
+  }
+
+  ioWorld.AddComponent<World::GreyboxBrushComponent>(entity, brush);
+  Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(ioWorld, ioAssets, entity);
+  ioWorld.UpdateTransformHierarchy();
+  SetSelectedEntity(entity);
+  return entity;
+}
+
+// ----------------------------------------------------------------------------
+// DrawGreyboxPalette
+// ----------------------------------------------------------------------------
+SceneEditorResult SceneEditor::DrawGreyboxPalette( World::EntityWorld & ioWorld, Assets::Registry & ioAssets )
+{
+  SceneEditorResult result;
+  if ( !_ShowGreyboxPalette )
+    return result;
+
+  if ( ImGui::Begin("Greybox Brush Palette", &_ShowGreyboxPalette) )
+  {
+    ImGui::DragFloat3("Spawn Pos", &_BrushSpawnPos.x, 0.25f);
+    ImGui::Separator();
+
+    auto spawnBtn = [&]( const char * iLabel, World::GreyboxShapeType iShape )
+    {
+      if ( ImGui::Button(iLabel, ImVec2(120.0f, 0.0f)) )
+      {
+        SpawnGreyboxEntity(ioWorld, ioAssets, iShape, iLabel);
+        result._WorldModified  = true;
+        result._AssetsModified = true;
+        result._PhysicsDirty   = true;
+      }
+    };
+
+    spawnBtn("Box", World::GreyboxShapeType::Box);
+    ImGui::SameLine();
+    spawnBtn("Ramp", World::GreyboxShapeType::Ramp);
+
+    spawnBtn("Stairs", World::GreyboxShapeType::Stairs);
+    ImGui::SameLine();
+    spawnBtn("Cylinder", World::GreyboxShapeType::Cylinder);
+
+    spawnBtn("Arch", World::GreyboxShapeType::Arch);
+
+    if ( _FlowField && _PhysicsWorld )
+    {
+      ImGui::Separator();
+      DrawFlowFieldSection(ioWorld, result);
+    }
+  }
+  ImGui::End();
+  return result;
+}
+
+void SceneEditor::DrawFlowFieldSection( World::EntityWorld & /*ioWorld*/, SceneEditorResult & ioResult )
+{
+  if ( !_FlowField || !_PhysicsWorld )
+    return;
+
+  if ( ImGui::CollapsingHeader("Flow-Field Baker", ImGuiTreeNodeFlags_DefaultOpen) )
+  {
+    ImGui::DragFloat3("Bounds Min", &_FlowBoundsMin.x, 0.5f);
+    ImGui::DragFloat3("Bounds Max", &_FlowBoundsMax.x, 0.5f);
+    ImGui::DragFloat3("Goal Pos", &_FlowGoal.x, 0.25f);
+    ImGui::SliderFloat("Cell Size (m)", &_FlowCellSize, 0.5f, 4.0f);
+
+    if ( ImGui::Button("Bake & Solve FlowField") )
+    {
+      AABB<Vec3> bounds;
+      bounds.Insert(_FlowBoundsMin);
+      bounds.Insert(_FlowBoundsMax);
+
+      AI::FlowBakeSettings settings;
+      settings._CellSize = _FlowCellSize;
+      if ( _FlowField->BakeFromPhysics(*_PhysicsWorld, bounds, settings) )
+      {
+        _FlowField->SolveToTarget(_FlowGoal);
+        ioResult._FlowFieldBaked = true;
+        _StatusMessage = "Baked FlowField " + std::to_string(_FlowField->GetWidth()) + "x" + std::to_string(_FlowField->GetHeight());
+      }
+      else
+      {
+        _StatusMessage = "FlowField bake failed.";
+      }
+    }
+
+    if ( _FlowField->IsValid() )
+    {
+      ImGui::TextDisabled("Grid: %ux%u | Walkable: %u cells",
+                          _FlowField->GetWidth(),
+                          _FlowField->GetHeight(),
+                          _FlowField->CountWalkableCells());
+    }
+  }
+}
 
 // ----------------------------------------------------------------------------
 // DrawHierarchyNode
 // ----------------------------------------------------------------------------
-void SceneEditor::DrawHierarchyNode( Core::EntityHandle iEntity, World::EntityWorld & ioWorld, SceneEditorResult & ioResult )
+void SceneEditor::DrawHierarchyNode( Core::EntityHandle iEntity, World::EntityWorld & ioWorld, Assets::Registry & ioAssets, SceneEditorResult & ioResult )
 {
   const World::TagComponent * tag = ioWorld.GetTag(iEntity);
   const std::string label = ( tag && !tag->_Name.empty() )
@@ -62,12 +283,29 @@ void SceneEditor::DrawHierarchyNode( Core::EntityHandle iEntity, World::EntityWo
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
   if ( children.empty() )
     flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-  if ( _SelectedEntity == iEntity )
+
+  const bool isSelected = ( _SelectedEntity == iEntity )
+    || ( std::find(_SelectedEntities.begin(), _SelectedEntities.end(), iEntity) != _SelectedEntities.end() );
+  if ( isSelected )
     flags |= ImGuiTreeNodeFlags_Selected;
 
   const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
   if ( ImGui::IsItemClicked() )
-    _SelectedEntity = iEntity;
+  {
+    if ( ImGui::GetIO().KeyCtrl )
+    {
+      auto it = std::find(_SelectedEntities.begin(), _SelectedEntities.end(), iEntity);
+      if ( it != _SelectedEntities.end() )
+        _SelectedEntities.erase(it);
+      else
+        _SelectedEntities.push_back(iEntity);
+      _SelectedEntity = iEntity;
+    }
+    else
+    {
+      SetSelectedEntity(iEntity);
+    }
+  }
 
   if ( ImGui::BeginPopupContextItem() )
   {
@@ -75,15 +313,23 @@ void SceneEditor::DrawHierarchyNode( Core::EntityHandle iEntity, World::EntityWo
     {
       const Core::EntityHandle child = ioWorld.CreateEntity("NewChild");
       ioWorld.SetParent(child, iEntity);
-      _SelectedEntity         = child;
+      SetSelectedEntity(child);
       ioResult._WorldModified = true;
+    }
+    if ( ImGui::MenuItem("Duplicate") )
+    {
+      SetSelectedEntity(iEntity);
+      DuplicateSelected(ioWorld, ioAssets);
+      ioResult._WorldModified = true;
+      ioResult._PhysicsDirty  = true;
     }
     if ( ImGui::MenuItem("Delete Entity") )
     {
       if ( _SelectedEntity == iEntity )
-        _SelectedEntity = Core::EntityHandle::Invalid();
+        SetSelectedEntity(Core::EntityHandle::Invalid());
       ioWorld.DestroyEntity(iEntity);
       ioResult._WorldModified = true;
+      ioResult._PhysicsDirty  = true;
       ImGui::EndPopup();
       if ( open && !children.empty() )
         ImGui::TreePop();
@@ -95,7 +341,7 @@ void SceneEditor::DrawHierarchyNode( Core::EntityHandle iEntity, World::EntityWo
   if ( open && !children.empty() )
   {
     for ( Core::EntityHandle child : children )
-      DrawHierarchyNode(child, ioWorld, ioResult);
+      DrawHierarchyNode(child, ioWorld, ioAssets, ioResult);
     ImGui::TreePop();
   }
 }
@@ -160,6 +406,7 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
         ioWorld.MarkTransformDirty(_SelectedEntity);
         ioWorld.MarkLightsDirty();
         ioResult._WorldModified = true;
+        ioResult._PhysicsDirty  = true;
       }
     }
   }
@@ -172,6 +419,7 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
       bool changed = false;
       changed |= ImGui::Checkbox("Visible", &rend->_Visible);
       changed |= ImGui::Checkbox("Cast Shadow", &rend->_CastShadow);
+      changed |= ImGui::Checkbox("Receives Decals", &rend->_ReceivesDecals);
 
       if ( const Assets::Mesh * mesh = ioAssets.GetMesh(rend->_Mesh) )
         ImGui::Text("Mesh: %s (%zu tris)", mesh->_Name.c_str(), mesh->TriangleCount());
@@ -198,6 +446,192 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
         ioWorld.MarkRenderableDirty(_SelectedEntity);
         ioResult._WorldModified = true;
       }
+    }
+  }
+
+  // Greybox Brush
+  if ( World::GreyboxBrushComponent * brush = ioWorld.GetComponent<World::GreyboxBrushComponent>(_SelectedEntity) )
+  {
+    if ( ImGui::CollapsingHeader("Greybox Brush", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      bool changed = false;
+      const char * shapeNames[] = { "Box", "Ramp", "Stairs", "Cylinder", "Arch" };
+      int shapeIdx = static_cast<int>(brush->_Shape);
+      if ( ImGui::Combo("Shape", &shapeIdx, shapeNames, 5) )
+      {
+        brush->_Shape = static_cast<World::GreyboxShapeType>(shapeIdx);
+        changed = true;
+      }
+      changed |= ImGui::DragFloat3("Dimensions", &brush->_Dimensions.x, 0.1f, 0.1f, 200.0f);
+      if ( brush->_Shape == World::GreyboxShapeType::Stairs )
+      {
+        int steps = static_cast<int>(brush->_StepCount);
+        if ( ImGui::SliderInt("Step Count", &steps, 2, 64) )
+        {
+          brush->_StepCount = static_cast<uint32_t>(steps);
+          changed = true;
+        }
+      }
+      if ( ( brush->_Shape == World::GreyboxShapeType::Cylinder ) || ( brush->_Shape == World::GreyboxShapeType::Arch ) )
+      {
+        int sides = static_cast<int>(brush->_Sides);
+        if ( ImGui::SliderInt("Sides", &sides, 6, 64) )
+        {
+          brush->_Sides = static_cast<uint32_t>(sides);
+          changed = true;
+        }
+      }
+      if ( brush->_Shape == World::GreyboxShapeType::Arch )
+      {
+        changed |= ImGui::DragFloat("Opening Width", &brush->_ArchOpeningWidth, 0.05f, 0.2f, 100.0f);
+        changed |= ImGui::DragFloat("Opening Height", &brush->_ArchOpeningHeight, 0.05f, 0.2f, 100.0f);
+      }
+      changed |= ImGui::ColorEdit3("Grid Color", &brush->_GridColor.x);
+      changed |= ImGui::Checkbox("Auto Collider", &brush->_AutoCollider);
+
+      if ( changed )
+      {
+        Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(ioWorld, ioAssets, _SelectedEntity);
+        ioResult._WorldModified  = true;
+        ioResult._AssetsModified = true;
+        ioResult._PhysicsDirty   = true;
+      }
+    }
+  }
+
+  // LodGroupComponent (with 1-click QEM LOD Chain Generator & Forced Preview)
+  if ( World::LodGroupComponent * lod = ioWorld.GetComponent<World::LodGroupComponent>(_SelectedEntity) )
+  {
+    if ( ImGui::CollapsingHeader("LOD Group", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      bool changed = false;
+      if ( ImGui::Button("Generate QEM LOD Chain (50% / 25%)") )
+      {
+        if ( const World::RenderableComponent * rend = ioWorld.GetRenderable(_SelectedEntity) )
+        {
+          if ( rend->_Mesh.IsValid() )
+          {
+            const std::vector<Core::MeshHandle> chain = Assets::MeshSimplifier::GenerateLodChain(
+              ioAssets, rend->_Mesh, { 0.5f, 0.25f });
+            lod->_LevelCount = static_cast<uint32_t>(std::min<size_t>(chain.size(), World::LodGroupComponent::kMaxLevels));
+            for ( uint32_t i = 0u; i < lod->_LevelCount; ++i )
+            {
+              lod->_Meshes[i] = chain[i];
+              if ( const Assets::Mesh * m = ioAssets.GetMesh(chain[i]) )
+                lod->_MeshUris[i] = MeshKeyForLod(*m);
+            }
+            ioAssets.MarkMeshDirty(rend->_Mesh);
+            ioWorld.MarkRenderableDirty(_SelectedEntity);
+            ioResult._WorldModified  = true;
+            ioResult._AssetsModified = true;
+          }
+        }
+      }
+
+      const char * previewLabels[] = { "Auto", "LOD 0", "LOD 1", "LOD 2", "LOD 3" };
+      int forcedCombo = std::clamp(lod->_ForcedLevel + 1, 0, 4);
+      if ( ImGui::Combo("Preview Override", &forcedCombo, previewLabels, 5) )
+      {
+        lod->_ForcedLevel = forcedCombo - 1;
+        changed = true;
+      }
+      changed |= ImGui::DragFloat("Max Draw Distance", &lod->_MaxDrawDistance, 1.0f, 0.0f, 5000.0f);
+
+      const uint32_t count = std::min(lod->_LevelCount, World::LodGroupComponent::kMaxLevels);
+      for ( uint32_t i = 0u; i < count; ++i )
+      {
+        ImGui::PushID(static_cast<int>(i));
+        const Assets::Mesh * m = ioAssets.GetMesh(lod->_Meshes[i]);
+        const size_t tris = m ? m->TriangleCount() : 0u;
+        const bool active = ( lod->_ActiveLevel == i ) && !lod->_DistanceCulled;
+        ImGui::Text("%sLOD%u: %zu tris", active ? "* " : "  ", i, tris);
+        ImGui::SameLine();
+        changed |= ImGui::DragFloat("Max Dist", &lod->_MaxDistances[i], 0.5f, 1.0f, 2000.0f);
+        ImGui::PopID();
+      }
+
+      if ( changed )
+      {
+        ioWorld.MarkRenderableDirty(_SelectedEntity);
+        ioResult._WorldModified = true;
+      }
+    }
+  }
+
+  // ColliderComponent
+  if ( Physics::ColliderComponent * col = ioWorld.GetComponent<Physics::ColliderComponent>(_SelectedEntity) )
+  {
+    if ( ImGui::CollapsingHeader("Collider", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      bool changed = false;
+      const char * motionNames[] = { "Static", "Kinematic", "Dynamic" };
+      int motionIdx = static_cast<int>(col->_MotionType);
+      if ( ImGui::Combo("Motion Type", &motionIdx, motionNames, 3) )
+      {
+        col->_MotionType = static_cast<Physics::MotionType>(motionIdx);
+        changed = true;
+      }
+
+      const char * shapeNames[] = { "Box", "Sphere", "Capsule", "StaticMesh", "ConvexHull", "AutoStaticMesh" };
+      int shapeIdx = static_cast<int>(col->_ShapeType);
+      if ( ImGui::Combo("Shape Type", &shapeIdx, shapeNames, 6) )
+      {
+        col->_ShapeType = static_cast<Physics::ShapeType>(shapeIdx);
+        changed = true;
+      }
+
+      changed |= ImGui::Checkbox("Is Trigger", &col->_IsTrigger);
+      changed |= ImGui::DragFloat3("Local Offset", &col->_LocalOffset.x, 0.05f);
+      if ( col->_ShapeType == Physics::ShapeType::Box )
+        changed |= ImGui::DragFloat3("Half Extents", &col->_HalfExtents.x, 0.05f, 0.01f, 500.0f);
+      if ( ( col->_ShapeType == Physics::ShapeType::Sphere ) || ( col->_ShapeType == Physics::ShapeType::Capsule ) )
+        changed |= ImGui::DragFloat("Radius", &col->_Radius, 0.02f, 0.01f, 100.0f);
+      if ( col->_ShapeType == Physics::ShapeType::Capsule )
+        changed |= ImGui::DragFloat("Half Height", &col->_HalfHeight, 0.02f, 0.01f, 100.0f);
+      changed |= ImGui::SliderFloat("Friction", &col->_Friction, 0.0f, 1.0f);
+      changed |= ImGui::SliderFloat("Restitution", &col->_Restitution, 0.0f, 1.0f);
+
+      if ( changed )
+      {
+        col->_Dirty = true;
+        ioResult._WorldModified = true;
+        ioResult._PhysicsDirty  = true;
+      }
+    }
+  }
+
+  // AudioSourceComponent
+  if ( AudioSourceComponent * aud = ioWorld.GetComponent<AudioSourceComponent>(_SelectedEntity) )
+  {
+    if ( ImGui::CollapsingHeader("Audio Source", ImGuiTreeNodeFlags_DefaultOpen) )
+    {
+      bool changed = false;
+      char idBuf[128] = {};
+      std::snprintf(idBuf, sizeof(idBuf), "%s", aud->_SoundId.c_str());
+      if ( ImGui::InputText("Sound ID", idBuf, sizeof(idBuf)) )
+      {
+        aud->_SoundId = idBuf;
+        changed = true;
+      }
+      changed |= ImGui::SliderFloat("Volume##Aud", &aud->_Volume, 0.0f, 2.0f);
+      changed |= ImGui::SliderFloat("Pitch##Aud", &aud->_Pitch, 0.1f, 4.0f);
+      changed |= ImGui::Checkbox("Spatial 3D", &aud->_Spatial3D);
+      if ( aud->_Spatial3D )
+      {
+        changed |= ImGui::DragFloat("Min Dist##Aud", &aud->_MinDistance, 0.1f, 0.1f, 100.0f);
+        changed |= ImGui::DragFloat("Max Dist##Aud", &aud->_MaxDistance, 0.5f, 0.5f, 500.0f);
+      }
+      const char * prioNames[] = { "Low", "Normal", "High", "Critical" };
+      int prioIdx = static_cast<int>(aud->_Priority);
+      if ( ImGui::Combo("Priority", &prioIdx, prioNames, 4) )
+      {
+        aud->_Priority = static_cast<AudioPriority>(prioIdx);
+        changed = true;
+      }
+      changed |= ImGui::Checkbox("Loop##Aud", &aud->_Loop);
+      changed |= ImGui::Checkbox("Play On Start", &aud->_PlayOnStart);
+      if ( changed )
+        ioResult._WorldModified = true;
     }
   }
 
@@ -258,6 +692,17 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
     }
   }
 
+  // Extensible Custom Game-Component Inspectors
+  for ( const auto & kv : _CustomInspectors )
+  {
+    const World::IComponentPool * pool = ioWorld.FindCustomPoolByName(kv.first);
+    if ( pool && pool->Has(_SelectedEntity) )
+    {
+      if ( kv.second(_SelectedEntity, ioWorld, ioAssets) )
+        ioResult._WorldModified = true;
+    }
+  }
+
   ImGui::Separator();
 
   // Add Component menu
@@ -280,6 +725,24 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
       ioWorld.AddWaterSurface(_SelectedEntity);
       ioResult._WorldModified = true;
     }
+    if ( !ioWorld.HasComponent<World::LodGroupComponent>(_SelectedEntity) && ImGui::MenuItem("LOD Group") )
+    {
+      ioWorld.AddComponent<World::LodGroupComponent>(_SelectedEntity);
+      ioResult._WorldModified = true;
+    }
+    if ( !ioWorld.HasComponent<Physics::ColliderComponent>(_SelectedEntity) && ImGui::MenuItem("Collider") )
+    {
+      ioWorld.AddComponent<Physics::ColliderComponent>(_SelectedEntity);
+      ioResult._WorldModified = true;
+      ioResult._PhysicsDirty  = true;
+    }
+    if ( !ioWorld.HasComponent<AudioSourceComponent>(_SelectedEntity) && ImGui::MenuItem("Audio Source") )
+    {
+      if ( !ioWorld.TryGetPool<AudioSourceComponent>() )
+        RegisterAudioSourceComponentPool(ioWorld);
+      ioWorld.AddComponent<AudioSourceComponent>(_SelectedEntity);
+      ioResult._WorldModified = true;
+    }
     ImGui::EndPopup();
   }
 
@@ -294,7 +757,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
   SceneEditorResult result;
 
   if ( _SelectedEntity.IsValid() && !ioWorld.IsAlive(_SelectedEntity) )
-    _SelectedEntity = Core::EntityHandle::Invalid();
+    SetSelectedEntity(Core::EntityHandle::Invalid());
 
   if ( _ShowHierarchy )
   {
@@ -302,8 +765,15 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
     {
       if ( ImGui::Button("+ Entity") )
       {
-        _SelectedEntity       = ioWorld.CreateEntity("Entity_" + std::to_string(ioWorld.EntityCount()));
+        SetSelectedEntity(ioWorld.CreateEntity("Entity_" + std::to_string(ioWorld.EntityCount())));
         result._WorldModified = true;
+      }
+      ImGui::SameLine();
+      if ( _SelectedEntity.IsValid() && ImGui::Button("Duplicate") )
+      {
+        DuplicateSelected(ioWorld, ioAssets);
+        result._WorldModified = true;
+        result._PhysicsDirty  = true;
       }
       ImGui::SameLine();
       if ( ImGui::Button("Save World") )
@@ -319,9 +789,10 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
       {
         if ( World::Serializer::LoadWorld(_WorldFilePath, ioWorld, ioAssets) )
         {
-          _SelectedEntity       = Core::EntityHandle::Invalid();
+          SetSelectedEntity(Core::EntityHandle::Invalid());
           result._WorldLoaded   = true;
           result._WorldModified = true;
+          result._PhysicsDirty  = true;
           _StatusMessage        = "Loaded " + _WorldFilePath;
         }
         else
@@ -347,8 +818,9 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
         const Core::EntityHandle root = World::Serializer::InstantiatePrefab(_PrefabFilePath, ioWorld, ioAssets);
         if ( root.IsValid() )
         {
-          _SelectedEntity       = root;
+          SetSelectedEntity(root);
           result._WorldModified = true;
+          result._PhysicsDirty  = true;
           _StatusMessage        = "Instantiated " + _PrefabFilePath;
         }
       }
@@ -364,7 +836,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
       if ( ImGui::RadioButton("S", &op, 2) ) _GizmoOp = GizmoOperation::Scale;
       ImGui::SameLine();
       ImGui::Checkbox("Snap", &_SnapEnabled);
-      ImGui::TextDisabled("Hold LCtrl: Scale | LShift: Rotate");
+      ImGui::TextDisabled("Ctrl+Z/Y: Undo/Redo | Ctrl+D: Duplicate | F5: Play");
 
       if ( !_StatusMessage.empty() )
         ImGui::TextDisabled("%s", _StatusMessage.c_str());
@@ -376,7 +848,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
       {
         const World::TransformComponent * tr = ioWorld.GetTransform(entity);
         if ( tr && !tr->_Parent.IsValid() )
-          DrawHierarchyNode(entity, ioWorld, result);
+          DrawHierarchyNode(entity, ioWorld, ioAssets, result);
       }
     }
     ImGui::End();
@@ -384,6 +856,15 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
 
   if ( _ShowInspector )
     DrawInspectorPanel(ioWorld, ioAssets, result);
+
+  if ( _ShowGreyboxPalette )
+  {
+    const SceneEditorResult palRes = DrawGreyboxPalette(ioWorld, ioAssets);
+    result._WorldModified  = result._WorldModified  || palRes._WorldModified;
+    result._AssetsModified = result._AssetsModified || palRes._AssetsModified;
+    result._PhysicsDirty   = result._PhysicsDirty   || palRes._PhysicsDirty;
+    result._FlowFieldBaked = result._FlowFieldBaked || palRes._FlowFieldBaked;
+  }
 
   return result;
 }
@@ -398,6 +879,8 @@ bool SceneEditor::DrawGizmo( World::EntityWorld & ioWorld,
                              const Vec2 & iViewportSize,
                              bool iOrthographic )
 {
+  _GizmoWasUsing = false;
+
   if ( !_GizmoEnabled || !_SelectedEntity.IsValid() || !ioWorld.IsAlive(_SelectedEntity) )
     return false;
 
@@ -417,9 +900,6 @@ bool SceneEditor::DrawGizmo( World::EntityWorld & ioWorld,
   ImGuizmo::SetOrthographic(iOrthographic);
   ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
   ImGuizmo::SetRect(iViewportPos.x, iViewportPos.y, iViewportSize.x, iViewportSize.y);
-  // Note: Do not gate on io.WantCaptureMouse because ImGuizmo itself calls
-  // ImGui::CaptureMouseFromApp() on hover, which would toggle Enable() on/off
-  // every other frame (causing visible blinking and missed clicks).
   const bool blockedByImGui =
     ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_AllowWhenBlockedByPopup) ||
     ImGui::IsAnyItemActive();
@@ -440,16 +920,16 @@ bool SceneEditor::DrawGizmo( World::EntityWorld & ioWorld,
     snapValues[0] = snapValues[1] = snapValues[2] = _ScaleSnap;
 
   Mat4x4 worldMat = tr->_WorldMatrix;
-  if ( !ImGuizmo::Manipulate(glm::value_ptr(iViewMatrix),
-                             glm::value_ptr(iProjMatrix),
-                             op,
-                             mode,
-                             glm::value_ptr(worldMat),
-                             nullptr,
-                             _SnapEnabled ? snapValues : nullptr) )
-  {
+  const bool manipulated = ImGuizmo::Manipulate(glm::value_ptr(iViewMatrix),
+                                                glm::value_ptr(iProjMatrix),
+                                                op,
+                                                mode,
+                                                glm::value_ptr(worldMat),
+                                                nullptr,
+                                                _SnapEnabled ? snapValues : nullptr);
+  _GizmoWasUsing = ImGuizmo::IsUsing();
+  if ( !manipulated )
     return false;
-  }
 
   Mat4x4 localMat = worldMat;
   if ( tr->_Parent.IsValid() )

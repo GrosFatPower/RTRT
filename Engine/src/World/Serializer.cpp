@@ -1,5 +1,6 @@
 #include <RTRT/World/Serializer.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/MeshSimplifier.h>
 
 #include <nlohmann/json.hpp>
 
@@ -89,6 +90,15 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
         usedMeshes.insert(rend->_Mesh);
       if ( rend->_Material.IsValid() )
         usedMaterials.insert(rend->_Material);
+    }
+    if ( const LodGroupComponent * lod = iWorld.GetComponent<LodGroupComponent>(entity) )
+    {
+      const uint32_t count = std::min(lod->_LevelCount, LodGroupComponent::kMaxLevels);
+      for ( uint32_t i = 0u; i < count; ++i )
+      {
+        if ( lod->_Meshes[i].IsValid() )
+          usedMeshes.insert(lod->_Meshes[i]);
+      }
     }
     if ( const TerrainComponent * terrain = iWorld.GetTerrain(entity) )
     {
@@ -425,6 +435,8 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
           continue;
         if ( !key.empty() && Assets::GreyboxPrimitives::TryResolveProceduralUri(key, ioAssets) )
           continue;
+        if ( !key.empty() && Assets::MeshSimplifier::TryResolveLodUri(key, ioAssets) )
+          continue;
         Assets::Mesh mesh;
         mesh._Name       = mj.value("name", key);
         mesh._SourcePath = mj.value("sourcePath", "");
@@ -611,6 +623,27 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       const RenderableComponent * existingRend = ioWorld.GetRenderable(entity);
       if ( !existingRend || !existingRend->_Mesh.IsValid() || !existingRend->_Material.IsValid() )
         Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(ioWorld, ioAssets, entity);
+    }
+
+    // Reconcile LodGroupComponent mesh handles (including lod:// URIs)
+    if ( LodGroupComponent * lod = ioWorld.GetComponent<LodGroupComponent>(entity) )
+    {
+      const uint32_t count = std::min(lod->_LevelCount, LodGroupComponent::kMaxLevels);
+      for ( uint32_t i = 0u; i < count; ++i )
+      {
+        if ( lod->_MeshUris[i].empty() )
+          continue;
+        Core::MeshHandle h = ioAssets.FindMesh(lod->_MeshUris[i]);
+        if ( !h.IsValid() )
+          Assets::MeshSimplifier::TryResolveLodUri(lod->_MeshUris[i], ioAssets, &h);
+        if ( !h.IsValid() )
+        {
+          Assets::GreyboxPrimitives::TryResolveProceduralUri(lod->_MeshUris[i], ioAssets);
+          h = ioAssets.FindMesh(lod->_MeshUris[i]);
+        }
+        lod->_Meshes[i] = h;
+      }
+      ioWorld.MarkRenderableDirty(entity);
     }
   }
 

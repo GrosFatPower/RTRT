@@ -17,6 +17,7 @@
 #include "Unit/SkyAtmosphereTests.h"
 #include "Unit/Phase0E1Tests.h"
 #include "Unit/Phase0E2Tests.h"
+#include "Unit/Phase0E3Tests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1757,6 +1758,24 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
   if ( !RunUnitTest("render_frustum_culling_mesh_billboard_particles_and_decals", []() -> bool {
     return TestRenderFrustumCullingParticlesDecalsAndSkinnedBlas();
+  }) )
+    return 1;
+
+  // Phase 0 Checkpoint E3: Geometry Mesh LOD + QEM Simplifier, EditorWorkspace, Audio & InputActionMap
+  if ( !RunUnitTest("mesh_simplifier_and_lod_group_hysteresis", []() -> bool {
+    return TestMeshSimplifierAndLodGroupHysteresis();
+  }) )
+    return 1;
+  if ( !RunUnitTest("editor_command_history_guid_undo_redo_and_pie", []() -> bool {
+    return TestEditorCommandHistoryGuidUndoRedoAndPie();
+  }) )
+    return 1;
+  if ( !RunUnitTest("input_action_map_bindings_deadzones_and_json", []() -> bool {
+    return TestInputActionMapBindingsDeadzonesAndJson();
+  }) )
+    return 1;
+  if ( !RunUnitTest("audio_priority_stealing_components_and_music_crossfade", []() -> bool {
+    return TestAudioPriorityStealingComponentsAndMusicCrossfade();
   }) )
     return 1;
 

@@ -3,6 +3,7 @@
 
 #include "MathUtil.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +23,44 @@ enum class AudioBus
   Master,
   Sfx,
   Music
+};
+
+// ----------------------------------------------------------------------------
+// AudioPriority
+// Used for (Priority, AttenuatedGain, Age) voice stealing when all 64 voices
+// are active simultaneously.
+// ----------------------------------------------------------------------------
+enum class AudioPriority : uint8_t
+{
+  Low      = 0,
+  Normal   = 1,
+  High     = 2,
+  Critical = 3
+};
+
+// ----------------------------------------------------------------------------
+// AudioPlayOptions & AudioStats
+// ----------------------------------------------------------------------------
+struct AudioPlayOptions
+{
+  float         _Volume          = 1.0f;
+  float         _Pitch           = 1.0f;
+  AudioPriority _Priority        = AudioPriority::Normal;
+  float         _CooldownSeconds = 0.0f;
+  float         _MinDistance     = 1.5f;
+  float         _MaxDistance     = 40.0f;
+  bool          _Loop            = false;
+};
+
+struct AudioStats
+{
+  uint32_t    _ActiveVoices        = 0u;
+  uint32_t    _MaxVoices           = 64u;
+  uint32_t    _StolenVoicesTotal   = 0u;
+  uint32_t    _CooldownSkippedTotal = 0u;
+  float       _MusicDeckAGain      = 0.0f;
+  float       _MusicDeckBGain      = 0.0f;
+  std::string _ActiveMusicId;
 };
 
 // ----------------------------------------------------------------------------
@@ -67,10 +106,15 @@ struct ProceduralSoundDesc
 
 // ----------------------------------------------------------------------------
 // AudioEngine
+// 64-voice miniaudio backend with priority/gain/age voice stealing, retrigger
+// cooldowns, 3D listener attenuation, dual-deck music crossfader, and full
+// headless virtual-voice tracking when no audio device is active.
 // ----------------------------------------------------------------------------
 class AudioEngine
 {
 public:
+  static constexpr uint32_t kMaxVoices = 64u;
+
   AudioEngine();
   virtual ~AudioEngine();
 
@@ -104,6 +148,9 @@ public:
                     float iVolume = 1.0f,
                     float iPitch = 1.0f );
 
+  bool PlaySound2DEx( const std::string & iSoundId,
+                      const AudioPlayOptions & iOptions );
+
   void UpdateListener( const Vec3 & iPosition,
                        const Vec3 & iForward,
                        const Vec3 & iUp,
@@ -115,6 +162,22 @@ public:
                     float iPitch = 1.0f,
                     float iMinDistance = 1.5f,
                     float iMaxDistance = 40.0f );
+
+  bool PlaySound3DEx( const std::string & iSoundId,
+                      const Vec3 & iWorldPos,
+                      const AudioPlayOptions & iOptions );
+
+  // Dual-deck streaming music crossfader
+  bool PlayMusic( const std::string & iSoundId,
+                  float iFadeSeconds = 1.5f,
+                  bool iLoop = true );
+  void StopMusic( float iFadeSeconds = 1.0f );
+  void UpdateMusic( float iDeltaTime );
+
+  // Advances virtual voice lifetimes, cooldown clock, and music crossfader
+  void Update( float iDeltaTime );
+
+  AudioStats GetStats() const;
 
   void StopAllSounds();
 

@@ -247,6 +247,7 @@ void GpuScene::ClearScene()
   _MaterialToIndex.clear();
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
+  _EntityToSkinnedVertexCapacity.clear();
 
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
@@ -327,6 +328,7 @@ void GpuScene::Shutdown()
   _MaterialToIndex.clear();
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
+  _EntityToSkinnedVertexCapacity.clear();
 
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
@@ -448,8 +450,12 @@ bool GpuScene::SyncFromFramePacket(
       {
         uint32_t skinnedOffset = 0u;
         bool hadExistingSlice  = false;
-        auto skinIt = _EntityToSkinnedVertexOffset.find(delta._Entity.ToU64());
-        if ( skinIt != _EntityToSkinnedVertexOffset.end() )
+        const uint64_t entityKey = delta._Entity.ToU64();
+        auto skinIt = _EntityToSkinnedVertexOffset.find(entityKey);
+        auto capIt  = _EntityToSkinnedVertexCapacity.find(entityKey);
+        const uint32_t existingCap = ( capIt != _EntityToSkinnedVertexCapacity.end() ) ? capIt->second : 0u;
+
+        if ( ( skinIt != _EntityToSkinnedVertexOffset.end() ) && ( existingCap >= header._VertexCount ) )
         {
           skinnedOffset    = skinIt->second;
           hadExistingSlice = true;
@@ -458,7 +464,8 @@ bool GpuScene::SyncFromFramePacket(
         {
           skinnedOffset = static_cast<uint32_t>(_CpuVertices.size());
           _CpuVertices.resize(_CpuVertices.size() + header._VertexCount);
-          _EntityToSkinnedVertexOffset[delta._Entity.ToU64()] = skinnedOffset;
+          _EntityToSkinnedVertexOffset[entityKey]   = skinnedOffset;
+          _EntityToSkinnedVertexCapacity[entityKey] = header._VertexCount;
           _VerticesDirty = true;
         }
 
@@ -1136,6 +1143,12 @@ uint32_t GpuScene::GetInstanceVertexOffset( Core::EntityHandle iEntity ) const
   if ( ( it == _EntityToInstanceSlot.end() ) || ( it->second >= _CpuInstances.size() ) )
     return 0xFFFFFFFFu;
   return _CpuInstances[it->second]._VertexOffset;
+}
+
+uint32_t GpuScene::GetInstanceSkinnedVertexCapacity( Core::EntityHandle iEntity ) const
+{
+  auto it = _EntityToSkinnedVertexCapacity.find(iEntity.ToU64());
+  return ( it != _EntityToSkinnedVertexCapacity.end() ) ? it->second : 0u;
 }
 
 // ----------------------------------------------------------------------------

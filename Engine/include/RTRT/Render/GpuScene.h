@@ -98,6 +98,7 @@ public:
   uint32_t GetMaterialIndex( Core::MaterialHandle iHandle ) const;
   uint32_t GetInstanceIndex( Core::EntityHandle iEntity ) const;
   uint32_t GetInstanceVertexOffset( Core::EntityHandle iEntity ) const;
+  uint32_t GetInstanceSkinnedVertexCapacity( Core::EntityHandle iEntity ) const;
 
 private:
 
@@ -192,6 +193,7 @@ private:
   std::unordered_map<uint64_t, uint32_t> _MaterialToIndex;
   std::unordered_map<uint64_t, uint32_t> _EntityToInstanceSlot;
   std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexOffset;
+  std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexCapacity;
 
   // Legacy Scene incremental sync state
   std::vector<uint8_t>  _LegacyMeshSingleIndexed;
