@@ -1,4 +1,5 @@
 #include "Texture.h"
+#include <RTRT/Assets/Vfs.h>
 #include <iostream>
 #include <cmath>
 #include <cstdlib>
@@ -104,7 +105,15 @@ bool Texture::Load( const std::string & iFilename, int iNbComponents, TexFormat 
     stbi_image_free(_TexData);
   _TexData = nullptr;
 
-  if ( TexFormat::TEX_UNSIGNED_BYTE == iFormat )
+  std::vector<uint8_t> vfsBytes;
+  if ( Assets::Vfs::Get().ReadBytes(iFilename, vfsBytes) && !vfsBytes.empty() )
+  {
+    if ( TexFormat::TEX_UNSIGNED_BYTE == iFormat )
+      _TexData = stbi_load_from_memory(vfsBytes.data(), static_cast<int>(vfsBytes.size()), &width, &height, nullptr, iNbComponents);
+    else if ( TexFormat::TEX_FLOAT == iFormat )
+      _TexData = stbi_loadf_from_memory(vfsBytes.data(), static_cast<int>(vfsBytes.size()), &width, &height, nullptr, iNbComponents);
+  }
+  else if ( TexFormat::TEX_UNSIGNED_BYTE == iFormat )
     _TexData = stbi_load(iFilename.c_str(), &width, &height, nullptr, iNbComponents);
   else if ( TexFormat::TEX_FLOAT == iFormat )
     _TexData = stbi_loadf(iFilename.c_str(), &width, &height, nullptr, iNbComponents);

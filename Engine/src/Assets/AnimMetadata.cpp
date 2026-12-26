@@ -1,4 +1,5 @@
 #include <RTRT/Assets/AnimMetadata.h>
+#include <RTRT/Assets/Vfs.h>
 
 #include <nlohmann/json.hpp>
 
@@ -220,11 +221,10 @@ bool AnimMetadata::SaveSidecarFile( const std::string & iFilePath,
 bool AnimMetadata::LoadSidecarFile( const std::string & iFilePath,
                                     Registry & ioAssets )
 {
-  std::ifstream in(iFilePath);
-  if ( !in.is_open() )
+  std::string content;
+  if ( !Assets::Vfs::Get().ReadText(iFilePath, content) )
     return false;
 
-  std::string content(( std::istreambuf_iterator<char>(in) ), std::istreambuf_iterator<char>());
   return LoadFromString(content, ioAssets);
 }
 

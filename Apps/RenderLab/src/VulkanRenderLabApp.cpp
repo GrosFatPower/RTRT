@@ -119,6 +119,12 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
     return 1;
   }
 
+  {
+    std::string partErr;
+    if ( !_Particles.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, Render::ParticleSystem::kDefaultMaxParticles, &partErr) )
+      std::cerr << "VulkanRenderLabApp: ParticleSystem::Initialize failed: " << partErr << std::endl;
+  }
+
   ioContext.ReportInitProgress(0.83f, "Initializing upscaler...");
   _Dlss.Initialize(*ioContext._GpuDevice, 0u);
 
@@ -186,6 +192,7 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
 
   _Dlss.Shutdown();
   _SelectionOutline.Shutdown();
+  _Particles.Shutdown();
   _SkyAtmosphere.Shutdown();
   _PathTracer.Shutdown();
   _Deferred.Shutdown();
@@ -1148,6 +1155,15 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   _World.UpdateLodGroups(_Camera.GetPos());
   _World.UpdateSkinning(_Assets, _SoftScene != nullptr);
 
+  if ( _Particles.IsInitialized() )
+  {
+    _Particles.EmitFromWorld(_World, &_Assets, iDeltaTime);
+    _Particles.Step(iDeltaTime);
+    Framework::TelemetryCounters counters;
+    counters._ActiveParticles = _Particles.ActiveParticleCount();
+    _EditorWorkspace.Telemetry().SetCounters(counters);
+  }
+
   _EditorWorkspace.Telemetry().RecordFrame(
     _LastDeltaTime * 1000.0f,
     ( _ActivePipeline == ActivePipeline::HybridDeferred ) ? _Deferred.GetLastPassTimings() : std::vector<Gpu::PassTiming>{});
@@ -1586,7 +1602,11 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
   // Unified EditorWorkspace (dockspace already drawn above; sync visibility flags & hotkeys)
   _EditorWorkspace._ShowDockspace   = false;
   _EditorWorkspace._ShowSceneEditor = _ShowEditorPanels;
-  const Framework::SceneEditorResult edRes = _EditorWorkspace.DrawWorkspace(_World, _Assets, nullptr, _LastDeltaTime);
+  const Framework::SceneEditorResult edRes = _EditorWorkspace.DrawWorkspace(
+    _World,
+    _Assets,
+    _Particles.IsInitialized() ? &_Particles : nullptr,
+    _LastDeltaTime);
   if ( _ShowEditorPanels || _EditorWorkspace.SceneEd().GetShowGreyboxPalette() )
   {
     if ( edRes._WorldLoaded )
@@ -1841,7 +1861,9 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       dlssReset,
       nullptr,
       useDlssRr,
-      activeSky);
+      activeSky,
+      nullptr,
+      _Particles.IsInitialized() ? &_Particles : nullptr);
 
     if ( _ScreenshotRequested && !_PendingShotBuf.IsValid() )
     {
@@ -1856,7 +1878,25 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
       Gpu::TextureHandle shotTex = ioContext._GpuDevice->CreateTexture(td);
       if ( shotTex.IsValid() )
       {
-        _Deferred.RecordFrame(ioGraph, _GpuScene, cam, rw, rh, shotTex, &_Accel, &_HybridSettings, w, h, nullptr, DlssMode::Off, false, nullptr, false, activeSky);
+        _Deferred.RecordFrame(
+          ioGraph,
+          _GpuScene,
+          cam,
+          rw,
+          rh,
+          shotTex,
+          &_Accel,
+          &_HybridSettings,
+          w,
+          h,
+          nullptr,
+          DlssMode::Off,
+          false,
+          nullptr,
+          false,
+          activeSky,
+          nullptr,
+          _Particles.IsInitialized() ? &_Particles : nullptr);
         scheduleGpuScreenshot(shotTex, scFmt);
       }
     }

@@ -11,6 +11,7 @@
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/GpuAccelStruct.h>
 #include <RTRT/Render/GpuScene.h>
+#include <RTRT/Render/ParticleSystem.h>
 #include <RTRT/Render/PathTracerPipeline.h>
 #include <RTRT/Render/SelectionOutlinePass.h>
 #include <RTRT/Render/SkyAtmosphere.h>
@@ -115,6 +116,7 @@ private:
   Render::DeferredPipeline      _Deferred;
   Render::PathTracerPipeline    _PathTracer;
   Render::SelectionOutlinePass  _SelectionOutline;
+  Render::ParticleSystem        _Particles;
   Render::DlssUpscaler          _Dlss;
   Render::SkyAtmosphere         _SkyAtmosphere;
   uint64_t                      _LastSkyVersion    = 0u;

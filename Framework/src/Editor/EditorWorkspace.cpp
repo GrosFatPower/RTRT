@@ -81,11 +81,16 @@ SceneEditorResult EditorWorkspace::DrawWorkspace( World::EntityWorld & ioWorld,
   if ( _ShowSceneEditor )
   {
     result = _SceneEditor.DrawPanels(ioWorld, ioAssets);
-    if ( result._WorldLoaded )
-      _History.CaptureBaseline(ioWorld, ioAssets);
-    else if ( result._WorldModified && !_History.IsPlaying() )
-      _History.RecordSnapshot("SceneEdit", ioWorld, ioAssets);
   }
+  else if ( _SceneEditor.GetShowGreyboxPalette() )
+  {
+    result = _SceneEditor.DrawGreyboxPalette(ioWorld, ioAssets);
+  }
+
+  if ( result._WorldLoaded )
+    _History.CaptureBaseline(ioWorld, ioAssets);
+  else if ( result._WorldModified && !_History.IsPlaying() )
+    _History.RecordSnapshot("SceneEdit", ioWorld, ioAssets);
 
   if ( _ShowParticleEd )
     _ParticleEditor.Draw(_ShowParticleEd, ioParticles, &ioAssets, iDeltaTime);

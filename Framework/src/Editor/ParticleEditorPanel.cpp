@@ -74,12 +74,68 @@ bool ParticleEditorPanel::Draw( bool & ioOpen,
 
     if ( _Preset._RenderMode == Render::ParticleRenderMode::Mesh3D )
     {
+      if ( iRegistry )
+      {
+        const auto & meshHandles = iRegistry->MeshHandles();
+        if ( !iRegistry->GetMesh(_Preset._MeshHandle) )
+        {
+          if ( !_Preset._MeshAssetKey.empty() )
+            _Preset._MeshHandle = iRegistry->FindMesh(_Preset._MeshAssetKey);
+
+          if ( !iRegistry->GetMesh(_Preset._MeshHandle) )
+          {
+            for ( Core::MeshHandle mh : meshHandles )
+            {
+              if ( const Assets::Mesh * m = iRegistry->GetMesh(mh); m && !m->_Indices.empty() )
+              {
+                _Preset._MeshHandle   = mh;
+                _Preset._MeshAssetKey = !m->_SourcePath.empty() ? m->_SourcePath : m->_Name;
+                modified              = true;
+                break;
+              }
+            }
+          }
+        }
+
+        const Assets::Mesh * curMesh = iRegistry->GetMesh(_Preset._MeshHandle);
+        const std::string curLabel = curMesh
+          ? ( ( !curMesh->_Name.empty() ? curMesh->_Name : curMesh->_SourcePath ) + " (" + std::to_string(curMesh->_Indices.size() / 3u) + " tris)" )
+          : std::string("(none)");
+
+        if ( ImGui::BeginCombo("Mesh Asset", curLabel.c_str()) )
+        {
+          for ( size_t i = 0u; i < meshHandles.size(); ++i )
+          {
+            const Core::MeshHandle mh = meshHandles[i];
+            const Assets::Mesh * m = iRegistry->GetMesh(mh);
+            if ( !m || m->_Indices.empty() )
+              continue;
+
+            const bool isSelected = ( mh == _Preset._MeshHandle );
+            const std::string itemLabel = ( !m->_Name.empty() ? m->_Name : m->_SourcePath )
+              + " (" + std::to_string(m->_Indices.size() / 3u) + " tris)";
+            ImGui::PushID(static_cast<int>(i));
+            if ( ImGui::Selectable(itemLabel.c_str(), isSelected) )
+            {
+              _Preset._MeshHandle   = mh;
+              _Preset._MeshAssetKey = !m->_SourcePath.empty() ? m->_SourcePath : m->_Name;
+              modified              = true;
+            }
+            if ( isSelected )
+              ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+          }
+          ImGui::EndCombo();
+        }
+      }
+
       char meshKeyBuf[128] = {};
       std::snprintf(meshKeyBuf, sizeof(meshKeyBuf), "%s", _Preset._MeshAssetKey.c_str());
       if ( ImGui::InputText("Mesh Asset Key", meshKeyBuf, sizeof(meshKeyBuf)) )
       {
         _Preset._MeshAssetKey = meshKeyBuf;
-        modified = true;
+        _Preset._MeshHandle   = Core::MeshHandle::Invalid();
+        modified              = true;
       }
       modified |= ImGui::SliderFloat("Mesh Roughness", &_Preset._MeshRoughness, 0.02f, 1.0f);
     }

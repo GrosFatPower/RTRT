@@ -13,6 +13,8 @@ namespace RTRT
 namespace Gpu
 {
 
+class ShaderPack;
+
 // ----------------------------------------------------------------------------
 // Shader Compilation Types (Slang headers remain strictly private)
 // ----------------------------------------------------------------------------
@@ -97,6 +99,15 @@ public:
   bool Initialize( std::string * oError = nullptr );
   void Shutdown();
   bool IsInitialized() const;
+
+  // Offline ShaderPack integration (zero-Slang boot when live compile is disabled)
+  bool LoadShaderPack( const std::string & iFilePath, std::string * oError = nullptr );
+  void SetShaderPack( std::shared_ptr<const ShaderPack> iPack );
+  void SetAllowLiveCompile( bool iAllow );
+  bool GetAllowLiveCompile() const;
+
+  static void SetGlobalShaderPack( std::shared_ptr<const ShaderPack> iPack );
+  static std::shared_ptr<const ShaderPack> GetGlobalShaderPack();
 
   SlangCompileResult Compile( const SlangCompileRequest & iRequest ) const;
 

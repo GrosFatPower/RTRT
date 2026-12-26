@@ -1,6 +1,9 @@
 #include <RTRT/World/Serializer.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Assets/MeshSimplifier.h>
+#include <RTRT/Assets/Vfs.h>
+
+#include "stb_image.h"
 
 #include <nlohmann/json.hpp>
 
@@ -382,6 +385,38 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
         Assets::Texture tex;
         tex._Name       = tj.value("name", key);
         tex._SourcePath = tj.value("sourcePath", "");
+        if ( !tex._SourcePath.empty() && ( tex._SourcePath.rfind("greybox://", 0u) != 0u ) )
+        {
+          std::vector<uint8_t> rawBytes;
+          if ( Assets::Vfs::Get().ReadBytes(tex._SourcePath, rawBytes) && !rawBytes.empty() )
+          {
+            const int dataSize = static_cast<int>(rawBytes.size());
+            int w = 0;
+            int h = 0;
+            int c = 0;
+            if ( stbi_is_hdr_from_memory(rawBytes.data(), dataSize) )
+            {
+              if ( float * pixels = stbi_loadf_from_memory(rawBytes.data(), dataSize, &w, &h, &c, 4) )
+              {
+                tex._Width    = w;
+                tex._Height   = h;
+                tex._Channels = 4;
+                tex._IsFloat  = true;
+                tex._PixelsF32.assign(pixels, pixels + ( static_cast<size_t>(w) * static_cast<size_t>(h) * 4u ));
+                stbi_image_free(pixels);
+              }
+            }
+            else if ( unsigned char * pixels = stbi_load_from_memory(rawBytes.data(), dataSize, &w, &h, &c, 4) )
+            {
+              tex._Width    = w;
+              tex._Height   = h;
+              tex._Channels = 4;
+              tex._IsFloat  = false;
+              tex._PixelsU8.assign(pixels, pixels + ( static_cast<size_t>(w) * static_cast<size_t>(h) * 4u ));
+              stbi_image_free(pixels);
+            }
+          }
+        }
         ioAssets.AddTexture(std::move(tex), key);
       }
     }
@@ -691,14 +726,14 @@ bool Serializer::LoadWorld( const std::string & iFilePath,
                             EntityWorld & oWorld,
                             Assets::Registry & ioAssets )
 {
-  std::ifstream in(iFilePath);
-  if ( !in.is_open() )
+  std::string jsonText;
+  if ( !Assets::Vfs::Get().ReadText(iFilePath, jsonText) )
     return false;
 
   Json doc;
   try
   {
-    in >> doc;
+    doc = Json::parse(jsonText);
   }
   catch ( const std::exception & e )
   {
@@ -777,14 +812,14 @@ Core::EntityHandle Serializer::InstantiatePrefab( const std::string & iFilePath,
                                                   Assets::Registry & ioAssets,
                                                   Core::EntityHandle iParent )
 {
-  std::ifstream in(iFilePath);
-  if ( !in.is_open() )
+  std::string jsonText;
+  if ( !Assets::Vfs::Get().ReadText(iFilePath, jsonText) )
     return Core::EntityHandle::Invalid();
 
   Json doc;
   try
   {
-    in >> doc;
+    doc = Json::parse(jsonText);
   }
   catch ( const std::exception & e )
   {

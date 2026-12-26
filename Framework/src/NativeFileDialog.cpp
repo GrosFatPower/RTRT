@@ -1,5 +1,32 @@
 #include "NativeFileDialog.h"
 
+#if defined(RTRT_SHIPPING) && RTRT_SHIPPING
+
+namespace RTRT
+{
+
+NativeFileDialogResult OpenFileDialog( const char * iFilterList, const std::filesystem::path & iInitialDirectory, std::filesystem::path & oSelectedPath, std::string & oError )
+{
+  (void)iFilterList;
+  (void)iInitialDirectory;
+  oSelectedPath.clear();
+  oError = "Native file dialogs are disabled in RTRT_SHIPPING builds.";
+  return NativeFileDialogResult::Error;
+}
+
+NativeFileDialogResult SaveFileDialog( const char * iFilterList, const std::filesystem::path & iInitialDirectory, std::filesystem::path & oSelectedPath, std::string & oError )
+{
+  (void)iFilterList;
+  (void)iInitialDirectory;
+  oSelectedPath.clear();
+  oError = "Native file dialogs are disabled in RTRT_SHIPPING builds.";
+  return NativeFileDialogResult::Error;
+}
+
+} // namespace RTRT
+
+#else
+
 #include <nfd.h>
 #include <cstdlib>
 
@@ -62,4 +89,6 @@ NativeFileDialogResult SaveFileDialog( const char * iFilterList, const std::file
   return RunFileDialog(iFilterList, iInitialDirectory, true, oSelectedPath, oError);
 }
 
-}
+} // namespace RTRT
+
+#endif

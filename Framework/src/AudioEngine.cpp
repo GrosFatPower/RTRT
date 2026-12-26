@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include <RTRT/Assets/Vfs.h>
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
@@ -451,7 +452,13 @@ bool AudioEngine::RegisterSoundFile( const std::string & iSoundId,
   ma_uint64 totalFrameCount = 0;
   void * pFrames = nullptr;
 
-  ma_result res = ma_decode_file(iFilePath.c_str(), &decoderConfig, &totalFrameCount, &pFrames);
+  ma_result res = MA_ERROR;
+  std::vector<uint8_t> vfsBytes;
+  if ( RTRT::Assets::Vfs::Get().ReadBytes(iFilePath, vfsBytes) && !vfsBytes.empty() )
+    res = ma_decode_memory(vfsBytes.data(), vfsBytes.size(), &decoderConfig, &totalFrameCount, &pFrames);
+  else
+    res = ma_decode_file(iFilePath.c_str(), &decoderConfig, &totalFrameCount, &pFrames);
+
   if ( ( res != MA_SUCCESS ) || !pFrames || ( totalFrameCount == 0 ) )
     return false;
 

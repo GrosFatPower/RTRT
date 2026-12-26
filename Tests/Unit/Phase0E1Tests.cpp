@@ -307,6 +307,38 @@ bool TestGreyboxBrushesAndUriPersistence()
     return false;
   }
 
+  // Verify Arch front (+Z) and back (-Z) faces have zero overlapping/missing corner triangles
+  {
+    const Assets::Mesh & archMesh = *assets.GetMesh(archH);
+    float frontArea = 0.0f;
+    float backArea  = 0.0f;
+    for ( size_t i = 0u; ( i + 2u ) < archMesh._Indices.size(); i += 3u )
+    {
+      const Vec3 & n = archMesh._Normals[archMesh._Indices[i].y];
+      const Vec3 & p0 = archMesh._Vertices[archMesh._Indices[i].x];
+      const Vec3 & p1 = archMesh._Vertices[archMesh._Indices[i + 1u].x];
+      const Vec3 & p2 = archMesh._Vertices[archMesh._Indices[i + 2u].x];
+      const float triArea2d = 0.5f * std::fabs((p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y));
+      if ( n.z > 0.9f )
+        frontArea += triArea2d;
+      else if ( n.z < -0.9f )
+        backArea += triArea2d;
+    }
+
+    const float archR        = 1.3f;
+    const float jambH        = 3.4f - archR;
+    const uint32_t totalSegs = 16u;
+    const float polySemiArea = 0.5f * static_cast<float>(totalSegs) * archR * archR * std::sin(3.14159265358979323846f / static_cast<float>(totalSegs));
+    const float expectedArea = ( 5.0f * 4.5f ) - ( 2.0f * archR * jambH ) - polySemiArea;
+
+    if ( ( std::fabs(frontArea - expectedArea) > 1e-3f ) || ( std::fabs(backArea - expectedArea) > 1e-3f ) )
+    {
+      std::cerr << "Unit test failed: Arch front/back area mismatch (front=" << frontArea
+                << ", back=" << backArea << ", expected=" << expectedArea << ")." << std::endl;
+      return false;
+    }
+  }
+
   // Verify metric UV span on 4m x 6m top face of box equals 4m and 6m
   const Assets::Mesh & boxMesh = *assets.GetMesh(boxH);
   float maxDu = 0.0f;

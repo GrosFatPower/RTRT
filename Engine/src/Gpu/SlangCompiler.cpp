@@ -1,10 +1,12 @@
 #include "RTRT/Gpu/SlangCompiler.h"
+#include "RTRT/Gpu/ShaderPack.h"
 
 #include "PathUtils.h"
 
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 #if defined(RTRT_HAS_SLANG) && RTRT_HAS_SLANG
@@ -96,8 +98,27 @@ struct SlangCompiler::Impl
 #if defined(RTRT_HAS_SLANG) && RTRT_HAS_SLANG
   Slang::ComPtr<slang::IGlobalSession> _GlobalSession;
 #endif
-  bool _Initialized = false;
+  std::shared_ptr<const ShaderPack> _ShaderPack;
+  bool _AllowLiveCompile = true;
+  bool _Initialized      = false;
 };
+
+namespace
+{
+
+std::mutex & GlobalShaderPackMutex()
+{
+  static std::mutex sMutex;
+  return sMutex;
+}
+
+std::shared_ptr<const ShaderPack> & GlobalShaderPackSlot()
+{
+  static std::shared_ptr<const ShaderPack> sPack;
+  return sPack;
+}
+
+} // namespace
 
 // ----------------------------------------------------------------------------
 // Lifecycle
@@ -138,10 +159,28 @@ bool SlangCompiler::Initialize( std::string * oError )
   if ( _Impl->_Initialized )
     return true;
 
+  const bool hasPack = static_cast<bool>(_Impl->_ShaderPack) || static_cast<bool>(GetGlobalShaderPack());
+  if ( !_Impl->_AllowLiveCompile )
+  {
+    if ( hasPack )
+    {
+      _Impl->_Initialized = true;
+      return true;
+    }
+    if ( oError )
+      *oError = "SlangCompiler::Initialize failed: live Slang compilation is disabled and no ShaderPack is loaded.";
+    return false;
+  }
+
 #if defined(RTRT_HAS_SLANG) && RTRT_HAS_SLANG
   const SlangResult res = slang::createGlobalSession(_Impl->_GlobalSession.writeRef());
   if ( SLANG_FAILED(res) || !_Impl->_GlobalSession )
   {
+    if ( hasPack )
+    {
+      _Impl->_Initialized = true;
+      return true;
+    }
     if ( oError )
       *oError = "SlangCompiler::Initialize failed: slang::createGlobalSession returned an error.";
     return false;
@@ -150,10 +189,59 @@ bool SlangCompiler::Initialize( std::string * oError )
   _Impl->_Initialized = true;
   return true;
 #else
+  if ( hasPack )
+  {
+    _Impl->_Initialized = true;
+    return true;
+  }
   if ( oError )
     *oError = "SlangCompiler::Initialize failed: RTRT was built without Slang support (RTRT_HAS_SLANG=0).";
   return false;
 #endif
+}
+
+bool SlangCompiler::LoadShaderPack( const std::string & iFilePath, std::string * oError )
+{
+  if ( !_Impl )
+    _Impl = std::make_unique<Impl>();
+
+  auto pack = std::make_shared<ShaderPack>();
+  if ( !pack->LoadFromFile(iFilePath, oError) )
+    return false;
+
+  _Impl->_ShaderPack = std::move(pack);
+  return true;
+}
+
+void SlangCompiler::SetShaderPack( std::shared_ptr<const ShaderPack> iPack )
+{
+  if ( !_Impl )
+    _Impl = std::make_unique<Impl>();
+  _Impl->_ShaderPack = std::move(iPack);
+}
+
+void SlangCompiler::SetAllowLiveCompile( bool iAllow )
+{
+  if ( !_Impl )
+    _Impl = std::make_unique<Impl>();
+  _Impl->_AllowLiveCompile = iAllow;
+}
+
+bool SlangCompiler::GetAllowLiveCompile() const
+{
+  return !_Impl || _Impl->_AllowLiveCompile;
+}
+
+void SlangCompiler::SetGlobalShaderPack( std::shared_ptr<const ShaderPack> iPack )
+{
+  std::lock_guard<std::mutex> lock(GlobalShaderPackMutex());
+  GlobalShaderPackSlot() = std::move(iPack);
+}
+
+std::shared_ptr<const ShaderPack> SlangCompiler::GetGlobalShaderPack()
+{
+  std::lock_guard<std::mutex> lock(GlobalShaderPackMutex());
+  return GlobalShaderPackSlot();
 }
 
 void SlangCompiler::Shutdown()
@@ -186,7 +274,39 @@ SlangCompileResult SlangCompiler::Compile( const SlangCompileRequest & iRequest 
     return result;
   }
 
+  // 1. Offline ShaderPack lookup (instance pack takes priority over global pack)
+  const std::string canonicalKey = ShaderPack::BuildCanonicalKey(iRequest);
+  {
+    ShaderBlob cachedBlob;
+    bool hit = false;
+    if ( _Impl && _Impl->_ShaderPack )
+      hit = _Impl->_ShaderPack->FindBlob(canonicalKey, cachedBlob);
+    if ( !hit )
+    {
+      if ( const auto globalPack = GetGlobalShaderPack() )
+        hit = globalPack->FindBlob(canonicalKey, cachedBlob);
+    }
+    if ( hit && cachedBlob.IsValid() )
+    {
+      result._Blob    = std::move(cachedBlob);
+      result._Spirv   = result._Blob._Spirv;
+      result._Success = true;
+      return result;
+    }
+  }
+
+  if ( _Impl && !_Impl->_AllowLiveCompile )
+  {
+    result._Diagnostics = "ShaderPack miss for key '" + canonicalKey + "' and live Slang compilation is disabled.";
+    return result;
+  }
+
 #if defined(RTRT_HAS_SLANG) && RTRT_HAS_SLANG
+  if ( !_Impl->_GlobalSession )
+  {
+    result._Diagnostics = "SlangCompiler::Compile failed: ShaderPack miss for key '" + canonicalKey + "' and Slang session is unavailable.";
+    return result;
+  }
   std::string sourceCode = iRequest._SourceCode;
   std::string virtualPath = iRequest._FilePath;
   std::string moduleName = iRequest._ModuleName;

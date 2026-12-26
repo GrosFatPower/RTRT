@@ -473,13 +473,13 @@ Core::MeshHandle GetOrCreateArch( Registry & ioAssets,
                      Vec3(0.0f, 0.0f, -1.0f));
 
     // Close upper outer corners if one segment transitions across (-hx, hy) or (+hx, hy)
-    if ( ( i == halfSides - 1u ) || ( ( out0.x < -hx + 1e-4f ) && ( out1.y > hy - 1e-4f ) ) )
+    if ( ( out0.x < -hx + 1e-4f ) && ( out1.y > hy - 1e-4f ) )
     {
       const Vec2 cornerL(-hx, hy);
       if ( ( glm::length(out0 - cornerL) > 1e-4f ) && ( glm::length(out1 - cornerL) > 1e-4f ) )
       {
-        AppendMetricTriangle(mesh, Vec3(in1.x, in1.y,  hz), Vec3(cornerL.x, cornerL.y,  hz), Vec3(out0.x, out0.y,  hz), Vec3(0.0f, 0.0f,  1.0f));
-        AppendMetricTriangle(mesh, Vec3(in1.x, in1.y, -hz), Vec3(out0.x,    out0.y,    -hz), Vec3(cornerL.x, cornerL.y, -hz), Vec3(0.0f, 0.0f, -1.0f));
+        AppendMetricTriangle(mesh, Vec3(out0.x, out0.y,  hz), Vec3(out1.x, out1.y,  hz), Vec3(cornerL.x, cornerL.y,  hz), Vec3(0.0f, 0.0f,  1.0f));
+        AppendMetricTriangle(mesh, Vec3(out1.x, out1.y, -hz), Vec3(out0.x, out0.y, -hz), Vec3(cornerL.x, cornerL.y, -hz), Vec3(0.0f, 0.0f, -1.0f));
       }
     }
     if ( ( out0.y > hy - 1e-4f ) && ( out1.x > hx - 1e-4f ) )
@@ -487,8 +487,8 @@ Core::MeshHandle GetOrCreateArch( Registry & ioAssets,
       const Vec2 cornerR(hx, hy);
       if ( ( glm::length(out0 - cornerR) > 1e-4f ) && ( glm::length(out1 - cornerR) > 1e-4f ) )
       {
-        AppendMetricTriangle(mesh, Vec3(in0.x, in0.y,  hz), Vec3(out1.x, out1.y,  hz), Vec3(cornerR.x, cornerR.y,  hz), Vec3(0.0f, 0.0f,  1.0f));
-        AppendMetricTriangle(mesh, Vec3(in0.x, in0.y, -hz), Vec3(cornerR.x, cornerR.y, -hz), Vec3(out1.x, out1.y, -hz), Vec3(0.0f, 0.0f, -1.0f));
+        AppendMetricTriangle(mesh, Vec3(out0.x, out0.y,  hz), Vec3(out1.x, out1.y,  hz), Vec3(cornerR.x, cornerR.y,  hz), Vec3(0.0f, 0.0f,  1.0f));
+        AppendMetricTriangle(mesh, Vec3(out1.x, out1.y, -hz), Vec3(out0.x, out0.y, -hz), Vec3(cornerR.x, cornerR.y, -hz), Vec3(0.0f, 0.0f, -1.0f));
       }
     }
   }

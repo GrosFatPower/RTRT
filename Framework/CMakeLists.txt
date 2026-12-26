@@ -19,7 +19,7 @@ target_include_directories(RTRTFramework
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/Dependencies/imgui
     ${CMAKE_SOURCE_DIR}/Dependencies/imgui/backends
-    ${CMAKE_SOURCE_DIR}/Dependencies/nativefiledialog/src/include
+  PRIVATE
     ${CMAKE_SOURCE_DIR}/Dependencies/miniaudio
     ${CMAKE_SOURCE_DIR}/Dependencies/enet/include
 )
@@ -39,12 +39,23 @@ target_link_libraries(RTRTFramework
     RTRTCore
     imgui
     imguizmo
-    nativefiledialog
     glfw
+    nlohmann_json
+  PRIVATE
     enet
     miniupnpc
-    nlohmann_json
 )
+
+if(NOT RTRT_SHIPPING)
+  target_include_directories(RTRTFramework
+    PRIVATE
+      ${CMAKE_SOURCE_DIR}/Dependencies/nativefiledialog/src/include
+  )
+  target_link_libraries(RTRTFramework
+    PRIVATE
+      nativefiledialog
+  )
+endif()
 
 if(RTRT_BACKEND_VULKAN AND Vulkan_FOUND)
   target_link_libraries(RTRTFramework

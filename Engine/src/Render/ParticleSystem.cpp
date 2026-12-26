@@ -1,5 +1,6 @@
 #include <RTRT/Render/ParticleSystem.h>
 #include <RTRT/Render/DeferredPipeline.h>
+#include <RTRT/Assets/Vfs.h>
 
 #include <nlohmann/json.hpp>
 
@@ -193,16 +194,14 @@ bool ParticlePresetDesc::LoadFromFile(
   ParticlePresetDesc & oPreset,
   std::string *        oError )
 {
-  std::ifstream ifs(iFilePath, std::ios::in);
-  if ( !ifs.is_open() )
+  std::string content;
+  if ( !Assets::Vfs::Get().ReadText(iFilePath, content) )
   {
     if ( oError )
       *oError = "ParticlePresetDesc::LoadFromFile failed to open '" + iFilePath + "'.";
     return false;
   }
-  std::ostringstream ss;
-  ss << ifs.rdbuf();
-  return LoadFromJsonString(ss.str(), oPreset, oError);
+  return LoadFromJsonString(content, oPreset, oError);
 }
 
 // ----------------------------------------------------------------------------

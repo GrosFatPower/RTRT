@@ -77,8 +77,8 @@ float4 FSMain( FullscreenVertexOutput iIn ) : SV_Target0
 {
   float2 uv = ( gPush._FlipY != 0u ) ? float2(iIn._Uv.x, 1.0f - iIn._Uv.y) : iIn._Uv;
 #if defined(RTRT_BACKEND_METAL)
-  float4 texel = gBindless._Textures[NonUniformResourceIndex(gPush._TextureIdx)]
-    .Sample(gBindless._Samplers[NonUniformResourceIndex(gPush._SamplerIdx)], uv);
+  float4 texel = gBindless._Textures[gPush._TextureIdx]
+    .Sample(gBindless._Samplers[gPush._SamplerIdx], uv);
 #else
   float4 texel = gBindlessTextures[NonUniformResourceIndex(gPush._TextureIdx)]
     .Sample(gBindlessSamplers[NonUniformResourceIndex(gPush._SamplerIdx)], uv);

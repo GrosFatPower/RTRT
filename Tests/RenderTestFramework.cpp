@@ -18,6 +18,7 @@
 #include "Unit/Phase0E1Tests.h"
 #include "Unit/Phase0E2Tests.h"
 #include "Unit/Phase0E3Tests.h"
+#include "Unit/Phase0E4Tests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1776,6 +1777,24 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
   if ( !RunUnitTest("audio_priority_stealing_components_and_music_crossfade", []() -> bool {
     return TestAudioPriorityStealingComponentsAndMusicCrossfade();
+  }) )
+    return 1;
+
+  // Phase 0 Checkpoint E4: Offline ShaderPack (+ Metal MSL Check), VFS/PakArchive, Framework PRIVATE & Shipping
+  if ( !RunUnitTest("shader_cross_backend_metal_msl_validation", []() -> bool {
+    return TestShaderCrossBackendMetalMslValidation();
+  }) )
+    return 1;
+  if ( !RunUnitTest("vfs_pak_archive_mount_and_asset_load", []() -> bool {
+    return TestVfsPakArchiveMountAndAssetLoad();
+  }) )
+    return 1;
+  if ( !RunUnitTest("shader_pack_offline_boot_without_slang", []() -> bool {
+    return TestShaderPackOfflineBootWithoutSlang();
+  }) )
+    return 1;
+  if ( !RunUnitTest("third_party_license_notice_and_pure_oss_build_audit", []() -> bool {
+    return TestThirdPartyLicenseNoticeAndPureOssBuildAudit();
   }) )
     return 1;
 

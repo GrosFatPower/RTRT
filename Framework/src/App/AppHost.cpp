@@ -1,8 +1,10 @@
 #include <RTRT/Framework/App/AppHost.h>
 
+#include <RTRT/Assets/Vfs.h>
 #include <RTRT/Gpu/CommandList.h>
 #include <RTRT/Gpu/Device.h>
 #include <RTRT/Gpu/RenderGraph.h>
+#include <RTRT/Gpu/ShaderPack.h>
 #include <RTRT/Gpu/SlangCompiler.h>
 #include <RTRT/Gpu/Swapchain.h>
 
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <vector>
 
@@ -56,6 +59,33 @@ AppHost::~AppHost()
 // ----------------------------------------------------------------------------
 bool AppHost::InitializeWindowAndContext()
 {
+  // Auto-mount offline asset & shader packs when present
+  {
+    std::error_code ec;
+    const std::string assetsPak = "Assets.rtrtpak";
+    if ( std::filesystem::exists(assetsPak, ec) )
+    {
+      std::string pakErr;
+      if ( !Assets::Vfs::Get().MountPak(assetsPak, &pakErr) )
+        std::cerr << "AppHost : Failed to mount " << assetsPak << ": " << pakErr << std::endl;
+    }
+
+#if defined(RTRT_SHIPPING) && RTRT_SHIPPING
+    Assets::Vfs::Get().SetAllowLooseFiles(false);
+#endif
+
+    const std::string shaderPackPath = "Shaders.rtrtpack";
+    if ( Assets::Vfs::Get().Exists(shaderPackPath) || std::filesystem::exists(shaderPackPath, ec) )
+    {
+      auto pack = std::make_shared<Gpu::ShaderPack>();
+      std::string spErr;
+      if ( pack->LoadFromFile(shaderPackPath, &spErr) )
+        Gpu::SlangCompiler::SetGlobalShaderPack(std::move(pack));
+      else
+        std::cerr << "AppHost : Failed to load " << shaderPackPath << ": " << spErr << std::endl;
+    }
+  }
+
   glfwSetErrorCallback(GlfwErrorCallback);
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
   if ( volkInitialize() == VK_SUCCESS )
