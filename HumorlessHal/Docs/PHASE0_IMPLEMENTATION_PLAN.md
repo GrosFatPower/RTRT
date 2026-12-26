@@ -15,7 +15,7 @@ Execution proceeds **one milestone checkpoint at a time (`E1 → Review/Commit �
 ```mermaid
 flowchart LR
   S1["Checkpoint E1: Extensible ECS, Greybox/Collider Components, Jolt Character/Mesh & DebugDraw"] --> S2["Checkpoint E2: AI FlowField/SpatialGrid, Anim Blend/Sockets/LOD, Mesh+Billboard Particles & GBuffer Decals"]
-  S2 --> S3["Checkpoint E3: Dockable EditorWorkspace (Map/PIE, Particle, Anim, Profiler), Audio & InputActionMap"]
+  S2 --> S3["Checkpoint E3: Geometry Mesh LOD + QEM Simplifier, Dockable EditorWorkspace, Audio & InputActionMap"]
   S3 --> S4["Checkpoint E4: Offline ShaderPack (+Metal MSL Check), PakArchive VFS, PRIVATE Framework Isolation & RTRT_SHIPPING"]
 ```
 
@@ -34,9 +34,10 @@ flowchart LR
 | **7** | **Deferred OBB Decals + `MotionDielF0.w` Mask** | `GBuffer.slang` writes a `DecalReceiverMask` (`1.0` static/world, `0.0` dynamic skinned characters by default) into the reserved `SV_Target3.w` (`_MotionDielF0.w`) channel. `Decals.slang` projects OBB decals against `GBufferDepth` before `Deferred_Lighting` (receiving full PBR lighting & RT shadows) while masking out character feet so floor craters never swim across moving enemies. |
 | **8** | **Hybrid-RT Crowd Proxy vs. Photo-Mode BLAS** | Fixes `GpuAccelStruct` skinned leaf-AABB mismatch: real-time Hybrid RT uses consistent padded bind-pose/proxy BLAS via fast `UpdateTlas`, while `BuildExactSkinnedBlas` builds exact posed BLASes on freeze-frame for Path-Traced Photo Mode. |
 | **9** | **Cross-Backend Thick 3D `DebugDrawPass`** | Pulls line segments via `SV_VertexID` (`6` verts/segment) into camera-facing pixel-width quads sampling normalized-UV `GBufferDepth` (full alpha unoccluded, configurable X-ray alpha occluded) — works identically on Vulkan (even under DLSS upscaling) and macOS Metal (where hardware `lineWidth > 1` is unsupported). |
-| **10** | **Unified Dockable `Framework::EditorWorkspace`** | Enables `ImGuiConfigFlags_DockingEnable` (supported by vendored Dear ImGui `1.92.9`) inside a reusable `EditorWorkspace` mounted by default in `RenderLab` **and** toggleable via `F1` in Dev game builds with `F5` Play-In-Editor. |
-| **11** | **Cross-Backend `ShaderPack` + Metal MSL Check** | `Shaders.rtrtpack` serializes complete `Gpu::ShaderBlob` structs (including Metal reflection indices) inside `SlangCompiler`, AND Windows unit tests cross-compile all engine `.slang` shaders to `MetalSource` (MSL) via Slang so Windows commits never silently break macOS Metal. |
-| **12** | **`PakArchive` VFS, Unified `RTRTFramework` & Orthogonal DLSS** | `Assets::Vfs` mounts `Assets.rtrtpak` across loaders and `AudioEngine`; `RTRTFramework` remains a single cohesive engine target (leaving `TetrisGame` untouched) while tightening `enet`, `miniupnpc`, `miniaudio`, and `nativefiledialog` from `PUBLIC` to `PRIVATE` and exposing clean `Framework/include/RTRT/Framework/{Net,Audio,Input}/` headers (with forwarding headers in `Framework/src/`); `RTRT_ENABLE_DLSS` stays orthogonal in `RTRT_SHIPPING`. |
+| **10** | **Geometry Mesh LOD + QEM Auto-Simplifier** | `World::LodGroupComponent` (`LOD0..LOD3` + optional `_MaxDrawDistance`) evaluates distance thresholds with a `±10%` hysteresis band inside `EntityWorld::UpdateLodGroups` and marks renderables dirty **strictly on LOD transitions** (zero per-frame `FramePacket` churn). `Assets::MeshSimplifier` provides a built-in Quadric Error Metric (QEM) simplifier preserving UV seams, normals, and 4-bone skeletal `Joints`/`Weights` under deterministic `lod://<BaseKey>?ratio=...` URIs, while `GpuScene` tracks per-entity `_EntityToSkinnedVertexCapacity` so charging enemies transitioning `LOD2 → LOD0` never overflow their GPU-skinned vertex slice. |
+| **11** | **Unified Dockable `Framework::EditorWorkspace`** | Enables `ImGuiConfigFlags_DockingEnable` (supported by vendored Dear ImGui `1.92.9`) inside a reusable `EditorWorkspace` mounted by default in `RenderLab` **and** toggleable via `F1` in Dev game builds with `F5` Play-In-Editor. |
+| **12** | **Cross-Backend `ShaderPack` + Metal MSL Check** | `Shaders.rtrtpack` serializes complete `Gpu::ShaderBlob` structs (including Metal reflection indices) inside `SlangCompiler`, AND Windows unit tests cross-compile all engine `.slang` shaders to `MetalSource` (MSL) via Slang so Windows commits never silently break macOS Metal. |
+| **13** | **`PakArchive` VFS, Unified `RTRTFramework` & Orthogonal DLSS** | `Assets::Vfs` mounts `Assets.rtrtpak` across loaders and `AudioEngine`; `RTRTFramework` remains a single cohesive engine target (leaving `TetrisGame` untouched) while tightening `enet`, `miniupnpc`, `miniaudio`, and `nativefiledialog` from `PUBLIC` to `PRIVATE` and exposing clean `Framework/include/RTRT/Framework/{Net,Audio,Input}/` headers (with forwarding headers in `Framework/src/`); `RTRT_ENABLE_DLSS` stays orthogonal in `RTRT_SHIPPING`. |
 
 ---
 
@@ -104,14 +105,23 @@ flowchart LR
 
 ---
 
-### Checkpoint 3 (`E3`) — Dockable `Framework::EditorWorkspace`, Audio Priority/Crossfader & `InputActionMap`
+### Checkpoint 3 (`E3`) — Geometry Mesh LOD + QEM Simplifier, Dockable `Framework::EditorWorkspace`, Audio Priority/Crossfader & `InputActionMap`
+
+#### [NEW] `Engine/include/RTRT/Assets/MeshSimplifier.h` / `Engine/src/Assets/MeshSimplifier.cpp` & [MODIFY] `Engine/include/RTRT/World/{Components,EntityWorld}.h`, `Engine/src/World/{EntityWorld,Serializer}.cpp`, `Engine/src/Render/{Extractor,GpuScene}.cpp`
+- **`Assets::MeshSimplifier` (QEM Auto-LOD Generator):**
+  - Quadric Error Metric edge-collapse simplifier (`Simplify`, `GenerateLodChain`) operating on `Assets::Mesh` (3 `Vec3i` corners/tri) while locking/penalizing UV seams & open borders, rejecting normal-flipping collapses, and smoothly interpolating normals, UVs, and normalized 4-joint skeletal `(Joints, Weights)` so single-LOD asset-store `.glb` characters and props generate clean `LOD1 (50%)` / `LOD2 (20%)` meshes sharing the same `SkeletonHandle` and `MaterialHandle`.
+  - Canonical `lod://<BaseMeshKey>?ratio=<r>` URI resolver in `World::Serializer` so generated LOD chains round-trip across `.world.json`, `.prefab.json`, and PIE snapshots with zero temp mesh files on disk (alongside explicit artist-authored LOD mesh paths).
+- **`World::LodGroupComponent` & Dynamic GPU Skinning Slice Growth:**
+  - Serialized custom component pool (`"lodGroup"`) supporting up to 4 levels (`_Meshes[4]`, `_MaxDistances[4]`, `_MaxDrawDistance`, `_ForcedLevel` for editor preview, runtime `_ActiveLevel`).
+  - `EntityWorld::UpdateLodGroups(const Vec3 & iViewerPos, float iHysteresisRatio = 0.10f)` evaluates distance bands with `±10%` hysteresis and calls `MarkRenderableDirty(entity)` strictly when `_ActiveLevel` or distance-cull visibility transitions.
+  - `Render::Extractor` emits the active LOD's `Core::MeshHandle`, and `Render::GpuScene` tracks `_EntityToSkinnedVertexCapacity` so an enemy charging from `LOD2` up to `LOD0` safely resizes/reuses its posed vertex slice without buffer overrun.
 
 #### [NEW] `Framework/include/RTRT/Framework/Editor/{EditorWorkspace,EditorCommandHistory,ParticleEditorPanel,AnimationEditorPanel,DebugTelemetryUI}.h` & [MODIFY] `Framework/src/App/AppHost.cpp`, `Framework/include/RTRT/Framework/Editor/SceneEditor.h`
 - Enable `ImGuiConfigFlags_DockingEnable` in `AppHost` (when `!RTRT_SHIPPING`) and build `Framework::EditorWorkspace` uniting:
-  1. **Map & Greybox Editor (`SceneEditor`):** GUID-keyed Undo/Redo (`Ctrl+Z`/`Y`), multi-select, duplicate (`Ctrl+D`), grid/surface snap, **Greybox Brush Palette** (live parametric editing + auto Jolt collider sync), `ColliderComponent` & `AudioSourceComponent` inspectors, extensible custom game-component inspector registry, **Flow-Field Baker & 3D Visualizer**, and **Play-In-Editor (`F5` Play / `Shift+F5` Stop)**.
+  1. **Map & Greybox Editor (`SceneEditor`):** GUID-keyed Undo/Redo (`Ctrl+Z`/`Y`), multi-select, duplicate (`Ctrl+D`), grid/surface snap, **Greybox Brush Palette** (live parametric editing + auto Jolt collider sync), **`LodGroupComponent` Inspector** (1-click QEM LOD chain generator, distance sliders, triangle-count stats, and forced `LOD0..LOD3` viewport preview), `ColliderComponent` & `AudioSourceComponent` inspectors, extensible custom game-component inspector registry, **Flow-Field Baker & 3D Visualizer**, and **Play-In-Editor (`F5` Play / `Shift+F5` Stop)**.
   2. **`ParticleEditorPanel`:** Live `.vfx.json` billboard & 3D mesh-particle authoring + repeating test burst.
   3. **`AnimationEditorPanel`:** Skeleton joint tree, timeline scrubber, **A → B Crossfade previewer**, `ImGuizmo` 3D **Bone Socket** placement, **AnimEvent** marker authoring, and `.animmeta.json` export.
-  4. **`DebugTelemetryUI` (`F3`):** Rolling 1,000-frame `p50/p95/p99` CPU & GPU pass profiler, cull/particle/decal/voice counters, and 3D physics/AI/skeleton debug toggles.
+  4. **`DebugTelemetryUI` (`F3`):** Rolling 1,000-frame `p50/p95/p99` CPU & GPU pass profiler, frustum-cull / active-LOD-tier / particle / decal / voice counters, and 3D physics/AI/skeleton debug toggles.
 - Mount `EditorWorkspace` inside `Apps/RenderLab/src/VulkanRenderLabApp.{h,cpp}`.
 
 #### [MODIFY] `Framework/src/AudioEngine.{h,cpp}` & [NEW] `Framework/include/RTRT/Framework/Audio/AudioSourceComponent.h`, `Framework/include/RTRT/Framework/Input/InputActionMap.h`
@@ -135,7 +145,7 @@ flowchart LR
 
 ## Verification Plan
 
-### Automated Regression Suites (16 New Suites Added Across `E1–E4`)
+### Automated Regression Suites (17 New Suites Added Across `E1–E4`)
 
 Every checkpoint adds permanent tests to `Tests/Unit/` executed via `.\Build\Release\RenderRegression.exe --unit` and `ctest`:
 
@@ -153,15 +163,16 @@ Every checkpoint adds permanent tests to `Tests/Unit/` executed via `.\Build\Rel
   9. `unit_render_frustum_culling_mesh_billboard_particles_and_decals` — Headless Vulkan `DeferredPipeline` verifying frustum culling, `MotionDielF0.w`-masked floor decals (confirming character mesh exclusion!), soft HDR billboards, 3D mesh particles, and `GpuAccelStruct` proxy vs. posed BLAS ray hits.
 
 - **Checkpoint `E3` (`Phase0E3Tests.cpp`):**
-  10. `unit_editor_command_history_guid_undo_redo_and_pie` — GUID-keyed Undo/Redo across create/transform/brush-resize/delete and full Play-In-Editor world + custom-component restoration.
-  11. `unit_input_action_map_bindings_deadzones_and_json` — KBM + Gamepad bindings, `0.12 s` buffered presses, radial deadzones, and JSON persistence.
-  12. `unit_audio_priority_stealing_components_and_music_crossfade` — `64`-voice priority stealing, retrigger cooldowns, `AudioSourceComponent` sync, and dual-deck crossfade curve verification.
+  10. `unit_mesh_simplifier_and_lod_group_hysteresis` — QEM simplification on both UV-textured static meshes and 4-bone skinned meshes (verifying triangle reduction, manifold bounds, normalized skin weights, `lod://` `.world.json` persistence, `±10%` distance hysteresis, and `GpuScene` `LOD2 → LOD0` skinned vertex slice growth without overrun).
+  11. `unit_editor_command_history_guid_undo_redo_and_pie` — GUID-keyed Undo/Redo across create/transform/brush-resize/delete and full Play-In-Editor world + custom-component restoration.
+  12. `unit_input_action_map_bindings_deadzones_and_json` — KBM + Gamepad bindings, `0.12 s` buffered presses, radial deadzones, and JSON persistence.
+  13. `unit_audio_priority_stealing_components_and_music_crossfade` — `64`-voice priority stealing, retrigger cooldowns, `AudioSourceComponent` sync, and dual-deck crossfade curve verification.
 
 - **Checkpoint `E4` (`Phase0E4Tests.cpp`):**
-  13. `unit_shader_cross_backend_metal_msl_validation` — Uses Slang on Windows to compile all engine `.slang` shaders (including `DebugDraw`, `Particles`, `Decals`) to `ShaderBinaryFormat::MetalSource` (MSL), preventing macOS Metal regressions.
-  14. `unit_vfs_pak_archive_mount_and_asset_load` — Packages `.world.json` + textures + audio into `.rtrtpak`, deletes loose files, and loads full scene & sound via `Assets::Vfs`.
-  15. `unit_shader_pack_offline_boot_without_slang` — Boots headless Vulkan `DeferredPipeline` + `DebugDrawPass` strictly from `Shaders.rtrtpack` with live Slang compilation disabled.
-  16. `unit_third_party_license_notice_and_pure_oss_build_audit` — Audits generated `THIRD_PARTY_LICENSES.txt` notices and verifies `-DRTRT_SHIPPING=ON` build hygiene.
+  14. `unit_shader_cross_backend_metal_msl_validation` — Uses Slang on Windows to compile all engine `.slang` shaders (including `DebugDraw`, `Particles`, `Decals`) to `ShaderBinaryFormat::MetalSource` (MSL), preventing macOS Metal regressions.
+  15. `unit_vfs_pak_archive_mount_and_asset_load` — Packages `.world.json` + textures + audio into `.rtrtpak`, deletes loose files, and loads full scene & sound via `Assets::Vfs`.
+  16. `unit_shader_pack_offline_boot_without_slang` — Boots headless Vulkan `DeferredPipeline` + `DebugDrawPass` strictly from `Shaders.rtrtpack` with live Slang compilation disabled.
+  17. `unit_third_party_license_notice_and_pure_oss_build_audit` — Audits generated `THIRD_PARTY_LICENSES.txt` notices and verifies `-DRTRT_SHIPPING=ON` build hygiene.
 
 ### Verification Commands Run at Each Checkpoint
 ```powershell

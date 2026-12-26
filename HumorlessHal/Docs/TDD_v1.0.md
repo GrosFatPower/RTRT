@@ -96,15 +96,18 @@ New engine subsystem `Engine/include/RTRT/AI/{SpatialHashGrid.h, FlowField2D.h}`
    - **Offline / Editor Baker (`BakeFromPhysicsWorld`):** Samples `PhysicsWorld` over an arena AABB at configurable cell size (default `1.0 m`), recording walkable floor height `h`, wall-clearance penalty cost, ramp/stair connectivity (`|Δh| <= iMaxStepHeight`), and one-way ledge drop-offs (`Δh < -iMaxStepHeight` when drop height is safe). Serializes cleanly to binary `.rtrt_flow` or JSON.
    - **Runtime Solver (`SolveToTargets( span<Vec3> iGoalPositions )`):** Multi-source bounded BFS/Dijkstra computing smooth 8-way gradient flow vectors across `25,600` cells (`160 m x 160 m`) in **`< 0.15 ms` on a single CPU core**, giving 300+ agents `O(1)` obstacle- and stair-aware navigation.
 
-### 2.5 `RTRT::Render` & `RTRT::Gpu` — Culling, GPU VFX, 3D DebugDraw & Precompiled Shaders
+### 2.5 `RTRT::Render` & `RTRT::Gpu` — Culling, Geometry Mesh LOD, GPU VFX, 3D DebugDraw & Precompiled Shaders
 1. **CPU SIMD Frustum Culling (`DeferredPipeline`):** Plane-AABB visibility test skipping off-screen `Deferred_GBuffer` draws while keeping shadow/RT geometry valid.
-2. **GPU Instanced `ParticlePass` & `DecalPass` (`Shaders/Slang/Deferred/{Particles,Decals}.slang`):**
+2. **Geometry Mesh LOD (`World::LodGroupComponent`) & QEM Auto-Simplifier (`Assets::MeshSimplifier`):**
+   - `LodGroupComponent` (`LOD0..LOD3` + optional `_MaxDrawDistance`) evaluated with `±10%` distance hysteresis in `EntityWorld::UpdateLodGroups`, marking renderables dirty strictly on LOD transitions and dynamically growing `GpuScene` skinned vertex slices when enemies charge from `LOD2` up to `LOD0`.
+   - Built-in Quadric Error Metric edge-collapse simplifier (`Assets::MeshSimplifier`) preserving UV seams, normals, and 4-bone skeletal `(Joints, Weights)` under canonical `lod://<BaseMeshKey>?ratio=<r>` URIs so single-LOD asset-store `.glb` characters and props get automatic `LOD1 (50%)` / `LOD2 (20%)` chains without manual Blender re-rigging.
+3. **GPU Instanced `ParticlePass` & `DecalPass` (`Shaders/Slang/Deferred/{Particles,Decals}.slang`):**
    - Batched instanced billboard/mesh particles (soft-depth faded against `GBufferDepth`, additive & premultiplied alpha modes, flipbook UV animation, HDR emission).
    - Ring-buffered projected box/quad decals applied before transparent forward pass.
-3. **3D `DebugDrawPass` (`Engine/include/RTRT/Render/DebugDrawPass.h`):**
+4. **3D `DebugDrawPass` (`Engine/include/RTRT/Render/DebugDrawPass.h`):**
    - Immediate-mode C++ API (`DrawLine`, `DrawWireBox`, `DrawWireSphere`, `DrawWireCapsule`, `DrawArrow`, `DrawGrid`, `AddWorldLabel`) batched into a single dynamic vertex upload + Slang line pass (depth-tested + xray-overlay modes). Compiled/active in Dev/Editor builds, zero-cost no-op in Shipping builds.
-4. **Hybrid-RT Dynamic Crowd Proxy BLAS (`GpuAccelStruct`):** Allows hundreds of animated entities to use fast rigid/capsule proxy BLAS instances via `UpdateTlas` during real-time 60+ FPS Hybrid RT gameplay, switching to full posed-mesh BLAS automatically when frozen in Path-Traced Photo Mode.
-5. **Offline Precompiled Shader Pack (`Gpu::ShaderPack`) & Asset Archive (`Assets::PakArchive`):**
+5. **Hybrid-RT Dynamic Crowd Proxy BLAS (`GpuAccelStruct`):** Allows hundreds of animated entities to use fast rigid/capsule proxy BLAS instances via `UpdateTlas` during real-time 60+ FPS Hybrid RT gameplay, switching to full posed-mesh BLAS automatically when frozen in Path-Traced Photo Mode.
+6. **Offline Precompiled Shader Pack (`Gpu::ShaderPack`) & Asset Archive (`Assets::PakArchive`):**
    - Build-time CLI tool (`RTRTShaderPacker`) precompiles all engine `.slang` entry points & specializations (`HwRayQuery` + `ComputeBvh` for Vulkan SPIR-V 1.6; Metal MSL/metallib on macOS) into a single versioned binary archive (`Shaders.rtrtpack`), eliminating `VULKAN_SDK` / `slang.dll` runtime dependencies on player PCs and dropping cold-boot pipeline creation under `250 ms`.
    - `RTRT::Assets::PakArchive` (`RTRTPakBuilder` + virtual filesystem reader in `RTRTCore`): packs shipped `.glb`, texture, audio, and level files into a single read-only `Assets.rtrtpak` container when `RTRT_SHIPPING=ON` — required by standard Asset Store EULAs (Fab, Unity Asset Store, Ovani, etc.) so store-bought assets are not redistributed as loose raw files in a ZIP.
 
@@ -117,6 +120,7 @@ To make authoring maps, greybox arenas, VFX, and character rigs fast and visual,
 ### 3.1 Map & Greybox Blockout Editor (`Framework::SceneEditor` Upgrade)
 - **Undo / Redo Command Stack (`EditorCommandHistory`):** Full `Ctrl+Z` / `Ctrl+Y` transaction support for transform gizmos, entity creation/deletion, property edits, and greybox brush resizing.
 - **Greybox Blockout Palette:** One-click placement and interactive 3D face/handle resizing of `GreyboxPrimitives` (Box, Stairs, Ramp, Cylinder, Arch) with automatic `1 m` grid snapping, color-tag presets, and auto-synced Jolt `StaticMesh` / `Box` colliders.
+- **Mesh LOD Chain Generator & Inspector:** 1-click `Assets::MeshSimplifier` QEM `LOD1 (50%)` / `LOD2 (20%)` generation on static or skinned entities, distance-threshold sliders, per-level triangle counts, and forced `LOD0..LOD3` viewport preview.
 - **Prefab & Modular Kit Browser:** Thumbnail/tree browser for `.glb` kits and `.prefab.json` assets with surface-normal & grid-snapped stamping (`Ctrl+D` duplicate, multi-entity box/click selection).
 - **Extensible Custom Component Inspector (`RegisterCustomInspector`):** Allows `HumorlessHal` (or any game) to plug ImGui inspector drawers and 3D `DebugDrawPass` gizmos for game-specific components (Spawn Zones, Sliding Arena Gates, Trigger Volumes, Wave Scripts, Bait Pickups) directly into `SceneEditor` without coupling `RTRTFramework` to Hal!
 - **Flow-Field Baker & Visualizer Panel:** Configure arena bounds & step height, click **"Bake Flow Field"**, and preview walkable cells, drop-off ledges, and live flow arrows toward the cursor in 3D.
