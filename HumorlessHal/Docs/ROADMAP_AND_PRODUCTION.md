@@ -62,11 +62,11 @@ flowchart LR
   - **`AudioEngine` Upgrade & `InputActionMap`:** Priority voice budgets, max concurrency culling, dual-deck streaming music crossfader, and unified KBM + Gamepad JSON-rebindable `InputActionMap`.
 - **Exit Gate:** All four editor panels (Map/Greybox + PIE, Particle, Animation/Socket, Telemetry) are operational and dogfooded directly inside `RenderLab` before creating `HumorlessHal`.
 
-#### **Milestone E4 — Offline `ShaderPack`, `Assets::PakArchive`, Optional Networking Split & `RTRT_SHIPPING` Mode**
+#### **Milestone E4 — Offline `ShaderPack`, `Assets::PakArchive`, `RTRTFramework` `PRIVATE` Isolation & `RTRT_SHIPPING` Mode**
 - **Deliverables (`Engine/`, `Framework/`, `CMakeLists.txt`):**
-  - `RTRTShaderPacker` build step + `Gpu::ShaderPack` runtime loader (`.rtrtpack` precompiled SPIR-V 1.6 / Metal shaders).
+  - `RTRTShaderPacker` build step + `Gpu::ShaderPack` runtime loader (`.rtrtpack` precompiled SPIR-V 1.6 / Metal shaders) + Windows Slang Metal MSL cross-validation unit test.
   - `RTRTPakBuilder` + `RTRT::Assets::PakArchive` virtual mount (`Assets.rtrtpak` read-only shipping container so Asset Store packs are never redistributed as loose extractable folders).
-  - `RTRT_SHIPPING` compile flag stripping `Editor`, `DebugDrawPass`, and `nativefiledialog` from shipping targets; decouple optional `enet`/`miniupnpc` from single-player targets.
+  - Keep `RTRTFramework` unified while tightening `enet`, `miniupnpc`, `miniaudio`, and `nativefiledialog` from `PUBLIC` to `PRIVATE` and promoting clean `Framework/include/RTRT/Framework/{Net,Audio,Input}/` headers; add `RTRT_SHIPPING` compile flag stripping `EditorWorkspace`, `DebugDrawPass`, and `nativefiledialog` from shipping targets.
 - **Exit Gate:** Clean-directory smoke test runs a packaged `RTRT_SHIPPING` test executable with `VULKAN_SDK` removed from `PATH` and boots in `< 0.5 s`.
 
 ---

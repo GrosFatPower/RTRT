@@ -143,9 +143,9 @@ To make authoring maps, greybox arenas, VFX, and character rigs fast and visual,
 ### 3.5 Reusable Runtime Services in `RTRTFramework`
 1. **`AudioEngine` Priority Voice Budgets & Music Crossfader:** Per-category max voice caps, priority culling, pitch randomization, 3D attenuation curves, and seamless dual-deck `Peace` ↔ `War` ↔ `Sting` streaming crossfades.
 2. **`Framework::InputActionMap`:** Rebindable logical actions & axes binding simultaneously to Keyboard, Mouse (including `GLFW_RAW_MOUSE_MOTION`), and Gamepad with deadzone/curve processing and JSON persistence.
-3. **Optional Subsystems & `RTRT_SHIPPING` Hygiene:**
-   - Guard `enet` / `miniupnpc` behind `option(RTRT_FRAMEWORK_ENABLE_NETWORK "Enable ENet/UPnP networking in RTRTFramework" ON)` (or split target `RTRTFrameworkNet`) so single-player games like `HumorlessHal` don't link networking sockets at all.
-   - Guard `Editor` panels and `nativefiledialog` behind `#if !defined(RTRT_SHIPPING)` in shipping executables so end-user binaries contain zero OS file-dialog or editor attack surface.
+3. **Strict `PRIVATE` Third-Party Isolation & `RTRT_SHIPPING` Hygiene:**
+   - Keep `RTRTFramework` unified (preserving networking as a built-in engine service while Release dead-stripping drops unused net code from single-player binaries), tighten `enet`, `miniupnpc`, `miniaudio`, and `nativefiledialog` from `PUBLIC` to `PRIVATE` in `Framework/CMakeLists.txt`, and expose clean public headers under `Framework/include/RTRT/Framework/{Net,Audio,Input}/` (with backward-compatible forwarding headers in `Framework/src/`).
+   - Guard `EditorWorkspace`, `DebugDrawPass`, and `nativefiledialog` behind `#if !defined(RTRT_SHIPPING)` in shipping executables so end-user binaries contain zero OS file-dialog or editor attack surface.
 
 ---
 
