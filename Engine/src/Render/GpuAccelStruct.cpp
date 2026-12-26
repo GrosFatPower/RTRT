@@ -141,6 +141,7 @@ struct GpuAccelStruct::HwImpl
   };
 
   std::vector<HwBlasEntry>   _BlasEntries;
+  std::vector<uint32_t>      _InstanceExactBlasSlot;
   VkAccelerationStructureKHR _TlasHandle                = VK_NULL_HANDLE;
   Gpu::BufferHandle          _TlasBuffer;
   uint64_t                   _TlasBufferCapacityBytes   = 0u;
@@ -189,6 +190,7 @@ struct GpuAccelStruct::HwImpl
         iDevice.DestroyBuffer(entry._Buffer);
     }
     _BlasEntries.clear();
+    _InstanceExactBlasSlot.clear();
   }
 
   void DestroyAll( Gpu::Device & iDevice )
@@ -198,6 +200,7 @@ struct GpuAccelStruct::HwImpl
   }
 #elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
   std::vector<MTL::AccelerationStructure *> _BlasEntries;
+  std::vector<uint32_t>                     _InstanceExactBlasSlot;
   MTL::AccelerationStructure *              _Tlas                      = nullptr;
   uint64_t                                  _TlasCapacityBytes         = 0u;
   MTL::Buffer *                             _TlasInstanceBuffer        = nullptr;
@@ -239,6 +242,7 @@ struct GpuAccelStruct::HwImpl
         blas->release();
     }
     _BlasEntries.clear();
+    _InstanceExactBlasSlot.clear();
   }
 
   void DestroyAll( Gpu::Device & iDevice )
@@ -302,8 +306,10 @@ void GpuAccelStruct::Shutdown()
   _TlasInstIndicesBuffer = Gpu::BufferHandle::Invalid();
   _BvhInstancesBuffer    = Gpu::BufferHandle::Invalid();
 
-  _ComputeBlasDirty = false;
+  _ComputeBlasDirty      = false;
+  _HasExactHwSkinnedBlas = false;
   _MeshBlasRanges.clear();
+  _InstanceExactComputeBlas.clear();
   _CpuBlasNodes.clear();
   _CpuBlasTriIndices.clear();
   _CpuTlasNodes.clear();
@@ -326,6 +332,9 @@ bool GpuAccelStruct::Build(
 {
   if ( !_Initialized || !_Device )
     return false;
+
+  _InstanceExactComputeBlas.clear();
+  _HasExactHwSkinnedBlas = false;
 
   const bool hasHw = _Device->GetFeatures()._HasAccelerationStructure;
   const bool deferCompute = iDeferComputeBvhIfHwAvailable && hasHw;
@@ -351,6 +360,9 @@ bool GpuAccelStruct::Build(
     if ( !BuildHwBlas(iScene, oError) || !BuildHwTlas(iScene, oError) )
       return false;
   }
+
+  if ( _SkinnedAccelMode == SkinnedAccelMode::ExactPosedBlas )
+    return BuildExactSkinnedBlas(iScene, oError);
 
   RefreshComputeAddresses();
   return true;
@@ -379,6 +391,262 @@ bool GpuAccelStruct::UpdateTlas( const GpuScene & iScene, std::string * oError )
     if ( !BuildHwTlas(iScene, oError) )
       return false;
   }
+
+  RefreshComputeAddresses();
+  return true;
+}
+
+bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string * oError )
+{
+  if ( !_Initialized || !_Device )
+    return false;
+
+  const auto & headers   = iScene.GetCpuMeshHeaders();
+  const auto & instances = iScene.GetCpuInstances();
+  const auto & indices   = iScene.GetCpuIndices();
+  if ( headers.empty() || instances.empty() )
+    return true;
+
+  if ( _MeshBlasRanges.size() != headers.size() )
+  {
+    if ( !Build(iScene, oError, false) )
+      return false;
+  }
+  else if ( _ComputeBlasDirty )
+  {
+    if ( !EnsureComputeBvh(iScene) )
+      return false;
+  }
+
+  _Device->WaitIdle();
+
+  // 1. Rebuild clean base Compute BLASes, then append per-skinned-instance posed Compute BLASes
+  if ( !BuildComputeBlas(iScene) )
+    return false;
+
+  _InstanceExactComputeBlas.assign(instances.size(), BlasRange{});
+  const Gpu::BufferHandle megaVertBuf = iScene.GetVertexBuffer();
+
+  for ( size_t instIdx = 0u; instIdx < instances.size(); ++instIdx )
+  {
+    const GpuInstanceData & inst = instances[instIdx];
+    const bool isSkinned = ( ( inst._Flags & 2u ) != 0u );
+    if ( ( inst._Visible == 0u ) || !isSkinned || ( inst._MeshIndex >= headers.size() ) )
+      continue;
+
+    const GpuMeshHeader & h = headers[inst._MeshIndex];
+    const uint32_t triCount = h._IndexCount / 3u;
+    if ( ( triCount == 0u ) || ( h._VertexCount == 0u ) || !megaVertBuf.IsValid() )
+      continue;
+
+    std::vector<GpuVertex> posedVerts(h._VertexCount);
+    if ( !_Device->ReadbackBuffer(
+           megaVertBuf,
+           posedVerts.data(),
+           static_cast<size_t>(h._VertexCount) * sizeof(GpuVertex),
+           static_cast<size_t>(inst._VertexOffset) * sizeof(GpuVertex)) )
+    {
+      continue;
+    }
+
+    std::vector<PrimBounds> prims(triCount);
+    Vec3 meshMin( std::numeric_limits<float>::max());
+    Vec3 meshMax(-std::numeric_limits<float>::max());
+
+    for ( uint32_t t = 0u; t < triCount; ++t )
+    {
+      const uint32_t i0 = indices[h._IndexOffset + t * 3u + 0u];
+      const uint32_t i1 = indices[h._IndexOffset + t * 3u + 1u];
+      const uint32_t i2 = indices[h._IndexOffset + t * 3u + 2u];
+
+      const GpuVertex & gv0 = posedVerts[std::min(i0, h._VertexCount - 1u)];
+      const GpuVertex & gv1 = posedVerts[std::min(i1, h._VertexCount - 1u)];
+      const GpuVertex & gv2 = posedVerts[std::min(i2, h._VertexCount - 1u)];
+
+      const Vec3 v0(gv0._PosX, gv0._PosY, gv0._PosZ);
+      const Vec3 v1(gv1._PosX, gv1._PosY, gv1._PosZ);
+      const Vec3 v2(gv2._PosX, gv2._PosY, gv2._PosZ);
+
+      prims[t]._Min      = MinVec3(MinVec3(v0, v1), v2);
+      prims[t]._Max      = MaxVec3(MaxVec3(v0, v1), v2);
+      prims[t]._Centroid = ( v0 + v1 + v2 ) * ( 1.0f / 3.0f );
+
+      meshMin = MinVec3(meshMin, prims[t]._Min);
+      meshMax = MaxVec3(meshMax, prims[t]._Max);
+    }
+
+    std::vector<uint32_t> localTriIndices(triCount);
+    std::iota(localTriIndices.begin(), localTriIndices.end(), 0u);
+
+    std::vector<GpuBvhNode> localNodes;
+    localNodes.reserve(triCount * 2u);
+    localNodes.emplace_back();
+    BuildBvhRecursive(0u, 0u, triCount, prims, localTriIndices, localNodes);
+
+    const uint32_t nodeOffset = static_cast<uint32_t>(_CpuBlasNodes.size());
+    const uint32_t triOffset  = static_cast<uint32_t>(_CpuBlasTriIndices.size());
+    for ( GpuBvhNode & n : localNodes )
+    {
+      if ( n._Count > 0u )
+        n._LeftFirst += triOffset;
+      else
+        n._LeftFirst += nodeOffset;
+    }
+
+    _CpuBlasNodes.insert(_CpuBlasNodes.end(), localNodes.begin(), localNodes.end());
+    _CpuBlasTriIndices.insert(_CpuBlasTriIndices.end(), localTriIndices.begin(), localTriIndices.end());
+
+    BlasRange & range   = _InstanceExactComputeBlas[instIdx];
+    range._NodeOffset   = nodeOffset;
+    range._TriOffset    = triOffset;
+    range._VertexOffset = inst._VertexOffset;
+    range._LocalMin     = meshMin;
+    range._LocalMax     = meshMax;
+    range._Valid        = true;
+  }
+
+  if ( !_CpuBlasNodes.empty() )
+    UploadStorageBuffer(_BlasNodesBuffer, _CpuBlasNodes.data(), _CpuBlasNodes.size() * sizeof(GpuBvhNode));
+  if ( !_CpuBlasTriIndices.empty() )
+    UploadStorageBuffer(_BlasTriIndicesBuffer, _CpuBlasTriIndices.data(), _CpuBlasTriIndices.size() * sizeof(uint32_t));
+
+  if ( !BuildComputeTlas(iScene) )
+    return false;
+
+  // 2. Build exact per-skinned-instance Hardware RT BLASes directly on GPU from inst._VertexOffset
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+  if ( _Device->GetFeatures()._HasAccelerationStructure && _Hw )
+  {
+    VkDevice vkDev = _Device->GetImpl()->_Device;
+    while ( _Hw->_BlasEntries.size() > headers.size() )
+    {
+      HwImpl::HwBlasEntry & entry = _Hw->_BlasEntries.back();
+      if ( entry._Handle != VK_NULL_HANDLE )
+        vkDestroyAccelerationStructureKHR(vkDev, entry._Handle, nullptr);
+      if ( entry._Buffer.IsValid() )
+        _Device->DestroyBuffer(entry._Buffer);
+      _Hw->_BlasEntries.pop_back();
+    }
+    _Hw->_InstanceExactBlasSlot.assign(instances.size(), UINT32_MAX);
+    _HasExactHwSkinnedBlas = false;
+
+    const GpuSceneAddresses & addr = iScene.GetAddresses();
+    for ( size_t instIdx = 0u; instIdx < instances.size(); ++instIdx )
+    {
+      const GpuInstanceData & inst = instances[instIdx];
+      const bool isSkinned = ( ( inst._Flags & 2u ) != 0u );
+      if ( ( inst._Visible == 0u ) || !isSkinned || ( inst._MeshIndex >= headers.size() ) )
+        continue;
+
+      const GpuMeshHeader & h = headers[inst._MeshIndex];
+      const uint32_t triCount = h._IndexCount / 3u;
+      if ( ( triCount == 0u ) || ( h._VertexCount == 0u ) )
+        continue;
+
+      VkAccelerationStructureGeometryTrianglesDataKHR triData = {};
+      triData.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+      triData.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+      triData.vertexData.deviceAddress = addr._VerticesAddr + static_cast<uint64_t>(inst._VertexOffset) * sizeof(GpuVertex);
+      triData.vertexStride = sizeof(GpuVertex);
+      triData.maxVertex = h._VertexCount - 1u;
+      triData.indexType = VK_INDEX_TYPE_UINT32;
+      triData.indexData.deviceAddress = addr._IndicesAddr + static_cast<uint64_t>(h._IndexOffset) * sizeof(uint32_t);
+
+      VkAccelerationStructureGeometryKHR geom = {};
+      geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+      geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+      geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+      geom.geometry.triangles = triData;
+
+      VkAccelerationStructureBuildGeometryInfoKHR buildInfo = {};
+      buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+      buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+      buildInfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+      buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+      buildInfo.geometryCount = 1u;
+      buildInfo.pGeometries = &geom;
+
+      VkAccelerationStructureBuildSizesInfoKHR sizeInfo = {};
+      sizeInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+      vkGetAccelerationStructureBuildSizesKHR(
+        vkDev,
+        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+        &buildInfo,
+        &triCount,
+        &sizeInfo);
+
+      Gpu::BufferDesc asBufDesc;
+      asBufDesc._Size        = sizeInfo.accelerationStructureSize;
+      asBufDesc._Usage       = Gpu::BufferUsage::AccelStructStorage | Gpu::BufferUsage::ShaderDeviceAddress;
+      asBufDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+      Gpu::BufferHandle asBuf = _Device->CreateBuffer(asBufDesc);
+      if ( !asBuf.IsValid() )
+        continue;
+
+      const Gpu::GpuBufferRecord * asBufRec = _Device->GetImpl()->_Buffers.TryGet(asBuf);
+      VkAccelerationStructureCreateInfoKHR asCI = {};
+      asCI.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+      asCI.buffer = asBufRec->_Buffer;
+      asCI.size   = sizeInfo.accelerationStructureSize;
+      asCI.type   = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+
+      VkAccelerationStructureKHR blasHandle = VK_NULL_HANDLE;
+      if ( vkCreateAccelerationStructureKHR(vkDev, &asCI, nullptr, &blasHandle) != VK_SUCCESS )
+      {
+        _Device->DestroyBuffer(asBuf);
+        continue;
+      }
+
+      Gpu::BufferDesc scratchDesc;
+      scratchDesc._Size        = std::max<uint64_t>(sizeInfo.buildScratchSize, 256u);
+      scratchDesc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::ShaderDeviceAddress;
+      scratchDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+      Gpu::BufferHandle scratchBuf = _Device->CreateBuffer(scratchDesc);
+      if ( !scratchBuf.IsValid() )
+      {
+        vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
+        _Device->DestroyBuffer(asBuf);
+        continue;
+      }
+
+      buildInfo.dstAccelerationStructure  = blasHandle;
+      buildInfo.scratchData.deviceAddress = _Device->GetBufferDeviceAddress(scratchBuf);
+
+      VkAccelerationStructureBuildRangeInfoKHR rangeInfo = {};
+      rangeInfo.primitiveCount = triCount;
+      const VkAccelerationStructureBuildRangeInfoKHR * pRange = &rangeInfo;
+
+      const bool ok = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+        VkCommandBuffer vkCmd = static_cast<VkCommandBuffer>(ioCmd.GetNativeHandle());
+        vkCmdBuildAccelerationStructuresKHR(vkCmd, 1u, &buildInfo, &pRange);
+      });
+      _Device->DestroyBuffer(scratchBuf);
+
+      if ( !ok )
+      {
+        vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
+        _Device->DestroyBuffer(asBuf);
+        continue;
+      }
+
+      VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
+      addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+      addrInfo.accelerationStructure = blasHandle;
+
+      const uint32_t newSlot = static_cast<uint32_t>(_Hw->_BlasEntries.size());
+      HwImpl::HwBlasEntry entry;
+      entry._Handle        = blasHandle;
+      entry._Buffer        = asBuf;
+      entry._DeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
+      _Hw->_BlasEntries.push_back(entry);
+      _Hw->_InstanceExactBlasSlot[instIdx] = newSlot;
+      _HasExactHwSkinnedBlas = true;
+    }
+
+    if ( !BuildHwTlas(iScene, oError) )
+      return false;
+  }
+#endif
 
   RefreshComputeAddresses();
   return true;
@@ -471,10 +739,12 @@ bool GpuAccelStruct::BuildComputeBlas( const GpuScene & iScene ) const
     _CpuBlasNodes.insert(_CpuBlasNodes.end(), localNodes.begin(), localNodes.end());
     _CpuBlasTriIndices.insert(_CpuBlasTriIndices.end(), localTriIndices.begin(), localTriIndices.end());
 
-    _MeshBlasRanges[m]._NodeOffset = nodeOffset;
-    _MeshBlasRanges[m]._TriOffset  = triOffset;
-    _MeshBlasRanges[m]._LocalMin   = meshMin;
-    _MeshBlasRanges[m]._LocalMax   = meshMax;
+    _MeshBlasRanges[m]._NodeOffset   = nodeOffset;
+    _MeshBlasRanges[m]._TriOffset    = triOffset;
+    _MeshBlasRanges[m]._VertexOffset = h._VertexOffset;
+    _MeshBlasRanges[m]._LocalMin     = meshMin;
+    _MeshBlasRanges[m]._LocalMax     = meshMax;
+    _MeshBlasRanges[m]._Valid        = true;
   }
 
   if ( !_CpuBlasNodes.empty() )
@@ -488,6 +758,7 @@ bool GpuAccelStruct::BuildComputeBlas( const GpuScene & iScene ) const
 bool GpuAccelStruct::BuildComputeTlas( const GpuScene & iScene ) const
 {
   const auto & instances = iScene.GetCpuInstances();
+  const auto & headers   = iScene.GetCpuMeshHeaders();
 
   _CpuBvhInstances.clear();
   _CpuTlasNodes.clear();
@@ -502,7 +773,18 @@ bool GpuAccelStruct::BuildComputeTlas( const GpuScene & iScene ) const
     if ( ( inst._Visible == 0u ) || ( inst._IndexCount == 0u ) || ( inst._MeshIndex >= _MeshBlasRanges.size() ) )
       continue;
 
-    const BlasRange & blas = _MeshBlasRanges[inst._MeshIndex];
+    const bool hasExactInstBlas = ( i < _InstanceExactComputeBlas.size() ) && _InstanceExactComputeBlas[i]._Valid;
+    const BlasRange & blas = hasExactInstBlas
+      ? _InstanceExactComputeBlas[i]
+      : _MeshBlasRanges[inst._MeshIndex];
+
+    const bool isSkinned = ( ( inst._Flags & 2u ) != 0u );
+    const uint32_t effectiveVertexOffset = hasExactInstBlas
+      ? blas._VertexOffset
+      : ( ( isSkinned && ( inst._MeshIndex < headers.size() ) )
+          ? headers[inst._MeshIndex]._VertexOffset
+          : inst._VertexOffset );
+
     Vec3 wMin, wMax;
     TransformAabb(inst._WorldMatrix, blas._LocalMin, blas._LocalMax, wMin, wMax);
 
@@ -516,7 +798,7 @@ bool GpuAccelStruct::BuildComputeTlas( const GpuScene & iScene ) const
     bvhInst._InvWorldMatrix = glm::inverse(inst._WorldMatrix);
     bvhInst._BlasNodeOffset = blas._NodeOffset;
     bvhInst._BlasTriOffset  = blas._TriOffset;
-    bvhInst._VertexOffset   = inst._VertexOffset;
+    bvhInst._VertexOffset   = effectiveVertexOffset;
     bvhInst._IndexOffset    = inst._IndexOffset;
     bvhInst._InstanceIndex  = i;
     bvhInst._Mask           = inst._RayTraceMask;
@@ -856,10 +1138,16 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
   for ( uint32_t i = 0u; i < static_cast<uint32_t>(instances.size()); ++i )
   {
     const GpuInstanceData & inst = instances[i];
-    if ( ( inst._Visible == 0u ) || ( inst._MeshIndex >= _Hw->_BlasEntries.size() ) )
+    if ( inst._Visible == 0u )
       continue;
 
-    const uint64_t blasAddr = _Hw->_BlasEntries[inst._MeshIndex]._DeviceAddress;
+    uint32_t blasSlot = inst._MeshIndex;
+    if ( ( i < _Hw->_InstanceExactBlasSlot.size() ) && ( _Hw->_InstanceExactBlasSlot[i] != UINT32_MAX ) )
+      blasSlot = _Hw->_InstanceExactBlasSlot[i];
+    if ( blasSlot >= _Hw->_BlasEntries.size() )
+      continue;
+
+    const uint64_t blasAddr = _Hw->_BlasEntries[blasSlot]._DeviceAddress;
     if ( blasAddr == 0u )
       continue;
 
@@ -1111,10 +1399,16 @@ bool GpuAccelStruct::BuildHwTlas( const GpuScene & iScene, std::string * oError 
   for ( uint32_t i = 0u; i < static_cast<uint32_t>(instances.size()); ++i )
   {
     const GpuInstanceData & inst = instances[i];
-    if ( ( inst._Visible == 0u ) || ( inst._MeshIndex >= meshToCompact.size() ) )
+    if ( inst._Visible == 0u )
       continue;
 
-    const uint32_t compactBlasIdx = meshToCompact[inst._MeshIndex];
+    uint32_t blasSlot = inst._MeshIndex;
+    if ( ( i < _Hw->_InstanceExactBlasSlot.size() ) && ( _Hw->_InstanceExactBlasSlot[i] != UINT32_MAX ) )
+      blasSlot = _Hw->_InstanceExactBlasSlot[i];
+    if ( blasSlot >= meshToCompact.size() )
+      continue;
+
+    const uint32_t compactBlasIdx = meshToCompact[blasSlot];
     if ( compactBlasIdx == UINT32_MAX )
       continue;
 

@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 namespace RTRT::Assets
 {
 
@@ -120,16 +123,58 @@ struct Texture
 };
 
 // ----------------------------------------------------------------------------
-// Skeleton (Immutable joint hierarchy + inverse bind matrices)
+// SkeletonSocket & Skeleton (Immutable joint hierarchy + inverse bind matrices + sockets)
 // ----------------------------------------------------------------------------
+struct SkeletonSocket
+{
+  std::string _Name;
+  std::string _JointName;
+  int         _JointIndex = -1;
+  Vec3        _LocalPos   = Vec3(0.0f);
+  Vec4        _LocalRot   = Vec4(0.0f, 0.0f, 0.0f, 1.0f); // Quaternion (x, y, z, w)
+  Vec3        _LocalScale = Vec3(1.0f);
+
+  Mat4x4 ComputeLocalMatrix() const
+  {
+    const glm::quat q(_LocalRot.w, _LocalRot.x, _LocalRot.y, _LocalRot.z);
+    const Mat4x4 t = glm::translate(Mat4x4(1.0f), _LocalPos);
+    const Mat4x4 r = glm::mat4_cast(glm::normalize(q));
+    const Mat4x4 s = glm::scale(Mat4x4(1.0f), _LocalScale);
+    return t * r * s;
+  }
+};
+
 struct Skeleton
 {
-  std::string              _Name;
-  std::vector<std::string> _JointNames;
-  std::vector<int>         _JointParents;
-  std::vector<Mat4x4>      _InverseBindMatrices;
+  std::string                 _Name;
+  std::vector<std::string>    _JointNames;
+  std::vector<int>            _JointParents;
+  std::vector<Mat4x4>         _InverseBindMatrices;
+  std::vector<SkeletonSocket> _Sockets;
 
   size_t JointCount() const noexcept { return _InverseBindMatrices.size(); }
+
+  int FindJointIndex( const std::string & iJointName ) const noexcept
+  {
+    if ( iJointName.empty() )
+      return -1;
+    for ( size_t i = 0u; i < _JointNames.size(); ++i )
+    {
+      if ( _JointNames[i] == iJointName )
+        return static_cast<int>(i);
+    }
+    return -1;
+  }
+
+  const SkeletonSocket * FindSocket( const std::string & iSocketName ) const noexcept
+  {
+    for ( const SkeletonSocket & s : _Sockets )
+    {
+      if ( s._Name == iSocketName )
+        return &s;
+    }
+    return nullptr;
+  }
 };
 
 // ----------------------------------------------------------------------------
@@ -165,12 +210,19 @@ struct AnimChannel
   AnimTargetPath _Path            = AnimTargetPath::Translation;
 };
 
+struct AnimEvent
+{
+  float       _NormalizedTime = 0.0f; // [0.0, 1.0] fraction of clip duration
+  std::string _EventName;
+};
+
 struct AnimationClip
 {
   std::string              _Name;
   float                    _Duration = 0.0f;
   std::vector<AnimSampler> _Samplers;
   std::vector<AnimChannel> _Channels;
+  std::vector<AnimEvent>   _Events;
 };
 
 // ----------------------------------------------------------------------------

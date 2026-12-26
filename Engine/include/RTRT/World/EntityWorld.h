@@ -205,9 +205,21 @@ public:
   // Frame Systems
   void SnapshotPreviousTransforms();
   void UpdateAnimations( float iDeltaTime, const Assets::Registry & iAssets );
+  void UpdateAnimationsLod( float iDeltaTime,
+                            const Assets::Registry & iAssets,
+                            const Vec3 & iViewerPos,
+                            const Mat4x4 * iViewProj = nullptr,
+                            const AnimationLodSettings & iSettings = {} );
   void UpdateTransformHierarchy();
   void UpdateTransformHierarchyInterpolated( float iAlpha );
   void UpdateSkinning( const Assets::Registry & iAssets, bool iComputeCpuVertices = true );
+
+  // Bone Socket & Animation Event Queries
+  bool GetSocketWorldMatrix( Core::EntityHandle iEntity,
+                             const std::string & iSocketName,
+                             const Assets::Registry & iAssets,
+                             Mat4x4 & oWorldMatrix ) const;
+  std::vector<AnimEventOccurrence> ConsumeAnimEvents();
 
   // Dirty Delta Tracking for Render::Extractor
   std::vector<Core::EntityHandle> ConsumeDirtyRenderables();
@@ -229,6 +241,15 @@ private:
   void UpdateSubtreeTransforms( Core::EntityHandle iEntity, const Mat4x4 & iParentWorld, bool iParentDirty );
   void UpdateSubtreeTransformsInterpolated( Core::EntityHandle iEntity, const Mat4x4 & iParentWorld, float iAlpha );
   void EvaluateClipOnAnimator( const AnimatorComponent & iAnimator, const Assets::AnimationClip & iClip );
+  void EvaluateBlendedAnimatorPose( const AnimatorComponent & iAnimator,
+                                    const Assets::AnimationClip & iPrimaryClip,
+                                    const Assets::AnimationClip * iPrevClip,
+                                    float iBlendAlpha );
+  void AdvanceAnimatorClockAndEvents( Core::EntityHandle iEntity,
+                                      AnimatorComponent & ioAnimator,
+                                      const Assets::AnimationClip & iClip,
+                                      float iDeltaTime,
+                                      bool & oJustFinished );
 
   Core::HandleAllocator<Core::EntityTag>  _EntityAllocator;
   uint64_t                                _NextGuid       = 1u;
@@ -252,7 +273,9 @@ private:
 
   std::unordered_set<Core::EntityHandle>  _DirtyRenderables;
   std::vector<Core::EntityHandle>         _RemovedRenderables;
-  bool                                    _LightsDirty = false;
+  std::vector<AnimEventOccurrence>        _PendingAnimEvents;
+  uint32_t                                _AnimLodFrameCounter = 0u;
+  bool                                    _LightsDirty         = false;
 };
 
 } // namespace RTRT::World

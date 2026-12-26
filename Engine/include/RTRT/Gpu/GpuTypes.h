@@ -278,6 +278,7 @@ struct GraphicsPipelineDesc
   bool                  _DepthWriteEnable   = false;
   CompareOp             _DepthCompareOp     = CompareOp::LessOrEqual;
   BlendMode             _BlendMode          = BlendMode::None;
+  uint8_t               _ColorWriteMask     = 0x0Fu; // bit 0: R, bit 1: G, bit 2: B, bit 3: A
   uint32_t              _PushConstantSize   = 0;
   bool                  _UseBindlessSet     = true;
   std::string           _DebugName;

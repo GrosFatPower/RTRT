@@ -115,21 +115,86 @@ struct SkinInstanceComponent
   std::vector<Mat4x4>             _JointMatrices;
   std::vector<Vec3>               _PosedVertices;
   std::vector<Vec3>               _PosedNormals;
-  bool                            _SkinningDirty = true;
+  bool                            _SkinningDirty        = true;
+  bool                            _SkipGpuSkinThisFrame = false;
 };
 
 // ----------------------------------------------------------------------------
-// AnimatorComponent
-// Per-entity animation playback state (replaces global Scene::_AnimationState).
+// AnimatorComponent & AnimEventOccurrence
+// Per-entity animation playback & crossfade state.
 // ----------------------------------------------------------------------------
+struct AnimEventOccurrence
+{
+  Core::EntityHandle   _Entity;
+  Core::AnimClipHandle _Clip;
+  std::string          _EventName;
+  float                _NormalizedTime = 0.0f;
+};
+
+struct AnimationLodSettings
+{
+  float _FullRateMaxDist = 25.0f; // 0..25m: 60 Hz (every frame)
+  float _HalfRateMaxDist = 55.0f; // 25..55m: 30 Hz (every 2nd frame); >55m or off-frustum: 15 Hz (every 4th frame)
+  bool  _SkipOffFrustumGpuSkinning = true;
+};
+
 struct AnimatorComponent
 {
   Core::AnimClipHandle            _Clip;
   std::vector<Core::EntityHandle> _TargetEntities;
-  float                           _Time    = 0.0f;
-  float                           _Speed   = 1.0f;
-  bool                            _Playing = false;
-  bool                            _Loop    = true;
+  float                           _Time          = 0.0f;
+  float                           _Speed         = 1.0f;
+  bool                            _Playing       = false;
+  bool                            _Loop          = true;
+  bool                            _Finished      = false;
+
+  // Active crossfade source state
+  Core::AnimClipHandle            _PrevClip;
+  float                           _PrevTime      = 0.0f;
+  float                           _PrevSpeed     = 1.0f;
+  bool                            _PrevLoop      = true;
+  float                           _BlendDuration = 0.0f;
+  float                           _BlendElapsed  = 0.0f;
+
+  // Internal LOD accumulator
+  uint32_t                        _LastPoseEvalFrame = 0u;
+
+  bool IsCrossfading() const noexcept
+  {
+    return _PrevClip.IsValid() && ( _BlendDuration > 1e-5f ) && ( _BlendElapsed < _BlendDuration );
+  }
+
+  void CrossfadeTo( Core::AnimClipHandle iNewClip,
+                    float iBlendSeconds,
+                    bool iLoop = true,
+                    float iSpeed = 1.0f ) noexcept
+  {
+    if ( !iNewClip.IsValid() )
+      return;
+
+    if ( _Clip.IsValid() && ( _Clip != iNewClip ) && ( iBlendSeconds > 1e-4f ) )
+    {
+      _PrevClip      = _Clip;
+      _PrevTime      = _Time;
+      _PrevSpeed     = _Speed;
+      _PrevLoop      = _Loop;
+      _BlendDuration = iBlendSeconds;
+      _BlendElapsed  = 0.0f;
+    }
+    else if ( _Clip != iNewClip )
+    {
+      _PrevClip      = Core::AnimClipHandle::Invalid();
+      _BlendDuration = 0.0f;
+      _BlendElapsed  = 0.0f;
+    }
+
+    _Clip     = iNewClip;
+    _Time     = 0.0f;
+    _Speed    = iSpeed;
+    _Loop     = iLoop;
+    _Playing  = true;
+    _Finished = false;
+  }
 };
 
 // ----------------------------------------------------------------------------
@@ -225,6 +290,21 @@ struct GreyboxBrushComponent
   float            _SubGridMeters     = 1.0f;
   float            _MajorGridMeters   = 5.0f;
   bool             _AutoCollider      = true;
+};
+
+// ----------------------------------------------------------------------------
+// ParticleEmitterComponent
+// Declarative ECS particle emitter bound to a named or .vfx.json preset.
+// ----------------------------------------------------------------------------
+struct ParticleEmitterComponent
+{
+  std::string _PresetName;
+  std::string _PresetPath;
+  bool        _Enabled         = true;
+  bool        _Loop            = true;
+  float       _EmitRateScale   = 1.0f;
+  float       _EmitAccumulator = 0.0f;
+  bool        _BurstFired      = false;
 };
 
 } // namespace RTRT::World

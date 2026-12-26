@@ -1040,6 +1040,12 @@ PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDes
   {
     MTL::RenderPipelineColorAttachmentDescriptor * att = rpd->colorAttachments()->object(static_cast<NS::UInteger>(i));
     att->setPixelFormat(ToMtlPixelFormat(iDesc._ColorFormats[i]));
+    MTL::ColorWriteMask mtlMask = MTL::ColorWriteMaskNone;
+    if ( ( iDesc._ColorWriteMask & 0x01u ) != 0u ) mtlMask |= MTL::ColorWriteMaskRed;
+    if ( ( iDesc._ColorWriteMask & 0x02u ) != 0u ) mtlMask |= MTL::ColorWriteMaskGreen;
+    if ( ( iDesc._ColorWriteMask & 0x04u ) != 0u ) mtlMask |= MTL::ColorWriteMaskBlue;
+    if ( ( iDesc._ColorWriteMask & 0x08u ) != 0u ) mtlMask |= MTL::ColorWriteMaskAlpha;
+    att->setWriteMask(mtlMask);
     if ( iDesc._BlendMode == BlendMode::AlphaBlend )
     {
       att->setBlendingEnabled(true);

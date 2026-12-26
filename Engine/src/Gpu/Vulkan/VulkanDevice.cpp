@@ -1787,8 +1787,10 @@ PipelineHandle Device::CreateGraphicsPipeline( const GraphicsPipelineDesc & iDes
   {
     colorVkFormats.push_back(ToVkFormat(fmt));
     VkPipelineColorBlendAttachmentState att = {};
-    att.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-      | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if ( ( iDesc._ColorWriteMask & 0x01u ) != 0u ) att.colorWriteMask |= VK_COLOR_COMPONENT_R_BIT;
+    if ( ( iDesc._ColorWriteMask & 0x02u ) != 0u ) att.colorWriteMask |= VK_COLOR_COMPONENT_G_BIT;
+    if ( ( iDesc._ColorWriteMask & 0x04u ) != 0u ) att.colorWriteMask |= VK_COLOR_COMPONENT_B_BIT;
+    if ( ( iDesc._ColorWriteMask & 0x08u ) != 0u ) att.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
     if ( iDesc._BlendMode == BlendMode::AlphaBlend )
     {
       att.blendEnable = VK_TRUE;

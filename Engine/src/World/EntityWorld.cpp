@@ -176,6 +176,27 @@ void EntityWorld::RegisterBuiltInPools()
     oComp._Dirty       = true;
   };
   RegisterComponentPool<Physics::ColliderComponent>("collider", std::move(colliderHooks));
+
+  ComponentHooks<ParticleEmitterComponent> emitterHooks;
+  emitterHooks._Serialize = []( const ParticleEmitterComponent & iComp, JsonArchiveWriter & ioW )
+  {
+    ioW.WriteString("presetName", iComp._PresetName);
+    ioW.WriteString("presetPath", iComp._PresetPath);
+    ioW.WriteBool("enabled", iComp._Enabled);
+    ioW.WriteBool("loop", iComp._Loop);
+    ioW.WriteFloat("emitRateScale", iComp._EmitRateScale);
+  };
+  emitterHooks._Deserialize = []( ParticleEmitterComponent & oComp, const JsonArchiveReader & iR )
+  {
+    oComp._PresetName      = iR.ReadString("presetName", oComp._PresetName);
+    oComp._PresetPath      = iR.ReadString("presetPath", oComp._PresetPath);
+    oComp._Enabled         = iR.ReadBool("enabled", oComp._Enabled);
+    oComp._Loop            = iR.ReadBool("loop", oComp._Loop);
+    oComp._EmitRateScale   = iR.ReadFloat("emitRateScale", oComp._EmitRateScale);
+    oComp._EmitAccumulator = 0.0f;
+    oComp._BurstFired      = false;
+  };
+  RegisterComponentPool<ParticleEmitterComponent>("particleEmitter", std::move(emitterHooks));
 }
 
 uint32_t EntityWorld::RegisterDestroyListener( EntityDestroyCallback iCallback )
@@ -253,6 +274,7 @@ void EntityWorld::Clear()
 
   _DirtyRenderables.clear();
   _RemovedRenderables.clear();
+  _PendingAnimEvents.clear();
   _LightsDirty = hadLights;
 }
 
@@ -594,51 +616,225 @@ void EntityWorld::SnapshotPreviousTransforms()
 }
 
 // ----------------------------------------------------------------------------
-// EvaluateClipOnAnimator
+// EvaluateClipOnAnimator & Crossfade Pose Blending
 // ----------------------------------------------------------------------------
 void EntityWorld::EvaluateClipOnAnimator( const AnimatorComponent & iAnimator, const Assets::AnimationClip & iClip )
 {
-  for ( const Assets::AnimChannel & channel : iClip._Channels )
+  EvaluateBlendedAnimatorPose(iAnimator, iClip, nullptr, 1.0f);
+}
+
+void EntityWorld::EvaluateBlendedAnimatorPose( const AnimatorComponent & iAnimator,
+                                               const Assets::AnimationClip & iPrimaryClip,
+                                               const Assets::AnimationClip * iPrevClip,
+                                               float iBlendAlpha )
+{
+  const bool doBlend = ( iPrevClip != nullptr ) && ( iBlendAlpha < 0.9999f );
+  const float alpha  = std::clamp(iBlendAlpha, 0.0f, 1.0f);
+
+  struct NodePoseOverride
   {
-    if ( ( channel._SamplerIndex < 0 ) || ( channel._SamplerIndex >= static_cast<int>(iClip._Samplers.size()) ) )
-      continue;
-    if ( ( channel._TargetNodeIndex < 0 ) || ( channel._TargetNodeIndex >= static_cast<int>(iAnimator._TargetEntities.size()) ) )
-      continue;
+    bool _HasPrevPos = false, _HasCurPos = false;
+    Vec3 _PrevPos = Vec3(0.0f), _CurPos = Vec3(0.0f);
 
-    const Core::EntityHandle targetEntity = iAnimator._TargetEntities[channel._TargetNodeIndex];
-    TransformComponent * targetTransform  = _Transforms.TryGet(targetEntity);
-    if ( !targetTransform )
-      continue;
+    bool _HasPrevRot = false, _HasCurRot = false;
+    Vec4 _PrevRot = Vec4(0.0f, 0.0f, 0.0f, 1.0f), _CurRot = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
 
-    const Assets::AnimSampler & sampler = iClip._Samplers[channel._SamplerIndex];
-    switch ( channel._Path )
+    bool _HasPrevScale = false, _HasCurScale = false;
+    Vec3 _PrevScale = Vec3(1.0f), _CurScale = Vec3(1.0f);
+  };
+
+  if ( !doBlend )
+  {
+    for ( const Assets::AnimChannel & channel : iPrimaryClip._Channels )
     {
-    case Assets::AnimTargetPath::Translation:
-      targetTransform->_LocalPos = SampleSamplerVec3(sampler, iAnimator._Time);
-      break;
-    case Assets::AnimTargetPath::Rotation:
-      targetTransform->_LocalRot = SampleSamplerQuat(sampler, iAnimator._Time);
-      break;
-    case Assets::AnimTargetPath::Scale:
-      targetTransform->_LocalScale = SampleSamplerVec3(sampler, iAnimator._Time);
-      break;
-    case Assets::AnimTargetPath::Weights:
-    default:
-      break;
+      if ( ( channel._SamplerIndex < 0 ) || ( channel._SamplerIndex >= static_cast<int>(iPrimaryClip._Samplers.size()) ) )
+        continue;
+      if ( ( channel._TargetNodeIndex < 0 ) || ( channel._TargetNodeIndex >= static_cast<int>(iAnimator._TargetEntities.size()) ) )
+        continue;
+
+      const Core::EntityHandle targetEntity = iAnimator._TargetEntities[channel._TargetNodeIndex];
+      TransformComponent * targetTransform  = _Transforms.TryGet(targetEntity);
+      if ( !targetTransform )
+        continue;
+
+      const Assets::AnimSampler & sampler = iPrimaryClip._Samplers[channel._SamplerIndex];
+      switch ( channel._Path )
+      {
+      case Assets::AnimTargetPath::Translation:
+        targetTransform->_LocalPos = SampleSamplerVec3(sampler, iAnimator._Time);
+        break;
+      case Assets::AnimTargetPath::Rotation:
+        targetTransform->_LocalRot = SampleSamplerQuat(sampler, iAnimator._Time);
+        break;
+      case Assets::AnimTargetPath::Scale:
+        targetTransform->_LocalScale = SampleSamplerVec3(sampler, iAnimator._Time);
+        break;
+      case Assets::AnimTargetPath::Weights:
+      default:
+        break;
+      }
+
+      MarkTransformDirty(targetEntity);
+    }
+    return;
+  }
+
+  std::vector<NodePoseOverride> poses(iAnimator._TargetEntities.size());
+
+  for ( const Assets::AnimChannel & ch : iPrevClip->_Channels )
+  {
+    if ( ( ch._SamplerIndex < 0 ) || ( ch._SamplerIndex >= static_cast<int>(iPrevClip->_Samplers.size()) ) )
+      continue;
+    if ( ( ch._TargetNodeIndex < 0 ) || ( ch._TargetNodeIndex >= static_cast<int>(poses.size()) ) )
+      continue;
+    NodePoseOverride & p = poses[ch._TargetNodeIndex];
+    const Assets::AnimSampler & samp = iPrevClip->_Samplers[ch._SamplerIndex];
+    if ( Assets::AnimTargetPath::Translation == ch._Path ) { p._PrevPos   = SampleSamplerVec3(samp, iAnimator._PrevTime); p._HasPrevPos   = true; }
+    else if ( Assets::AnimTargetPath::Rotation == ch._Path ) { p._PrevRot   = SampleSamplerQuat(samp, iAnimator._PrevTime); p._HasPrevRot   = true; }
+    else if ( Assets::AnimTargetPath::Scale == ch._Path )    { p._PrevScale = SampleSamplerVec3(samp, iAnimator._PrevTime); p._HasPrevScale = true; }
+  }
+
+  for ( const Assets::AnimChannel & ch : iPrimaryClip._Channels )
+  {
+    if ( ( ch._SamplerIndex < 0 ) || ( ch._SamplerIndex >= static_cast<int>(iPrimaryClip._Samplers.size()) ) )
+      continue;
+    if ( ( ch._TargetNodeIndex < 0 ) || ( ch._TargetNodeIndex >= static_cast<int>(poses.size()) ) )
+      continue;
+    NodePoseOverride & p = poses[ch._TargetNodeIndex];
+    const Assets::AnimSampler & samp = iPrimaryClip._Samplers[ch._SamplerIndex];
+    if ( Assets::AnimTargetPath::Translation == ch._Path ) { p._CurPos   = SampleSamplerVec3(samp, iAnimator._Time); p._HasCurPos   = true; }
+    else if ( Assets::AnimTargetPath::Rotation == ch._Path ) { p._CurRot   = SampleSamplerQuat(samp, iAnimator._Time); p._HasCurRot   = true; }
+    else if ( Assets::AnimTargetPath::Scale == ch._Path )    { p._CurScale = SampleSamplerVec3(samp, iAnimator._Time); p._HasCurScale = true; }
+  }
+
+  for ( size_t n = 0u; n < poses.size(); ++n )
+  {
+    const NodePoseOverride & p = poses[n];
+    if ( !p._HasPrevPos && !p._HasCurPos && !p._HasPrevRot && !p._HasCurRot && !p._HasPrevScale && !p._HasCurScale )
+      continue;
+
+    const Core::EntityHandle targetEntity = iAnimator._TargetEntities[n];
+    TransformComponent * tr = _Transforms.TryGet(targetEntity);
+    if ( !tr )
+      continue;
+
+    if ( p._HasPrevPos || p._HasCurPos )
+    {
+      const Vec3 a = p._HasPrevPos ? p._PrevPos : tr->_LocalPos;
+      const Vec3 b = p._HasCurPos  ? p._CurPos  : tr->_LocalPos;
+      tr->_LocalPos = glm::mix(a, b, alpha);
+    }
+    if ( p._HasPrevRot || p._HasCurRot )
+    {
+      const Vec4 a = p._HasPrevRot ? p._PrevRot : tr->_LocalRot;
+      const Vec4 b = p._HasCurRot  ? p._CurRot  : tr->_LocalRot;
+      const glm::quat qa = glm::normalize(glm::quat(a.w, a.x, a.y, a.z));
+      const glm::quat qb = glm::normalize(glm::quat(b.w, b.x, b.y, b.z));
+      const glm::quat qr = glm::normalize(glm::slerp(qa, qb, alpha));
+      tr->_LocalRot = Vec4(qr.x, qr.y, qr.z, qr.w);
+    }
+    if ( p._HasPrevScale || p._HasCurScale )
+    {
+      const Vec3 a = p._HasPrevScale ? p._PrevScale : tr->_LocalScale;
+      const Vec3 b = p._HasCurScale  ? p._CurScale  : tr->_LocalScale;
+      tr->_LocalScale = glm::mix(a, b, alpha);
     }
 
     MarkTransformDirty(targetEntity);
   }
 }
 
+void EntityWorld::AdvanceAnimatorClockAndEvents( Core::EntityHandle iEntity,
+                                                 AnimatorComponent & ioAnimator,
+                                                 const Assets::AnimationClip & iClip,
+                                                 float iDeltaTime,
+                                                 bool & oJustFinished )
+{
+  oJustFinished = false;
+  const float oldTime  = ioAnimator._Time;
+  const float duration = iClip._Duration;
+  bool wrapped         = false;
+
+  ioAnimator._Time += iDeltaTime * ioAnimator._Speed;
+  if ( duration > 0.0f )
+  {
+    if ( ioAnimator._Loop )
+    {
+      if ( ioAnimator._Time >= duration )
+      {
+        ioAnimator._Time = std::fmod(ioAnimator._Time, duration);
+        wrapped = true;
+      }
+      else if ( ioAnimator._Time < 0.0f )
+      {
+        ioAnimator._Time = std::fmod(ioAnimator._Time, duration) + duration;
+        wrapped = true;
+      }
+    }
+    else
+    {
+      if ( ioAnimator._Time >= duration )
+      {
+        ioAnimator._Time     = duration;
+        ioAnimator._Playing  = false;
+        ioAnimator._Finished = true;
+        oJustFinished        = true;
+      }
+      else if ( ioAnimator._Time < 0.0f )
+      {
+        ioAnimator._Time     = 0.0f;
+        ioAnimator._Playing  = false;
+        ioAnimator._Finished = true;
+        oJustFinished        = true;
+      }
+    }
+
+    if ( !iClip._Events.empty() && ( iDeltaTime * ioAnimator._Speed > 0.0f ) )
+    {
+      const float normOld = std::clamp(oldTime / duration, 0.0f, 1.0f);
+      const float normNew = std::clamp(ioAnimator._Time / duration, 0.0f, 1.0f);
+
+      for ( const Assets::AnimEvent & ev : iClip._Events )
+      {
+        const float t = ev._NormalizedTime;
+        const bool hit = wrapped
+          ? ( ( t > normOld && t <= 1.0f ) || ( t >= 0.0f && t <= normNew ) )
+          : ( ( ( oldTime == 0.0f ) && ( t == 0.0f ) ) || ( ( t > normOld ) && ( t <= normNew ) ) );
+        if ( hit )
+          _PendingAnimEvents.push_back(AnimEventOccurrence{ iEntity, ioAnimator._Clip, ev._EventName, t });
+      }
+    }
+  }
+  else
+  {
+    ioAnimator._Time = 0.0f;
+  }
+
+  // Advance crossfade blend clock if active
+  if ( ioAnimator.IsCrossfading() )
+  {
+    ioAnimator._BlendElapsed += std::max(0.0f, iDeltaTime);
+    if ( ioAnimator._BlendElapsed >= ioAnimator._BlendDuration )
+    {
+      ioAnimator._PrevClip      = Core::AnimClipHandle::Invalid();
+      ioAnimator._BlendDuration = 0.0f;
+      ioAnimator._BlendElapsed  = 0.0f;
+    }
+  }
+}
+
 // ----------------------------------------------------------------------------
-// UpdateAnimations
+// UpdateAnimations / UpdateAnimationsLod
 // ----------------------------------------------------------------------------
 void EntityWorld::UpdateAnimations( float iDeltaTime, const Assets::Registry & iAssets )
 {
-  auto & animators = _Animators.Data();
-  for ( AnimatorComponent & animator : animators )
+  const auto & handles = _Animators.Handles();
+  auto       & animators = _Animators.Data();
+
+  for ( size_t i = 0u; i < animators.size(); ++i )
   {
+    const Core::EntityHandle entity = handles[i];
+    AnimatorComponent & animator    = animators[i];
     if ( !animator._Playing || !animator._Clip.IsValid() )
       continue;
 
@@ -646,37 +842,147 @@ void EntityWorld::UpdateAnimations( float iDeltaTime, const Assets::Registry & i
     if ( !clip )
       continue;
 
-    animator._Time += iDeltaTime * animator._Speed;
-    const float duration = clip->_Duration;
-    if ( duration > 0.0f )
+    const Assets::AnimationClip * prevClip = animator.IsCrossfading() ? iAssets.GetAnimClip(animator._PrevClip) : nullptr;
+    if ( prevClip && ( prevClip->_Duration > 0.0f ) )
     {
-      if ( animator._Loop )
-      {
-        animator._Time = std::fmod(animator._Time, duration);
-        if ( animator._Time < 0.0f )
-          animator._Time += duration;
-      }
+      animator._PrevTime += iDeltaTime * animator._PrevSpeed;
+      if ( animator._PrevLoop )
+        animator._PrevTime = std::fmod(std::max(0.0f, animator._PrevTime), prevClip->_Duration);
       else
-      {
-        if ( animator._Time >= duration )
-        {
-          animator._Time    = duration;
-          animator._Playing = false;
-        }
-        else if ( animator._Time < 0.0f )
-        {
-          animator._Time    = 0.0f;
-          animator._Playing = false;
-        }
-      }
-    }
-    else
-    {
-      animator._Time = 0.0f;
+        animator._PrevTime = std::clamp(animator._PrevTime, 0.0f, prevClip->_Duration);
     }
 
-    EvaluateClipOnAnimator(animator, *clip);
+    bool justFinished = false;
+    AdvanceAnimatorClockAndEvents(entity, animator, *clip, iDeltaTime, justFinished);
+
+    const float blendAlpha = ( prevClip && ( animator._BlendDuration > 1e-5f ) )
+      ? std::clamp(animator._BlendElapsed / animator._BlendDuration, 0.0f, 1.0f)
+      : 1.0f;
+    EvaluateBlendedAnimatorPose(animator, *clip, prevClip, blendAlpha);
   }
+}
+
+void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
+                                       const Assets::Registry & iAssets,
+                                       const Vec3 & iViewerPos,
+                                       const Mat4x4 * iViewProj,
+                                       const AnimationLodSettings & iSettings )
+{
+  ++_AnimLodFrameCounter;
+  const float dFullSq = iSettings._FullRateMaxDist * iSettings._FullRateMaxDist;
+  const float dHalfSq = iSettings._HalfRateMaxDist * iSettings._HalfRateMaxDist;
+
+  const auto & handles   = _Animators.Handles();
+  auto       & animators = _Animators.Data();
+
+  for ( size_t i = 0u; i < animators.size(); ++i )
+  {
+    const Core::EntityHandle entity = handles[i];
+    AnimatorComponent & animator    = animators[i];
+    if ( !animator._Playing || !animator._Clip.IsValid() )
+      continue;
+
+    const Assets::AnimationClip * clip = iAssets.GetAnimClip(animator._Clip);
+    if ( !clip )
+      continue;
+
+    const Assets::AnimationClip * prevClip = animator.IsCrossfading() ? iAssets.GetAnimClip(animator._PrevClip) : nullptr;
+    if ( prevClip && ( prevClip->_Duration > 0.0f ) )
+    {
+      animator._PrevTime += iDeltaTime * animator._PrevSpeed;
+      if ( animator._PrevLoop )
+        animator._PrevTime = std::fmod(std::max(0.0f, animator._PrevTime), prevClip->_Duration);
+      else
+        animator._PrevTime = std::clamp(animator._PrevTime, 0.0f, prevClip->_Duration);
+    }
+
+    // Authoritative clock, completion (_Finished), and AnimEvents ALWAYS advance every tick!
+    bool justFinished = false;
+    AdvanceAnimatorClockAndEvents(entity, animator, *clip, iDeltaTime, justFinished);
+
+    // Classify LOD tier from distance & optional clip-space frustum check
+    Vec3 worldPos(0.0f);
+    if ( const TransformComponent * tr = _Transforms.TryGet(entity) )
+      worldPos = Vec3(tr->_WorldMatrix[3]);
+
+    const Vec3 toViewer = worldPos - iViewerPos;
+    const float distSq  = glm::dot(toViewer, toViewer);
+
+    bool inFrustum = true;
+    if ( iViewProj )
+    {
+      const Vec4 clipPos = (*iViewProj) * Vec4(worldPos, 1.0f);
+      const float margin = 2.5f; // Generous world-unit clip margin so limbs entering screen edge never pop
+      if ( clipPos.w <= -margin )
+      {
+        inFrustum = false;
+      }
+      else if ( clipPos.w > 1e-4f )
+      {
+        const float limit = clipPos.w + margin;
+        if ( ( std::fabs(clipPos.x) > limit ) || ( std::fabs(clipPos.y) > limit ) || ( clipPos.z > limit ) )
+          inFrustum = false;
+      }
+    }
+
+    uint32_t evalPeriod = 1u;
+    if ( !inFrustum || ( distSq > dHalfSq ) )
+      evalPeriod = 4u; // 15 Hz
+    else if ( distSq > dFullSq )
+      evalPeriod = 2u; // 30 Hz
+
+    if ( SkinInstanceComponent * skin = _SkinInstances.TryGet(entity) )
+      skin->_SkipGpuSkinThisFrame = ( !inFrustum && iSettings._SkipOffFrustumGpuSkinning && !justFinished );
+
+    const bool scheduledThisFrame = ( ( ( _AnimLodFrameCounter + entity._Index ) % evalPeriod ) == 0u );
+    if ( scheduledThisFrame || justFinished || ( animator._LastPoseEvalFrame == 0u ) )
+    {
+      animator._LastPoseEvalFrame = _AnimLodFrameCounter;
+      const float blendAlpha = ( prevClip && ( animator._BlendDuration > 1e-5f ) )
+        ? std::clamp(animator._BlendElapsed / animator._BlendDuration, 0.0f, 1.0f)
+        : 1.0f;
+      EvaluateBlendedAnimatorPose(animator, *clip, prevClip, blendAlpha);
+    }
+  }
+}
+
+bool EntityWorld::GetSocketWorldMatrix( Core::EntityHandle iEntity,
+                                        const std::string & iSocketName,
+                                        const Assets::Registry & iAssets,
+                                        Mat4x4 & oWorldMatrix ) const
+{
+  const SkinInstanceComponent * skin = _SkinInstances.TryGet(iEntity);
+  if ( !skin || !skin->_Skeleton.IsValid() )
+    return false;
+
+  const Assets::Skeleton * skel = iAssets.GetSkeleton(skin->_Skeleton);
+  if ( !skel )
+    return false;
+
+  const Assets::SkeletonSocket * sock = skel->FindSocket(iSocketName);
+  if ( !sock )
+    return false;
+
+  int jointIdx = sock->_JointIndex;
+  if ( ( jointIdx < 0 ) && !sock->_JointName.empty() )
+    jointIdx = skel->FindJointIndex(sock->_JointName);
+
+  if ( ( jointIdx < 0 ) || ( jointIdx >= static_cast<int>(skin->_JointEntities.size()) ) )
+    return false;
+
+  const TransformComponent * jointTr = _Transforms.TryGet(skin->_JointEntities[jointIdx]);
+  if ( !jointTr )
+    return false;
+
+  oWorldMatrix = jointTr->_WorldMatrix * sock->ComputeLocalMatrix();
+  return true;
+}
+
+std::vector<AnimEventOccurrence> EntityWorld::ConsumeAnimEvents()
+{
+  std::vector<AnimEventOccurrence> out;
+  out.swap(_PendingAnimEvents);
+  return out;
 }
 
 // ----------------------------------------------------------------------------

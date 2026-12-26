@@ -171,13 +171,16 @@ public:
   // Skeletons
   Core::SkeletonHandle AddSkeleton( Skeleton && iSkeleton, const std::string & iKey = "" );
   bool                 RemoveSkeleton( Core::SkeletonHandle iHandle );
+  Skeleton           * GetSkeleton( Core::SkeletonHandle iHandle ) noexcept { return _Skeletons.Get(iHandle); }
   const Skeleton     * GetSkeleton( Core::SkeletonHandle iHandle ) const noexcept;
   Core::SkeletonHandle FindSkeleton( const std::string & iKey ) const;
   uint32_t             SkeletonCount() const noexcept { return _Skeletons.Size(); }
+  const std::vector<Core::SkeletonHandle> & SkeletonHandles() const noexcept { return _Skeletons.Handles(); }
 
   // Animation Clips
   Core::AnimClipHandle AddAnimClip( AnimationClip && iClip, const std::string & iKey = "" );
   bool                 RemoveAnimClip( Core::AnimClipHandle iHandle );
+  AnimationClip      * GetAnimClip( Core::AnimClipHandle iHandle ) noexcept { return _AnimClips.Get(iHandle); }
   const AnimationClip * GetAnimClip( Core::AnimClipHandle iHandle ) const noexcept;
   Core::AnimClipHandle FindAnimClip( const std::string & iKey ) const;
   uint32_t             AnimClipCount() const noexcept { return _AnimClips.Size(); }

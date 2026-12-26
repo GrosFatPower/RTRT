@@ -581,6 +581,7 @@ int main( int iArgc, char ** iArgv )
   bool listCases = false;
   bool customManifest = false;
   std::string caseName;
+  std::string unitFilter;
   fs::path artifactsDir = "Tests/Artifacts";
   fs::path manifestPath;
 
@@ -591,6 +592,11 @@ int main( int iArgc, char ** iArgv )
       listCases = true;
     else if ( "--unit" == argument )
       runUnitTests = true;
+    else if ( "--unit-filter" == argument && ( i + 1 < iArgc ) )
+    {
+      runUnitTests = true;
+      unitFilter = iArgv[++i];
+    }
     else if ( "--all" == argument )
       runAll = true;
     else if ( "--vulkan" == argument )
@@ -626,7 +632,7 @@ int main( int iArgc, char ** iArgv )
 
   if ( runUnitTests || runAll )
   {
-    const int result = RTRT::Tests::RunUnitTests(artifactsDir / "unit", useColor, runAll);
+    const int result = RTRT::Tests::RunUnitTests(artifactsDir / "unit", useColor, runAll, unitFilter);
     if ( 0 != result )
       return result;
   }

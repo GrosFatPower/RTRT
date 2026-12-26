@@ -23,11 +23,13 @@ struct InstanceDelta
   Core::MaterialHandle _Material;
   Mat4x4               _WorldMatrix     = Mat4x4(1.0f);
   Mat4x4               _PrevWorldMatrix = Mat4x4(1.0f);
-  bool                 _Visible         = true;
-  bool                 _CastShadow      = true;
-  uint32_t             _RayTraceMask    = 0xFFu;
-  uint32_t             _LayerMask       = 0xFFFFFFFFu;
-  bool                 _HasSkinnedPose  = false;
+  bool                 _Visible              = true;
+  bool                 _CastShadow           = true;
+  bool                 _ReceivesDecals       = true;
+  uint32_t             _RayTraceMask         = 0xFFu;
+  uint32_t             _LayerMask            = 0xFFFFFFFFu;
+  bool                 _HasSkinnedPose       = false;
+  bool                 _SkipGpuSkinThisFrame = false;
 };
 
 // ----------------------------------------------------------------------------

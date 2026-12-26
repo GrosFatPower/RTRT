@@ -174,7 +174,10 @@ bool WriteWhiteFurnaceMetrics( const std::filesystem::path & iPath, const WhiteF
 
 bool LoadRenderTestCases( const std::filesystem::path & iPath, std::vector<RenderTestCase> & oTestCases, std::string & oError );
 bool ParseRenderTestCases( const std::string & iContents, std::vector<RenderTestCase> & oTestCases, std::string & oError );
-int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor = false, bool iQuiet = false );
+int RunUnitTests( const std::filesystem::path & iArtifactsDir,
+                  bool iUseColor = false,
+                  bool iQuiet = false,
+                  const std::string & iFilter = "" );
 
 }
 

@@ -48,6 +48,7 @@ struct VSOut
   float  _LinearViewZ : TEXCOORD4;
   float3 _WorldPos    : TEXCOORD5;
   nointerpolation uint _MaterialIndex : TEXCOORD6;
+  nointerpolation uint _InstanceFlags : TEXCOORD7;
 };
 
 [shader("vertex")]
@@ -77,6 +78,7 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   o._LinearViewZ   = clipPos.w;
   o._WorldPos      = worldPos.xyz;
   o._MaterialIndex = inst._MaterialIndex;
+  o._InstanceFlags = inst._Flags;
   return o;
 }
 
@@ -85,7 +87,7 @@ struct GBufferOut
   float4 _AlbedoMetal   : SV_Target0; // RGBA16Float
   float4 _NormalRough   : SV_Target1; // RGBA16Float
   float4 _EmissionViewZ : SV_Target2; // RGBA16Float
-  float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: reserved)
+  float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: decal receiver mask)
 };
 
 [shader("fragment")]
@@ -144,10 +146,12 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
   float ior    = max(mat._IOR, 1.0f);
   float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
 
+  float decalReceiver = ( ( iIn._InstanceFlags & 16u ) != 0u ) ? 1.0f : 0.0f;
+
   GBufferOut o;
   o._AlbedoMetal   = float4(saturate(albedo), saturate(metallic));
   o._NormalRough   = float4(N, clamp(roughness, 0.045f, 1.0f));
   o._EmissionViewZ = float4(emission, iIn._LinearViewZ);
-  o._MotionDielF0  = float4(motion, dielF0, 1.0f);
+  o._MotionDielF0  = float4(motion, dielF0, decalReceiver);
   return o;
 }

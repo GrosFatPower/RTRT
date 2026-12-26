@@ -447,10 +447,12 @@ bool GpuScene::SyncFromFramePacket(
       if ( skin && !skin->_JointMatrices.empty() )
       {
         uint32_t skinnedOffset = 0u;
+        bool hadExistingSlice  = false;
         auto skinIt = _EntityToSkinnedVertexOffset.find(delta._Entity.ToU64());
         if ( skinIt != _EntityToSkinnedVertexOffset.end() )
         {
-          skinnedOffset = skinIt->second;
+          skinnedOffset    = skinIt->second;
+          hadExistingSlice = true;
         }
         else
         {
@@ -460,17 +462,20 @@ bool GpuScene::SyncFromFramePacket(
           _VerticesDirty = true;
         }
 
-        const uint32_t boneOffset = static_cast<uint32_t>(_CpuBoneMatrices.size());
-        _CpuBoneMatrices.insert(_CpuBoneMatrices.end(), skin->_JointMatrices.begin(), skin->_JointMatrices.end());
+        if ( !( hadExistingSlice && delta._SkipGpuSkinThisFrame ) )
+        {
+          const uint32_t boneOffset = static_cast<uint32_t>(_CpuBoneMatrices.size());
+          _CpuBoneMatrices.insert(_CpuBoneMatrices.end(), skin->_JointMatrices.begin(), skin->_JointMatrices.end());
 
-        SkinJob job;
-        job._SrcVertexOffset  = header._VertexOffset;
-        job._SkinVertexOffset = header._SkinVertexOffset;
-        job._DstVertexOffset  = skinnedOffset;
-        job._VertexCount      = header._VertexCount;
-        job._BoneMatrixOffset = boneOffset;
-        job._BoneCount        = static_cast<uint32_t>(skin->_JointMatrices.size());
-        _PendingSkinJobs.push_back(job);
+          SkinJob job;
+          job._SrcVertexOffset  = header._VertexOffset;
+          job._SkinVertexOffset = header._SkinVertexOffset;
+          job._DstVertexOffset  = skinnedOffset;
+          job._VertexCount      = header._VertexCount;
+          job._BoneMatrixOffset = boneOffset;
+          job._BoneCount        = static_cast<uint32_t>(skin->_JointMatrices.size());
+          _PendingSkinJobs.push_back(job);
+        }
 
         vertexOffset = skinnedOffset;
         isSkinned = true;
@@ -491,7 +496,10 @@ bool GpuScene::SyncFromFramePacket(
     inst._IndexCount      = header._IndexCount;
     inst._Visible         = delta._Visible ? 1u : 0u;
     inst._RayTraceMask    = ( isTransparent && ( delta._RayTraceMask == 0xFFu ) ) ? 0x02u : delta._RayTraceMask;
-    inst._Flags           = ( delta._CastShadow ? 1u : 0u ) | ( isSkinned ? 2u : 0u ) | ( isTransparent ? 4u : 0u );
+    inst._Flags           = ( delta._CastShadow ? 1u : 0u )
+                          | ( isSkinned ? 2u : 0u )
+                          | ( isTransparent ? 4u : 0u )
+                          | ( delta._ReceivesDecals ? 16u : 0u );
     _InstancesDirty = true;
   }
 
@@ -928,12 +936,17 @@ bool GpuScene::SyncFromLegacyScene(
       const bool isTransparent = ( matIdx < _CpuMaterials.size() )
         && IsTransparentOrTransmissive(_CpuMaterials[matIdx]);
 
+      const bool isLegacySkinned = ( meshIdx != 0xFFFFFFFFu )
+        && ( meshIdx < srcMeshes.size() )
+        && ( srcMeshes[meshIdx] != nullptr )
+        && srcMeshes[meshIdx]->IsSkinned();
+
       GpuInstanceData gi;
       gi._WorldMatrix     = si._Transform;
       gi._PrevWorldMatrix = prevMatrices[i];
       gi._MaterialIndex   = matIdx;
       gi._RayTraceMask    = isTransparent ? 0x02u : 0xFFu;
-      gi._Flags           = 1u | ( isTransparent ? 4u : 0u );
+      gi._Flags           = 1u | ( isTransparent ? 4u : 0u ) | ( !isLegacySkinned ? 16u : 0u );
 
       if ( meshIdx != 0xFFFFFFFFu )
       {

@@ -37,17 +37,21 @@ void Extractor::Extract( World::EntityWorld & ioWorld,
     if ( !rend || !tr )
       continue;
 
+    const World::SkinInstanceComponent * skin = ioWorld.GetSkinInstance(entity);
+
     InstanceDelta delta;
-    delta._Entity          = entity;
-    delta._Mesh            = rend->_Mesh;
-    delta._Material        = rend->_Material;
-    delta._WorldMatrix     = tr->_WorldMatrix;
-    delta._PrevWorldMatrix = tr->_PrevWorldMatrix;
-    delta._Visible         = rend->_Visible;
-    delta._CastShadow      = rend->_CastShadow;
-    delta._RayTraceMask    = rend->_RayTraceMask;
-    delta._LayerMask       = rend->_LayerMask;
-    delta._HasSkinnedPose  = ( ioWorld.GetSkinInstance(entity) != nullptr );
+    delta._Entity               = entity;
+    delta._Mesh                 = rend->_Mesh;
+    delta._Material             = rend->_Material;
+    delta._WorldMatrix          = tr->_WorldMatrix;
+    delta._PrevWorldMatrix      = tr->_PrevWorldMatrix;
+    delta._Visible              = rend->_Visible;
+    delta._CastShadow           = rend->_CastShadow;
+    delta._ReceivesDecals       = rend->_ReceivesDecals;
+    delta._RayTraceMask         = rend->_RayTraceMask;
+    delta._LayerMask            = rend->_LayerMask;
+    delta._HasSkinnedPose       = ( skin != nullptr );
+    delta._SkipGpuSkinThisFrame = ( skin != nullptr ) ? skin->_SkipGpuSkinThisFrame : false;
     oPacket._UpdatedInstances.push_back(delta);
   }
 

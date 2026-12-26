@@ -1,4 +1,5 @@
 #include <RTRT/Assets/Loader.h>
+#include <RTRT/Assets/AnimMetadata.h>
 #include <RTRT/World/Serializer.h>
 
 #include "Loader.h"
@@ -157,7 +158,8 @@ bool Loader::LoadScene( const std::string & iFilename,
     matHandles[i] = ioAssets.AddMaterial(std::move(mat));
   }
 
-  // 3. Import Skeletons & Animation Clips
+  // 3. Import Skeletons & Animation Clips (preserving glTF joint names & parent hierarchy)
+  const auto & srcNodes = legacyScene.GetNodes();
   std::vector<Core::SkeletonHandle> skelHandles(legacyScene.GetSkins().size());
   for ( size_t s = 0; s < legacyScene.GetSkins().size(); ++s )
   {
@@ -165,6 +167,42 @@ bool Loader::LoadScene( const std::string & iFilename,
     Assets::Skeleton skel;
     skel._Name                = !srcSkin._Name.empty() ? srcSkin._Name : ( "Skin_" + std::to_string(s) );
     skel._InverseBindMatrices = srcSkin._InverseBindMatrices;
+
+    std::unordered_map<int, int> nodeToJoint;
+    for ( size_t j = 0u; j < srcSkin._JointNodeIndices.size(); ++j )
+      nodeToJoint[srcSkin._JointNodeIndices[j]] = static_cast<int>(j);
+
+    skel._JointNames.reserve(srcSkin._JointNodeIndices.size());
+    skel._JointParents.reserve(srcSkin._JointNodeIndices.size());
+    for ( size_t j = 0u; j < srcSkin._JointNodeIndices.size(); ++j )
+    {
+      const int nodeIdx = srcSkin._JointNodeIndices[j];
+      if ( ( nodeIdx >= 0 ) && ( nodeIdx < static_cast<int>(srcNodes.size()) ) )
+      {
+        const std::string & jName = srcNodes[nodeIdx]._Name;
+        skel._JointNames.push_back(!jName.empty() ? jName : ( "Joint_" + std::to_string(j) ));
+
+        int parentJoint = -1;
+        int walkParent  = srcNodes[nodeIdx]._ParentIndex;
+        while ( ( walkParent >= 0 ) && ( walkParent < static_cast<int>(srcNodes.size()) ) )
+        {
+          auto it = nodeToJoint.find(walkParent);
+          if ( it != nodeToJoint.end() )
+          {
+            parentJoint = it->second;
+            break;
+          }
+          walkParent = srcNodes[walkParent]._ParentIndex;
+        }
+        skel._JointParents.push_back(parentJoint);
+      }
+      else
+      {
+        skel._JointNames.push_back("Joint_" + std::to_string(j));
+        skel._JointParents.push_back(-1);
+      }
+    }
+
     skelHandles[s] = ioAssets.AddSkeleton(std::move(skel));
   }
 
@@ -311,6 +349,13 @@ bool Loader::LoadScene( const std::string & iFilename,
   }
 
   oWorld.UpdateTransformHierarchy();
+
+  // Auto-load optional <AssetPath>.animmeta.json sidecar if present
+  std::error_code ec;
+  const std::string sidecarPath = iFilename + ".animmeta.json";
+  if ( std::filesystem::exists(sidecarPath, ec) )
+    AnimMetadata::LoadSidecarFile(sidecarPath, ioAssets);
+
   return true;
 }
 

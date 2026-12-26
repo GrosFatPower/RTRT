@@ -1,7 +1,11 @@
 #include "RTRT/Render/DeferredPipeline.h"
+#include "RTRT/Render/DecalSystem.h"
+#include "RTRT/Render/ParticleSystem.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace RTRT::Render
@@ -226,6 +230,72 @@ struct alignas(16) OceanWaterParamsGpu
   float    _Pad2               = 0.0f;
 };
 static_assert(sizeof(OceanWaterParamsGpu) == 192u, "OceanWaterParamsGpu layout check");
+
+void ExtractVulkanFrustumPlanes( const Mat4x4 & iViewProj, Vec4 oPlanes[6] )
+{
+  const Vec4 r0(iViewProj[0][0], iViewProj[1][0], iViewProj[2][0], iViewProj[3][0]);
+  const Vec4 r1(iViewProj[0][1], iViewProj[1][1], iViewProj[2][1], iViewProj[3][1]);
+  const Vec4 r2(iViewProj[0][2], iViewProj[1][2], iViewProj[2][2], iViewProj[3][2]);
+  const Vec4 r3(iViewProj[0][3], iViewProj[1][3], iViewProj[2][3], iViewProj[3][3]);
+
+  oPlanes[0] = r3 + r0; // Left:   x >= -w
+  oPlanes[1] = r3 - r0; // Right:  x <=  w
+  oPlanes[2] = r3 + r1; // Top:    y >= -w
+  oPlanes[3] = r3 - r1; // Bottom: y <=  w
+  oPlanes[4] = r2;      // Near:   z >=  0 (Vulkan [0, 1] depth)
+  oPlanes[5] = r3 - r2; // Far:    z <=  w
+
+  for ( int i = 0; i < 6; ++i )
+  {
+    const float len = glm::length(Vec3(oPlanes[i]));
+    if ( len > 1e-6f )
+      oPlanes[i] /= len;
+  }
+}
+
+bool IsInstanceInFrustum(
+  const GpuInstanceData & iInst,
+  const GpuMeshHeader *   iHeader,
+  const Vec4              iPlanes[6] )
+{
+  if ( !iHeader )
+    return true;
+
+  Vec3 lMin(iHeader->_BoundsMin[0], iHeader->_BoundsMin[1], iHeader->_BoundsMin[2]);
+  Vec3 lMax(iHeader->_BoundsMax[0], iHeader->_BoundsMax[1], iHeader->_BoundsMax[2]);
+
+  if ( ( iInst._Flags & 2u ) != 0u )
+  {
+    const Vec3 ext = lMax - lMin;
+    const float pad = std::max(0.5f, 0.25f * std::max({ ext.x, ext.y, ext.z }));
+    lMin -= Vec3(pad);
+    lMax += Vec3(pad);
+  }
+
+  Vec3 wMin( std::numeric_limits<float>::max());
+  Vec3 wMax(-std::numeric_limits<float>::max());
+  for ( int c = 0; c < 8; ++c )
+  {
+    const Vec3 corner(
+      ( c & 1 ) ? lMax.x : lMin.x,
+      ( c & 2 ) ? lMax.y : lMin.y,
+      ( c & 4 ) ? lMax.z : lMin.z);
+    const Vec3 wp = Vec3(iInst._WorldMatrix * Vec4(corner, 1.0f));
+    wMin = glm::min(wMin, wp);
+    wMax = glm::max(wMax, wp);
+  }
+
+  for ( int p = 0; p < 6; ++p )
+  {
+    const Vec4 & pl = iPlanes[p];
+    const float px = ( pl.x >= 0.0f ) ? wMax.x : wMin.x;
+    const float py = ( pl.y >= 0.0f ) ? wMax.y : wMin.y;
+    const float pz = ( pl.z >= 0.0f ) ? wMax.z : wMin.z;
+    if ( ( pl.x * px + pl.y * py + pl.z * pz + pl.w ) < 0.0f )
+      return false;
+  }
+  return true;
+}
 
 } // namespace
 
@@ -718,7 +788,9 @@ void DeferredPipeline::RecordFrame(
   bool                           iDlssReset,
   OceanSimulation *              iOcean,
   bool                           iUseDlssRr,
-  SkyAtmosphere *                iSky )
+  SkyAtmosphere *                iSky,
+  DecalSystem *                  iDecals,
+  ParticleSystem *               iParticles )
 {
   if ( !_Initialized || !_Device || !iFinalOutput.IsValid() || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return;
@@ -812,7 +884,14 @@ void DeferredPipeline::RecordFrame(
   const std::vector<GpuMeshHeader> &   cpuHeaders   = iScene.GetCpuMeshHeaders();
 
   // Partition G-Buffer instances (opaque + alpha-mask + opaque texels of non-transmissive BLEND)
-  // and back-to-front sorted transparent / transmissive instances (inst._Flags & 4u).
+  // and back-to-front sorted transparent / transmissive instances (inst._Flags & 4u),
+  // applying 6-plane Gribb-Hartmann frustum culling against transformed mesh AABBs.
+  Vec4 frustumPlanes[6];
+  ExtractVulkanFrustumPlanes(iCamera._ViewProj, frustumPlanes);
+
+  _LastVisibleInstanceCount = 0u;
+  _LastCulledInstanceCount  = 0u;
+
   std::vector<uint32_t> gbufferInstances;
   std::vector<uint32_t> transparentOrder;
   {
@@ -825,6 +904,16 @@ void DeferredPipeline::RecordFrame(
         continue;
       if ( useOceanPass && ( ( inst._Flags & 8u ) != 0u ) )
         continue;
+
+      const GpuMeshHeader * mhPtr = ( inst._MeshIndex < cpuHeaders.size() )
+        ? &cpuHeaders[inst._MeshIndex]
+        : nullptr;
+      if ( _EnableFrustumCulling && !IsInstanceInFrustum(inst, mhPtr, frustumPlanes) )
+      {
+        ++_LastCulledInstanceCount;
+        continue;
+      }
+      ++_LastVisibleInstanceCount;
 
       const bool isTransparent = ( ( inst._Flags & 4u ) != 0u );
       if ( !isTransparent )
@@ -920,6 +1009,22 @@ void DeferredPipeline::RecordFrame(
 
         ioCmd.EndRendering();
       });
+  }
+
+  // Pass 1b: Optional Deferred OBB Projected Decals (blends into rtAlbedoMetal.rgb prior to lighting)
+  if ( iDecals && iDecals->IsInitialized() && ( iDecals->ActiveDecalCount() > 0u ) )
+  {
+    iDecals->RecordPass(
+      ioGraph,
+      iScene,
+      iCamera,
+      iWidth,
+      iHeight,
+      rtAlbedoMetal,
+      rtNormalRough,
+      rtMotion,
+      rtDepth,
+      pointSamplerIdx);
   }
 
   // Resolve RT backend & ensure Compute BVH is built on demand if ComputeBvh is selected
@@ -1339,7 +1444,21 @@ void DeferredPipeline::RecordFrame(
       });
   }
 
-  // Pass 2c: Optional NVIDIA DLSS Super Resolution / Ray Reconstruction (renderRes -> displayRes linear HDR)
+  // Pass 2c: Optional 3D Mesh Particles & Soft-Depth HDR Billboard Particles (into linear rtHdr)
+  if ( iParticles && iParticles->IsInitialized() && ( iParticles->ActiveParticleCount() > 0u ) )
+  {
+    iParticles->RecordPasses(
+      ioGraph,
+      iScene,
+      iCamera,
+      iWidth,
+      iHeight,
+      rtHdr,
+      rtDepth,
+      pointSamplerIdx);
+  }
+
+  // Pass 2d: Optional NVIDIA DLSS Super Resolution / Ray Reconstruction (renderRes -> displayRes linear HDR)
   const uint32_t outW = ( iOutputWidth  > 0u ) ? iOutputWidth  : iWidth;
   const uint32_t outH = ( iOutputHeight > 0u ) ? iOutputHeight : iHeight;
   Gpu::TextureHandle postHdrInput = rtHdr;
@@ -1511,7 +1630,9 @@ bool DeferredPipeline::RenderToCpuImage(
   const GpuAccelStruct *         iAccel,
   const DeferredHybridSettings * iHybrid,
   OceanSimulation *              iOcean,
-  SkyAtmosphere *                iSky )
+  SkyAtmosphere *                iSky,
+  DecalSystem *                  iDecals,
+  ParticleSystem *               iParticles )
 {
   if ( !_Initialized || !_Device || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1540,7 +1661,7 @@ bool DeferredPipeline::RenderToCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky, iDecals, iParticles);
   graph.AddTransferPass(
     "ReadbackCopy",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },
@@ -1577,7 +1698,9 @@ bool DeferredPipeline::RenderToLinearCpuImage(
   const GpuAccelStruct *         iAccel,
   const DeferredHybridSettings * iHybrid,
   OceanSimulation *              iOcean,
-  SkyAtmosphere *                iSky )
+  SkyAtmosphere *                iSky,
+  DecalSystem *                  iDecals,
+  ParticleSystem *               iParticles )
 {
   if ( !_Initialized || !_Device || ( _OutputFormat != Gpu::Format::RGBA32Float ) || ( iWidth == 0u ) || ( iHeight == 0u ) )
     return false;
@@ -1607,7 +1730,7 @@ bool DeferredPipeline::RenderToLinearCpuImage(
 
   Gpu::RenderGraph graph;
   graph.ImportTexture("FinalOut", outTex, Gpu::ResourceState::Undefined);
-  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky);
+  RecordFrame(graph, iScene, iCamera, iWidth, iHeight, outTex, iAccel, iHybrid, 0u, 0u, nullptr, DlssMode::Off, false, iOcean, false, iSky, iDecals, iParticles);
   graph.AddTransferPass(
     "ReadbackCopyLinear",
     { Gpu::PassResourceAccess::ReadTexture(outTex, Gpu::ResourceState::TransferSrc) },

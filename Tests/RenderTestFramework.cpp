@@ -16,6 +16,7 @@
 #include "Unit/AppHostVulkanTests.h"
 #include "Unit/SkyAtmosphereTests.h"
 #include "Unit/Phase0E1Tests.h"
+#include "Unit/Phase0E2Tests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -747,7 +748,7 @@ bool WriteWhiteFurnaceMetrics( const std::filesystem::path & iPath, const WhiteF
 // ----------------------------------------------------------------------------
 // RunUnitTests
 // ----------------------------------------------------------------------------
-int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, bool iQuiet )
+int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, bool iQuiet, const std::string & iFilter )
 {
   int passed = 0;
   const auto PrintPassed = [&passed, iUseColor]( const char * iName, double iSeconds )
@@ -779,8 +780,14 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     std::cout << " unit_" << iName << " (0 s) - SIMD backend unavailable" << std::endl;
   };
   (void)PrintSkipped;
-  const auto RunUnitTest = [&PrintPassed, &PrintFailed]( const char * iName, const auto & iTest )
+  const auto RunUnitTest = [&PrintPassed, &PrintFailed, &iFilter]( const char * iName, const auto & iTest )
   {
+    if ( !iFilter.empty() )
+    {
+      const std::string fullName = std::string("unit_") + iName;
+      if ( fullName.find(iFilter) == std::string::npos )
+        return true;
+    }
     const auto start = std::chrono::steady_clock::now();
     const bool result = iTest();
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -1732,6 +1739,24 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
     return 1;
   if ( !RunUnitTest("vulkan_debug_draw_pass_headless", []() -> bool {
     return TestVulkanDebugDrawPassHeadless();
+  }) )
+    return 1;
+
+  // Phase 0 Checkpoint E2: Crowd AI, Animation Crossfading/Sockets/Events/LOD, Frustum Culling, VFX & Skinned BLAS
+  if ( !RunUnitTest("ai_spatial_hash_grid_300_separation", []() -> bool {
+    return TestAiSpatialHashGrid300Separation();
+  }) )
+    return 1;
+  if ( !RunUnitTest("ai_flow_field_bake_obstacles_stairs_dropoffs", []() -> bool {
+    return TestAiFlowFieldBakeObstaclesStairsDropoffs();
+  }) )
+    return 1;
+  if ( !RunUnitTest("animation_crossfade_sockets_events_and_lod", []() -> bool {
+    return TestAnimationCrossfadeSocketsEventsAndLod();
+  }) )
+    return 1;
+  if ( !RunUnitTest("render_frustum_culling_mesh_billboard_particles_and_decals", []() -> bool {
+    return TestRenderFrustumCullingParticlesDecalsAndSkinnedBlas();
   }) )
     return 1;
 

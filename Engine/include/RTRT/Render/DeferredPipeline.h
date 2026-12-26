@@ -23,6 +23,9 @@
 namespace RTRT::Render
 {
 
+class DecalSystem;
+class ParticleSystem;
+
 // ----------------------------------------------------------------------------
 // DeferredCameraData & DeferredHybridSettings
 // ----------------------------------------------------------------------------
@@ -104,7 +107,9 @@ public:
     bool                           iDlssReset    = false,
     OceanSimulation *              iOcean        = nullptr,
     bool                           iUseDlssRr    = false,
-    SkyAtmosphere *                iSky          = nullptr );
+    SkyAtmosphere *                iSky          = nullptr,
+    DecalSystem *                  iDecals       = nullptr,
+    ParticleSystem *               iParticles    = nullptr );
 
   // Headless convenience path for RenderRegression and unit tests (sRGB RGBA8)
   bool RenderToCpuImage(
@@ -113,10 +118,12 @@ public:
     uint32_t                       iWidth,
     uint32_t                       iHeight,
     std::vector<uint8_t> &         oRgba8,
-    const GpuAccelStruct *         iAccel  = nullptr,
-    const DeferredHybridSettings * iHybrid = nullptr,
-    OceanSimulation *              iOcean  = nullptr,
-    SkyAtmosphere *                iSky    = nullptr );
+    const GpuAccelStruct *         iAccel     = nullptr,
+    const DeferredHybridSettings * iHybrid    = nullptr,
+    OceanSimulation *              iOcean     = nullptr,
+    SkyAtmosphere *                iSky       = nullptr,
+    DecalSystem *                  iDecals    = nullptr,
+    ParticleSystem *               iParticles = nullptr );
 
   // Headless linear HDR float32 readback (requires pipeline initialized with Format::RGBA32Float)
   bool RenderToLinearCpuImage(
@@ -125,10 +132,17 @@ public:
     uint32_t                       iWidth,
     uint32_t                       iHeight,
     std::vector<float> &           oLinearRgba32f,
-    const GpuAccelStruct *         iAccel  = nullptr,
-    const DeferredHybridSettings * iHybrid = nullptr,
-    OceanSimulation *              iOcean  = nullptr,
-    SkyAtmosphere *                iSky    = nullptr );
+    const GpuAccelStruct *         iAccel     = nullptr,
+    const DeferredHybridSettings * iHybrid    = nullptr,
+    OceanSimulation *              iOcean     = nullptr,
+    SkyAtmosphere *                iSky       = nullptr,
+    DecalSystem *                  iDecals    = nullptr,
+    ParticleSystem *               iParticles = nullptr );
+
+  void     SetFrustumCullingEnabled( bool iEnabled ) noexcept { _EnableFrustumCulling = iEnabled; }
+  bool     IsFrustumCullingEnabled() const noexcept { return _EnableFrustumCulling; }
+  uint32_t GetLastVisibleInstanceCount() const noexcept { return _LastVisibleInstanceCount; }
+  uint32_t GetLastCulledInstanceCount() const noexcept { return _LastCulledInstanceCount; }
 
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
   Gpu::TextureHandle GetLastDepthTexture() const noexcept { return _LastDepthTexture; }
@@ -181,8 +195,11 @@ private:
   NrdDenoiser                  _Denoiser;
 
   Gpu::TextureHandle           _LastDepthTexture;
-  uint32_t                     _LastRenderWidth  = 0u;
-  uint32_t                     _LastRenderHeight = 0u;
+  uint32_t                     _LastRenderWidth          = 0u;
+  uint32_t                     _LastRenderHeight         = 0u;
+  bool                         _EnableFrustumCulling     = true;
+  uint32_t                     _LastVisibleInstanceCount = 0u;
+  uint32_t                     _LastCulledInstanceCount  = 0u;
   std::vector<Gpu::PassTiming> _LastTimings;
 };
 

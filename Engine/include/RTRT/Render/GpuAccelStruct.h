@@ -58,6 +58,19 @@ struct alignas(16) GpuComputeBvhAddresses
 static_assert(sizeof(GpuComputeBvhAddresses) == 48u, "GpuComputeBvhAddresses must be 48 bytes");
 
 // ----------------------------------------------------------------------------
+// SkinnedAccelMode
+// FastBindPoseProxy: real-time 60 FPS horde mode; reuses immutable bind-pose
+//                    BLASes so per-frame UpdateTlas() never rebuilds 300 BLASes.
+// ExactPosedBlas:    Photo Mode / exact RT mode; builds per-instance posed BLASes
+//                    from GpuScene's GPU-skinned vertex slices.
+// ----------------------------------------------------------------------------
+enum class SkinnedAccelMode : uint8_t
+{
+  FastBindPoseProxy = 0,
+  ExactPosedBlas
+};
+
+// ----------------------------------------------------------------------------
 // GpuAccelStruct
 // Maintains BOTH Vulkan Hardware RT (VK_KHR_acceleration_structure BLAS/TLAS)
 // and a permanent Compute BVH SSBO hierarchy from the shared GpuScene.
@@ -88,6 +101,14 @@ public:
   // Fast per-frame TLAS update (reuses existing static BLASes)
   bool UpdateTlas( const GpuScene & iScene, std::string * oError = nullptr );
 
+  // Builds exact per-instance BLASes for active GPU-skinned instances from GpuScene's
+  // posed vertex buffer (used by freeze-frame Path-Traced Photo Mode & exact posed RT).
+  bool BuildExactSkinnedBlas( const GpuScene & iScene, std::string * oError = nullptr );
+
+  void             SetSkinnedAccelMode( SkinnedAccelMode iMode ) noexcept { _SkinnedAccelMode = iMode; }
+  SkinnedAccelMode GetSkinnedAccelMode() const noexcept { return _SkinnedAccelMode; }
+  bool             HasExactSkinnedBlas() const noexcept { return !_InstanceExactComputeBlas.empty() || _HasExactHwSkinnedBlas; }
+
   // Builds the Compute BVH on demand if it was deferred during Build()
   bool EnsureComputeBvh( const GpuScene & iScene ) const;
 
@@ -111,10 +132,12 @@ private:
 
   struct BlasRange
   {
-    uint32_t _NodeOffset = 0u;
-    uint32_t _TriOffset  = 0u;
-    Vec3     _LocalMin   = Vec3(0.0f);
-    Vec3     _LocalMax   = Vec3(0.0f);
+    uint32_t _NodeOffset   = 0u;
+    uint32_t _TriOffset    = 0u;
+    uint32_t _VertexOffset = 0u;
+    Vec3     _LocalMin     = Vec3(0.0f);
+    Vec3     _LocalMax     = Vec3(0.0f);
+    bool     _Valid        = false;
   };
 
   bool BuildComputeBlas( const GpuScene & iScene ) const;
@@ -129,12 +152,15 @@ private:
 
   void RefreshComputeAddresses() const;
 
-  Gpu::Device *                 _Device      = nullptr;
-  bool                          _Initialized = false;
+  Gpu::Device *                 _Device           = nullptr;
+  bool                          _Initialized      = false;
+  SkinnedAccelMode              _SkinnedAccelMode = SkinnedAccelMode::FastBindPoseProxy;
+  bool                          _HasExactHwSkinnedBlas = false;
 
   // Compute BVH CPU mirrors & GPU buffers (mutable to support on-demand EnsureComputeBvh)
   mutable bool                        _ComputeBlasDirty = false;
   mutable std::vector<BlasRange>      _MeshBlasRanges;
+  mutable std::vector<BlasRange>      _InstanceExactComputeBlas;
   mutable std::vector<GpuBvhNode>     _CpuBlasNodes;
   mutable std::vector<uint32_t>       _CpuBlasTriIndices;
   mutable std::vector<GpuBvhNode>     _CpuTlasNodes;
