@@ -1144,7 +1144,7 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   _World.SnapshotPreviousTransforms();
   _World.UpdateAnimations(iDeltaTime, _Assets);
   _World.UpdateTransformHierarchy();
-  _World.UpdateSkinning(_Assets);
+  _World.UpdateSkinning(_Assets, _SoftScene != nullptr);
 
   Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);

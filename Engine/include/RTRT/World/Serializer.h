@@ -12,7 +12,8 @@ namespace RTRT::World
 
 // ----------------------------------------------------------------------------
 // Serializer
-// JSON persistence for .world.json worlds and .prefab.json entity subtrees.
+// JSON persistence for .world.json worlds, .prefab.json entity subtrees, and
+// zero-disk in-memory Play-In-Editor (PIE) snapshots.
 // ----------------------------------------------------------------------------
 class Serializer
 {
@@ -24,6 +25,14 @@ public:
   static bool LoadWorld( const std::string & iFilePath,
                          EntityWorld & oWorld,
                          Assets::Registry & ioAssets );
+
+  static bool SaveWorldToString( const EntityWorld & iWorld,
+                                 const Assets::Registry & iAssets,
+                                 std::string & oJsonString );
+
+  static bool LoadWorldFromString( const std::string & iJsonString,
+                                   EntityWorld & oWorld,
+                                   Assets::Registry & ioAssets );
 
   static bool SavePrefab( const std::string & iFilePath,
                           Core::EntityHandle iRootEntity,

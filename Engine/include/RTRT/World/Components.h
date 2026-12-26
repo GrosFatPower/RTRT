@@ -49,6 +49,11 @@ struct TransformComponent
   Vec4               _LocalRot        = Vec4(0.0f, 0.0f, 0.0f, 1.0f); // Quaternion (x, y, z, w)
   Vec3               _LocalScale      = Vec3(1.0f);
 
+  Vec3               _PrevLocalPos    = Vec3(0.0f);
+  Vec4               _PrevLocalRot    = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+  Vec3               _PrevLocalScale  = Vec3(1.0f);
+  bool               _HasPrevLocal    = false;
+
   Core::EntityHandle _Parent;
   Core::EntityHandle _FirstChild;
   Core::EntityHandle _NextSibling;
@@ -65,6 +70,24 @@ struct TransformComponent
     const Mat4x4 s = glm::scale(Mat4x4(1.0f), _LocalScale);
     return t * r * s;
   }
+
+  Mat4x4 ComputeInterpolatedLocalMatrix( float iAlpha ) const
+  {
+    if ( !_HasPrevLocal || ( iAlpha >= 0.9999f ) )
+      return ComputeLocalMatrix();
+
+    const float alpha = ( iAlpha <= 0.0f ) ? 0.0f : iAlpha;
+    const Vec3 pos    = glm::mix(_PrevLocalPos, _LocalPos, alpha);
+    const Vec3 scale  = glm::mix(_PrevLocalScale, _LocalScale, alpha);
+    const glm::quat q0 = glm::normalize(glm::quat(_PrevLocalRot.w, _PrevLocalRot.x, _PrevLocalRot.y, _PrevLocalRot.z));
+    const glm::quat q1 = glm::normalize(glm::quat(_LocalRot.w, _LocalRot.x, _LocalRot.y, _LocalRot.z));
+    const glm::quat qr = glm::normalize(glm::slerp(q0, q1, alpha));
+
+    const Mat4x4 t = glm::translate(Mat4x4(1.0f), pos);
+    const Mat4x4 r = glm::mat4_cast(qr);
+    const Mat4x4 s = glm::scale(Mat4x4(1.0f), scale);
+    return t * r * s;
+  }
 };
 
 // ----------------------------------------------------------------------------
@@ -74,10 +97,11 @@ struct RenderableComponent
 {
   Core::MeshHandle     _Mesh;
   Core::MaterialHandle _Material;
-  bool                 _Visible      = true;
-  bool                 _CastShadow   = true;
-  uint32_t             _RayTraceMask = 0xFFu;
-  uint32_t             _LayerMask    = 0xFFFFFFFFu;
+  bool                 _Visible        = true;
+  bool                 _CastShadow     = true;
+  bool                 _ReceivesDecals = true;
+  uint32_t             _RayTraceMask   = 0xFFu;
+  uint32_t             _LayerMask      = 0xFFFFFFFFu;
 };
 
 // ----------------------------------------------------------------------------
@@ -174,6 +198,33 @@ struct WaterSurfaceComponent
 struct SkyAtmosphereComponent
 {
   SkyAtmosphereSettings _Settings;
+};
+
+// ----------------------------------------------------------------------------
+// GreyboxShapeType & GreyboxBrushComponent
+// Parametric blockout geometry serialized via greybox:// URIs & custom pools.
+// ----------------------------------------------------------------------------
+enum class GreyboxShapeType : uint8_t
+{
+  Box = 0,
+  Ramp,
+  Stairs,
+  Cylinder,
+  Arch
+};
+
+struct GreyboxBrushComponent
+{
+  GreyboxShapeType _Shape             = GreyboxShapeType::Box;
+  Vec3             _Dimensions        = Vec3(2.0f, 2.0f, 2.0f); // (Width X, Height Y, Depth Z)
+  uint32_t         _StepCount         = 8u;                     // Stairs
+  uint32_t         _Sides             = 24u;                    // Cylinder / Arch
+  float            _ArchOpeningWidth  = 1.4f;                   // Arch
+  float            _ArchOpeningHeight = 1.8f;                   // Arch
+  Vec3             _GridColor         = Vec3(0.48f, 0.50f, 0.53f);
+  float            _SubGridMeters     = 1.0f;
+  float            _MajorGridMeters   = 5.0f;
+  bool             _AutoCollider      = true;
 };
 
 } // namespace RTRT::World

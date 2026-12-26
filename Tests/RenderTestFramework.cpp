@@ -15,6 +15,7 @@
 #include "Unit/VulkanHybridRtTests.h"
 #include "Unit/AppHostVulkanTests.h"
 #include "Unit/SkyAtmosphereTests.h"
+#include "Unit/Phase0E1Tests.h"
 #include "RenderTestImageUtil.h"
 #include "RenderTestSIMDUtil.h"
 #include "RenderTestGLTFUtil.h"
@@ -1709,6 +1710,28 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
 
   if ( !RunUnitTest("vulkan_dlss_sr_and_rr", []() -> bool {
     return TestVulkanDlssSrAndRr();
+  }) )
+    return 1;
+
+  // Phase 0 Checkpoint E1: Extensible ECS, Greybox Primitives, Jolt Game Physics & 3D DebugDrawPass
+  if ( !RunUnitTest("entity_world_extensible_pools_serialization_and_interp", []() -> bool {
+    return TestEntityWorldExtensiblePoolsSerializationAndInterp();
+  }) )
+    return 1;
+  if ( !RunUnitTest("greybox_brushes_and_uri_persistence", []() -> bool {
+    return TestGreyboxBrushesAndUriPersistence();
+  }) )
+    return 1;
+  if ( !RunUnitTest("physics_character_virtual_stairs_slopes_crouch", []() -> bool {
+    return TestPhysicsCharacterVirtualStairsSlopesCrouch();
+  }) )
+    return 1;
+  if ( !RunUnitTest("physics_query_layers_sweeps_and_300_hitboxes", []() -> bool {
+    return TestPhysicsQueryLayersSweepsAnd300Hitboxes();
+  }) )
+    return 1;
+  if ( !RunUnitTest("vulkan_debug_draw_pass_headless", []() -> bool {
+    return TestVulkanDebugDrawPassHeadless();
   }) )
     return 1;
 

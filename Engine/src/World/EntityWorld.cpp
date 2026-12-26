@@ -1,4 +1,5 @@
 #include <RTRT/World/EntityWorld.h>
+#include <RTRT/Physics/PhysicsComponents.h>
 
 #include <algorithm>
 #include <cmath>
@@ -107,10 +108,128 @@ Vec4 SampleSamplerQuat( const Assets::AnimSampler & iSampler, float iTime )
 } // namespace
 
 // ----------------------------------------------------------------------------
+// CTOR & Built-in Custom Pools
+// ----------------------------------------------------------------------------
+EntityWorld::EntityWorld()
+{
+  RegisterBuiltInPools();
+}
+
+void EntityWorld::RegisterBuiltInPools()
+{
+  ComponentHooks<GreyboxBrushComponent> brushHooks;
+  brushHooks._Serialize = []( const GreyboxBrushComponent & iComp, JsonArchiveWriter & ioW )
+  {
+    ioW.WriteInt("shape", static_cast<int>(iComp._Shape));
+    ioW.WriteVec3("dimensions", iComp._Dimensions);
+    ioW.WriteUInt32("stepCount", iComp._StepCount);
+    ioW.WriteUInt32("sides", iComp._Sides);
+    ioW.WriteFloat("archOpeningWidth", iComp._ArchOpeningWidth);
+    ioW.WriteFloat("archOpeningHeight", iComp._ArchOpeningHeight);
+    ioW.WriteVec3("gridColor", iComp._GridColor);
+    ioW.WriteFloat("subGridMeters", iComp._SubGridMeters);
+    ioW.WriteFloat("majorGridMeters", iComp._MajorGridMeters);
+    ioW.WriteBool("autoCollider", iComp._AutoCollider);
+  };
+  brushHooks._Deserialize = []( GreyboxBrushComponent & oComp, const JsonArchiveReader & iR )
+  {
+    oComp._Shape             = static_cast<GreyboxShapeType>(iR.ReadInt("shape", static_cast<int>(oComp._Shape)));
+    oComp._Dimensions        = iR.ReadVec3("dimensions", oComp._Dimensions);
+    oComp._StepCount         = iR.ReadUInt32("stepCount", oComp._StepCount);
+    oComp._Sides             = iR.ReadUInt32("sides", oComp._Sides);
+    oComp._ArchOpeningWidth  = iR.ReadFloat("archOpeningWidth", oComp._ArchOpeningWidth);
+    oComp._ArchOpeningHeight = iR.ReadFloat("archOpeningHeight", oComp._ArchOpeningHeight);
+    oComp._GridColor         = iR.ReadVec3("gridColor", oComp._GridColor);
+    oComp._SubGridMeters     = iR.ReadFloat("subGridMeters", oComp._SubGridMeters);
+    oComp._MajorGridMeters   = iR.ReadFloat("majorGridMeters", oComp._MajorGridMeters);
+    oComp._AutoCollider      = iR.ReadBool("autoCollider", oComp._AutoCollider);
+  };
+  RegisterComponentPool<GreyboxBrushComponent>("greyboxBrush", std::move(brushHooks));
+
+  ComponentHooks<Physics::ColliderComponent> colliderHooks;
+  colliderHooks._Serialize = []( const Physics::ColliderComponent & iComp, JsonArchiveWriter & ioW )
+  {
+    ioW.WriteInt("motionType", static_cast<int>(iComp._MotionType));
+    ioW.WriteInt("shapeType", static_cast<int>(iComp._ShapeType));
+    ioW.WriteInt("layer", static_cast<int>(iComp._Layer));
+    ioW.WriteBool("isTrigger", iComp._IsTrigger);
+    ioW.WriteVec3("localOffset", iComp._LocalOffset);
+    ioW.WriteVec3("halfExtents", iComp._HalfExtents);
+    ioW.WriteFloat("radius", iComp._Radius);
+    ioW.WriteFloat("halfHeight", iComp._HalfHeight);
+    ioW.WriteFloat("friction", iComp._Friction);
+    ioW.WriteFloat("restitution", iComp._Restitution);
+  };
+  colliderHooks._Deserialize = []( Physics::ColliderComponent & oComp, const JsonArchiveReader & iR )
+  {
+    oComp._MotionType  = static_cast<Physics::MotionType>(iR.ReadInt("motionType", static_cast<int>(oComp._MotionType)));
+    oComp._ShapeType   = static_cast<Physics::ShapeType>(iR.ReadInt("shapeType", static_cast<int>(oComp._ShapeType)));
+    oComp._Layer       = static_cast<Physics::CollisionLayer>(iR.ReadInt("layer", static_cast<int>(oComp._Layer)));
+    oComp._IsTrigger   = iR.ReadBool("isTrigger", oComp._IsTrigger);
+    oComp._LocalOffset = iR.ReadVec3("localOffset", oComp._LocalOffset);
+    oComp._HalfExtents = iR.ReadVec3("halfExtents", oComp._HalfExtents);
+    oComp._Radius      = iR.ReadFloat("radius", oComp._Radius);
+    oComp._HalfHeight  = iR.ReadFloat("halfHeight", oComp._HalfHeight);
+    oComp._Friction    = iR.ReadFloat("friction", oComp._Friction);
+    oComp._Restitution = iR.ReadFloat("restitution", oComp._Restitution);
+    oComp._RuntimeBody = Physics::BodyId{};
+    oComp._Dirty       = true;
+  };
+  RegisterComponentPool<Physics::ColliderComponent>("collider", std::move(colliderHooks));
+}
+
+uint32_t EntityWorld::RegisterDestroyListener( EntityDestroyCallback iCallback )
+{
+  if ( !iCallback )
+    return 0u;
+  const uint32_t id = _NextListenerId++;
+  _DestroyListeners.push_back(DestroyListenerEntry{ id, std::move(iCallback) });
+  return id;
+}
+
+bool EntityWorld::UnregisterDestroyListener( uint32_t iListenerId )
+{
+  auto it = std::find_if(_DestroyListeners.begin(), _DestroyListeners.end(),
+    [iListenerId]( const DestroyListenerEntry & iEntry ) { return iEntry._Id == iListenerId; });
+  if ( it == _DestroyListeners.end() )
+    return false;
+  _DestroyListeners.erase(it);
+  return true;
+}
+
+void EntityWorld::NotifyEntityDestroyed( Core::EntityHandle iEntity )
+{
+  for ( const DestroyListenerEntry & entry : _DestroyListeners )
+  {
+    if ( entry._Callback )
+      entry._Callback(iEntity);
+  }
+}
+
+IComponentPool * EntityWorld::FindCustomPoolByName( const std::string & iTypeName ) noexcept
+{
+  auto it = _PoolByName.find(iTypeName);
+  return ( it != _PoolByName.end() ) ? _CustomPools[it->second].get() : nullptr;
+}
+
+const IComponentPool * EntityWorld::FindCustomPoolByName( const std::string & iTypeName ) const noexcept
+{
+  auto it = _PoolByName.find(iTypeName);
+  return ( it != _PoolByName.end() ) ? _CustomPools[it->second].get() : nullptr;
+}
+
+// ----------------------------------------------------------------------------
 // Clear
 // ----------------------------------------------------------------------------
 void EntityWorld::Clear()
 {
+  if ( !_DestroyListeners.empty() )
+  {
+    const std::vector<Core::EntityHandle> aliveHandles = _Tags.Handles();
+    for ( Core::EntityHandle entity : aliveHandles )
+      NotifyEntityDestroyed(entity);
+  }
+
   const bool hadLights = !_Lights.Empty();
   _EntityAllocator.Clear();
   _NextGuid = 1u;
@@ -125,6 +244,12 @@ void EntityWorld::Clear()
   _Terrains.Clear();
   _WaterSurfaces.Clear();
   _SkyAtmospheres.Clear();
+
+  for ( std::unique_ptr<IComponentPool> & pool : _CustomPools )
+  {
+    if ( pool )
+      pool->Clear();
+  }
 
   _DirtyRenderables.clear();
   _RemovedRenderables.clear();
@@ -179,6 +304,14 @@ void EntityWorld::DestroySubtree( Core::EntityHandle iEntity )
       DestroySubtree(child);
       child = nextSibling;
     }
+  }
+
+  NotifyEntityDestroyed(iEntity);
+
+  for ( std::unique_ptr<IComponentPool> & pool : _CustomPools )
+  {
+    if ( pool )
+      pool->Remove(iEntity);
   }
 
   if ( _Renderables.Has(iEntity) )
@@ -387,6 +520,8 @@ void EntityWorld::MarkRenderableDirty( Core::EntityHandle iEntity )
 SkinInstanceComponent & EntityWorld::AddSkinInstance( Core::EntityHandle iEntity, SkinInstanceComponent iSkin )
 {
   iSkin._SkinningDirty = true;
+  if ( RenderableComponent * rend = _Renderables.TryGet(iEntity) )
+    rend->_ReceivesDecals = false;
   if ( _Renderables.Has(iEntity) )
     _DirtyRenderables.insert(iEntity);
   return _SkinInstances.Emplace(iEntity, std::move(iSkin));
@@ -449,7 +584,13 @@ SkyAtmosphereComponent & EntityWorld::AddSkyAtmosphere( Core::EntityHandle iEnti
 void EntityWorld::SnapshotPreviousTransforms()
 {
   for ( TransformComponent & transform : _Transforms.Data() )
+  {
     transform._PrevWorldMatrix = transform._WorldMatrix;
+    transform._PrevLocalPos    = transform._LocalPos;
+    transform._PrevLocalRot    = transform._LocalRot;
+    transform._PrevLocalScale  = transform._LocalScale;
+    transform._HasPrevLocal    = true;
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -584,11 +725,51 @@ void EntityWorld::UpdateTransformHierarchy()
 }
 
 // ----------------------------------------------------------------------------
-// UpdateSkinning
-// Computes per-entity joint matrices and CPU LBS posed geometry from immutable
-// Assets::Mesh bind-pose vertices/normals.
+// UpdateSubtreeTransformsInterpolated / UpdateTransformHierarchyInterpolated
 // ----------------------------------------------------------------------------
-void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets )
+void EntityWorld::UpdateSubtreeTransformsInterpolated( Core::EntityHandle iEntity,
+                                                       const Mat4x4 & iParentWorld,
+                                                       float iAlpha )
+{
+  TransformComponent * transform = _Transforms.TryGet(iEntity);
+  if ( !transform )
+    return;
+
+  transform->_WorldMatrix = iParentWorld * transform->ComputeInterpolatedLocalMatrix(iAlpha);
+  transform->_Dirty       = false;
+  if ( _Renderables.Has(iEntity) )
+    _DirtyRenderables.insert(iEntity);
+  if ( _Lights.Has(iEntity) )
+    _LightsDirty = true;
+
+  Core::EntityHandle child = transform->_FirstChild;
+  while ( child.IsValid() )
+  {
+    UpdateSubtreeTransformsInterpolated(child, transform->_WorldMatrix, iAlpha);
+    const TransformComponent * childTransform = _Transforms.TryGet(child);
+    if ( !childTransform )
+      break;
+    child = childTransform->_NextSibling;
+  }
+}
+
+void EntityWorld::UpdateTransformHierarchyInterpolated( float iAlpha )
+{
+  const auto & handles = _Transforms.Handles();
+  for ( Core::EntityHandle entity : handles )
+  {
+    const TransformComponent * t = _Transforms.TryGet(entity);
+    if ( t && !t->_Parent.IsValid() )
+      UpdateSubtreeTransformsInterpolated(entity, Mat4x4(1.0f), iAlpha);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// UpdateSkinning
+// Computes per-entity joint matrices and optional CPU LBS posed geometry from
+// immutable Assets::Mesh bind-pose vertices/normals.
+// ----------------------------------------------------------------------------
+void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComputeCpuVertices )
 {
   const auto & skinHandles = _SkinInstances.Handles();
   auto       & skinData    = _SkinInstances.Data();
@@ -614,6 +795,13 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets )
       if ( const TransformComponent * jt = _Transforms.TryGet(skin._JointEntities[j]) )
         jointWorld = jt->_WorldMatrix;
       skin._JointMatrices[j] = invOwnerWorld * jointWorld * skeleton->_InverseBindMatrices[j];
+    }
+
+    if ( !iComputeCpuVertices )
+    {
+      skin._SkinningDirty = false;
+      _DirtyRenderables.insert(entity);
+      continue;
     }
 
     const RenderableComponent * renderable = _Renderables.TryGet(entity);

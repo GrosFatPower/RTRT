@@ -131,6 +131,9 @@ public:
     SkyAtmosphere *                iSky    = nullptr );
 
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
+  Gpu::TextureHandle GetLastDepthTexture() const noexcept { return _LastDepthTexture; }
+  uint32_t           GetLastRenderWidth() const noexcept { return _LastRenderWidth; }
+  uint32_t           GetLastRenderHeight() const noexcept { return _LastRenderHeight; }
 
 private:
 
@@ -177,6 +180,9 @@ private:
   Gpu::SamplerHandle           _PointSampler;
   NrdDenoiser                  _Denoiser;
 
+  Gpu::TextureHandle           _LastDepthTexture;
+  uint32_t                     _LastRenderWidth  = 0u;
+  uint32_t                     _LastRenderHeight = 0u;
   std::vector<Gpu::PassTiming> _LastTimings;
 };
 

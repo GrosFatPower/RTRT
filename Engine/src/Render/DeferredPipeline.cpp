@@ -800,6 +800,10 @@ void DeferredPipeline::RecordFrame(
   const Gpu::TextureHandle rtDepth         = ioGraph.CreateTransientTexture(*_Device, "GBufferDepth",         makeTargetDesc(Gpu::Format::D32Float,    Gpu::TextureUsage::DepthStencilAttachment, "GBufferDepth"));
   const Gpu::TextureHandle rtHdr           = ioGraph.CreateTransientTexture(*_Device, "DeferredHDR",          makeTargetDesc(Gpu::Format::RGBA16Float, Gpu::TextureUsage::ColorAttachment,        "DeferredHDR"));
 
+  _LastDepthTexture = rtDepth;
+  _LastRenderWidth  = iWidth;
+  _LastRenderHeight = iHeight;
+
   const uint64_t cameraAddr      = _Device->GetBufferDeviceAddress(cameraBuf);
   const uint32_t pointSamplerIdx = _Device->GetBindlessSamplerIndex(_PointSampler);
 

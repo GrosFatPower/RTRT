@@ -1,4 +1,5 @@
 #include <RTRT/World/Serializer.h>
+#include <RTRT/Assets/GreyboxPrimitives.h>
 
 #include <nlohmann/json.hpp>
 
@@ -221,11 +222,12 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
         r["meshKey"] = MeshKey(*mesh);
       if ( const Assets::Material * mat = iAssets.GetMaterial(rend->_Material) )
         r["materialKey"] = mat->_Name;
-      r["visible"]      = rend->_Visible;
-      r["castShadow"]   = rend->_CastShadow;
-      r["rayTraceMask"] = rend->_RayTraceMask;
-      r["layerMask"]    = rend->_LayerMask;
-      e["renderable"]   = std::move(r);
+      r["visible"]        = rend->_Visible;
+      r["castShadow"]     = rend->_CastShadow;
+      r["receivesDecals"] = rend->_ReceivesDecals;
+      r["rayTraceMask"]   = rend->_RayTraceMask;
+      r["layerMask"]      = rend->_LayerMask;
+      e["renderable"]     = std::move(r);
     }
 
     if ( const LightComponent * light = iWorld.GetLight(entity) )
@@ -324,6 +326,20 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
       };
     }
 
+    // Serialize extensible custom component pools
+    Json customJson = Json::object();
+    for ( const std::unique_ptr<IComponentPool> & pool : iWorld.CustomPools() )
+    {
+      if ( !pool || !pool->CanSerialize() || !pool->Has(entity) )
+        continue;
+      Json compObj = Json::object();
+      JsonArchiveWriter writer(&compObj);
+      if ( pool->SerializeEntity(entity, writer) )
+        customJson[pool->TypeName()] = std::move(compObj);
+    }
+    if ( !customJson.empty() )
+      e["customComponents"] = std::move(customJson);
+
     entitiesJson.push_back(std::move(e));
   }
 
@@ -350,6 +366,8 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       {
         const std::string key = tj.value("key", "");
         if ( !key.empty() && ioAssets.FindTexture(key).IsValid() )
+          continue;
+        if ( !key.empty() && Assets::GreyboxPrimitives::TryResolveProceduralUri(key, ioAssets) )
           continue;
         Assets::Texture tex;
         tex._Name       = tj.value("name", key);
@@ -405,6 +423,8 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
         const std::string key = mj.value("key", "");
         if ( !key.empty() && ioAssets.FindMesh(key).IsValid() )
           continue;
+        if ( !key.empty() && Assets::GreyboxPrimitives::TryResolveProceduralUri(key, ioAssets) )
+          continue;
         Assets::Mesh mesh;
         mesh._Name       = mj.value("name", key);
         mesh._SourcePath = mj.value("sourcePath", "");
@@ -417,6 +437,7 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
   std::unordered_map<uint64_t, Core::EntityHandle> guidToEntity;
   std::vector<std::pair<Core::EntityHandle, uint64_t>> pendingParents;
   Core::EntityHandle firstRoot = Core::EntityHandle::Invalid();
+  uint64_t maxRestoredGuid = 0u;
 
   for ( const Json & ej : iRoot["entities"] )
   {
@@ -428,7 +449,10 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
     {
       tag->_Flags = ej.value("flags", static_cast<uint32_t>(EntityFlag_None));
       if ( !iIsPrefab && ( guid != 0u ) )
+      {
         tag->_Guid = guid;
+        maxRestoredGuid = std::max(maxRestoredGuid, guid);
+      }
     }
 
     if ( guid != 0u )
@@ -460,10 +484,11 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
         rend._Mesh = ioAssets.FindMesh(rj["meshKey"].get<std::string>());
       if ( rj.contains("materialKey") )
         rend._Material = ioAssets.FindMaterial(rj["materialKey"].get<std::string>());
-      rend._Visible      = rj.value("visible", true);
-      rend._CastShadow   = rj.value("castShadow", true);
-      rend._RayTraceMask = rj.value("rayTraceMask", 0xFFu);
-      rend._LayerMask    = rj.value("layerMask", 0xFFFFFFFFu);
+      rend._Visible        = rj.value("visible", true);
+      rend._CastShadow     = rj.value("castShadow", true);
+      rend._ReceivesDecals = rj.value("receivesDecals", true);
+      rend._RayTraceMask   = rj.value("rayTraceMask", 0xFFu);
+      rend._LayerMask      = rj.value("layerMask", 0xFFFFFFFFu);
       ioWorld.AddRenderable(entity, rend);
     }
 
@@ -565,7 +590,32 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       s._AerialPerspectiveMaxKm = sj.value("aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm);
       ioWorld.AddSkyAtmosphere(entity, sky);
     }
+
+    if ( ej.contains("customComponents") && ej["customComponents"].is_object() )
+    {
+      for ( auto it = ej["customComponents"].begin(); it != ej["customComponents"].end(); ++it )
+      {
+        if ( !it.value().is_object() )
+          continue;
+        if ( IComponentPool * pool = ioWorld.FindCustomPoolByName(it.key()) )
+        {
+          const JsonArchiveReader reader(&it.value());
+          pool->DeserializeEntity(entity, reader);
+        }
+      }
+    }
+
+    // Reconcile procedural GreyboxBrush geometry if present
+    if ( ioWorld.HasComponent<GreyboxBrushComponent>(entity) )
+    {
+      const RenderableComponent * existingRend = ioWorld.GetRenderable(entity);
+      if ( !existingRend || !existingRend->_Mesh.IsValid() || !existingRend->_Material.IsValid() )
+        Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(ioWorld, ioAssets, entity);
+    }
   }
+
+  if ( !iIsPrefab && ( maxRestoredGuid > 0u ) )
+    ioWorld.EnsureMinNextGuid(maxRestoredGuid + 1u);
 
   // Pass 2: Wire parent-child hierarchy
   for ( const auto & [childEntity, parentGuid] : pendingParents )
@@ -620,6 +670,42 @@ bool Serializer::LoadWorld( const std::string & iFilePath,
   catch ( const std::exception & e )
   {
     std::cerr << "World::Serializer : JSON parse error in " << iFilePath << ": " << e.what() << std::endl;
+    return false;
+  }
+
+  oWorld.Clear();
+  DeserializeEntities(doc, oWorld, ioAssets, false, Core::EntityHandle::Invalid());
+  return true;
+}
+
+// ----------------------------------------------------------------------------
+// SaveWorldToString / LoadWorldFromString
+// ----------------------------------------------------------------------------
+bool Serializer::SaveWorldToString( const EntityWorld & iWorld,
+                                    const Assets::Registry & iAssets,
+                                    std::string & oJsonString )
+{
+  const std::vector<Core::EntityHandle> & entities = iWorld.Tags().Handles();
+  const Json doc = SerializeEntityList(entities, iWorld, iAssets, false, Core::EntityHandle::Invalid());
+  oJsonString = doc.dump();
+  return !oJsonString.empty();
+}
+
+bool Serializer::LoadWorldFromString( const std::string & iJsonString,
+                                      EntityWorld & oWorld,
+                                      Assets::Registry & ioAssets )
+{
+  if ( iJsonString.empty() )
+    return false;
+
+  Json doc;
+  try
+  {
+    doc = Json::parse(iJsonString);
+  }
+  catch ( const std::exception & e )
+  {
+    std::cerr << "World::Serializer : In-memory JSON parse error: " << e.what() << std::endl;
     return false;
   }
 
