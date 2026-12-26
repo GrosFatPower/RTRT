@@ -14,11 +14,15 @@
 #include "stb_image_resize.h"
 #endif
 #ifndef STB_IMAGE_WRITE_IMPLEMENTATION
+#ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning( disable : 4996 )
+#endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+#ifdef _MSC_VER
 #pragma warning(pop)
+#endif
 #endif
 
 #define MIN_MIP_SIZE 1
@@ -72,10 +76,10 @@ static Vec4 SampleTexelFromLevel(const void * levelPtr, int levelWidth, int leve
 // CTOR
 // ----------------------------------------------------------------------------
 Texture::Texture(const std::string & iTexName, unsigned char * iTexData, int iWidth, int iHeight, int iNbComponents)
-: _Filename(iTexName)
-, _Width(iWidth)
+: _Width(iWidth)
 , _Height(iHeight)
 , _NbComponents(iNbComponents)
+, _Filename(iTexName)
 {
   const size_t byteCount = static_cast<size_t>(iWidth) * static_cast<size_t>(iHeight) * static_cast<size_t>(iNbComponents);
   _TexData = static_cast<unsigned char *>(std::malloc(byteCount));
