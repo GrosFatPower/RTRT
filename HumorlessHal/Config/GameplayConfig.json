@@ -1,0 +1,26 @@
+{
+  "movement": {
+    "maxGroundSpeed": 10.5,
+    "crouchSpeed": 5.5,
+    "walkModifierSpeed": 5.0,
+    "groundAccel": 85.0,
+    "groundDecel": 75.0,
+    "airControl": 0.65,
+    "jumpSpeed": 7.8,
+    "gravity": 22.0,
+    "jumpBufferSec": 0.12,
+    "coyoteTimeSec": 0.10,
+    "standingHeight": 1.80,
+    "standingEyeHeight": 1.62,
+    "crouchHeight": 1.05,
+    "crouchEyeHeight": 0.90,
+    "capsuleRadius": 0.35,
+    "stepUpHeight": 0.45,
+    "stepDownHeight": 0.45,
+    "maxSlopeDeg": 46.0,
+    "rocketJumpImpulse": 14.5,
+    "rocketJumpPlayerMultiplier": 1.35,
+    "defaultFovDeg": 95.0,
+    "mouseSensitivity": 0.12
+  }
+}

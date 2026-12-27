@@ -41,6 +41,10 @@ void EditorWorkspace::HandleHotkeys( World::EntityWorld & ioWorld, Assets::Regis
     if ( _SceneEditor.DuplicateSelected(ioWorld, ioAssets).IsValid() )
       _History.RecordSnapshot("Duplicate", ioWorld, ioAssets);
   }
+  else if ( io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false) && !_History.IsPlaying() )
+  {
+    _SceneEditor.SaveCurrentWorld(ioWorld, ioAssets);
+  }
 
   if ( ImGui::IsKeyPressed(ImGuiKey_F3, false) )
     _ShowTelemetry = !_ShowTelemetry;

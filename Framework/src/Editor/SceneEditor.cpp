@@ -7,15 +7,21 @@
 #include <RTRT/Physics/PhysicsComponents.h>
 #include <RTRT/Physics/PhysicsWorld.h>
 #include <RTRT/Render/DebugDrawPass.h>
+#include <RTRT/Render/GpuScene.h>
 #include <RTRT/World/Serializer.h>
 
 #include "imgui.h"
 #include "ImGuizmo.h"
+#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
+#include "NativeFileDialog.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
+#include <unordered_set>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -750,6 +756,98 @@ void SceneEditor::DrawInspectorPanel( World::EntityWorld & ioWorld, Assets::Regi
 }
 
 // ----------------------------------------------------------------------------
+// World Save / Save As / Open
+// ----------------------------------------------------------------------------
+bool SceneEditor::SaveCurrentWorld( const World::EntityWorld & iWorld, const Assets::Registry & iAssets )
+{
+  if ( _WorldFilePath.empty() )
+  {
+    _StatusMessage = "No world file path set.";
+    return false;
+  }
+
+  std::error_code ec;
+  const std::filesystem::path targetPath(_WorldFilePath);
+  if ( targetPath.has_parent_path() )
+    std::filesystem::create_directories(targetPath.parent_path(), ec);
+
+  const bool ok = World::Serializer::SaveWorld(_WorldFilePath, iWorld, iAssets);
+  _StatusMessage = ok
+    ? ( "Saved " + targetPath.filename().string() )
+    : ( "Failed to save " + _WorldFilePath );
+  return ok;
+}
+
+bool SceneEditor::SaveWorldAsDialog( const World::EntityWorld & iWorld, const Assets::Registry & iAssets )
+{
+#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
+  const std::filesystem::path curPath(_WorldFilePath);
+  const std::filesystem::path initDir = curPath.has_parent_path()
+    ? curPath.parent_path()
+    : std::filesystem::current_path();
+
+  std::filesystem::path selected;
+  std::string err;
+  const NativeFileDialogResult res = SaveFileDialog("json", initDir, selected, err);
+  if ( res == NativeFileDialogResult::Cancelled )
+    return false;
+  if ( res != NativeFileDialogResult::Selected )
+  {
+    _StatusMessage = err.empty() ? "Save dialog failed." : err;
+    return false;
+  }
+
+  std::string newPath = selected.generic_string();
+  if ( ( newPath.size() < 5u ) || ( newPath.compare(newPath.size() - 5u, 5u, ".json") != 0 ) )
+    newPath += ".world.json";
+
+  _WorldFilePath = newPath;
+  return SaveCurrentWorld(iWorld, iAssets);
+#else
+  (void)iWorld;
+  (void)iAssets;
+  return false;
+#endif
+}
+
+bool SceneEditor::OpenWorldDialog( World::EntityWorld & ioWorld, Assets::Registry & ioAssets )
+{
+#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
+  const std::filesystem::path curPath(_WorldFilePath);
+  const std::filesystem::path initDir = curPath.has_parent_path()
+    ? curPath.parent_path()
+    : std::filesystem::current_path();
+
+  std::filesystem::path selected;
+  std::string err;
+  const NativeFileDialogResult res = OpenFileDialog("json", initDir, selected, err);
+  if ( res == NativeFileDialogResult::Cancelled )
+    return false;
+  if ( res != NativeFileDialogResult::Selected )
+  {
+    _StatusMessage = err.empty() ? "Open dialog failed." : err;
+    return false;
+  }
+
+  const std::string newPath = selected.generic_string();
+  if ( World::Serializer::LoadWorld(newPath, ioWorld, ioAssets) )
+  {
+    _WorldFilePath = newPath;
+    SetSelectedEntity(Core::EntityHandle::Invalid());
+    _StatusMessage = "Loaded " + selected.filename().string();
+    return true;
+  }
+
+  _StatusMessage = "Failed to load " + newPath;
+  return false;
+#else
+  (void)ioWorld;
+  (void)ioAssets;
+  return false;
+#endif
+}
+
+// ----------------------------------------------------------------------------
 // DrawPanels
 // ----------------------------------------------------------------------------
 SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets::Registry & ioAssets )
@@ -763,6 +861,11 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
   {
     if ( ImGui::Begin("Scene Hierarchy", &_ShowHierarchy) )
     {
+      const std::string mapName = _WorldFilePath.empty()
+        ? "<unsaved>"
+        : std::filesystem::path(_WorldFilePath).filename().string();
+      ImGui::TextDisabled("Map: %s", mapName.c_str());
+
       if ( ImGui::Button("+ Entity") )
       {
         SetSelectedEntity(ioWorld.CreateEntity("Entity_" + std::to_string(ioWorld.EntityCount())));
@@ -775,17 +878,24 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
         result._WorldModified = true;
         result._PhysicsDirty  = true;
       }
+
+      if ( ImGui::Button("Save") )
+        SaveCurrentWorld(ioWorld, ioAssets);
       ImGui::SameLine();
-      if ( ImGui::Button("Save World") )
+      if ( ImGui::Button("Save As...") )
+        SaveWorldAsDialog(ioWorld, ioAssets);
+      ImGui::SameLine();
+      if ( ImGui::Button("Open...") )
       {
-        std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::path(_WorldFilePath).parent_path(), ec);
-        _StatusMessage = World::Serializer::SaveWorld(_WorldFilePath, ioWorld, ioAssets)
-          ? ( "Saved " + _WorldFilePath )
-          : ( "Failed to save " + _WorldFilePath );
+        if ( OpenWorldDialog(ioWorld, ioAssets) )
+        {
+          result._WorldLoaded   = true;
+          result._WorldModified = true;
+          result._PhysicsDirty  = true;
+        }
       }
       ImGui::SameLine();
-      if ( ImGui::Button("Load World") )
+      if ( ImGui::Button("Reload") )
       {
         if ( World::Serializer::LoadWorld(_WorldFilePath, ioWorld, ioAssets) )
         {
@@ -793,7 +903,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
           result._WorldLoaded   = true;
           result._WorldModified = true;
           result._PhysicsDirty  = true;
-          _StatusMessage        = "Loaded " + _WorldFilePath;
+          _StatusMessage        = "Reloaded " + mapName;
         }
         else
         {
@@ -836,7 +946,7 @@ SceneEditorResult SceneEditor::DrawPanels( World::EntityWorld & ioWorld, Assets:
       if ( ImGui::RadioButton("S", &op, 2) ) _GizmoOp = GizmoOperation::Scale;
       ImGui::SameLine();
       ImGui::Checkbox("Snap", &_SnapEnabled);
-      ImGui::TextDisabled("Ctrl+Z/Y: Undo/Redo | Ctrl+D: Duplicate | F5: Play");
+      ImGui::TextDisabled("Ctrl+S: Save | Ctrl+Z/Y: Undo/Redo | Ctrl+D: Duplicate | F5: Play");
 
       if ( !_StatusMessage.empty() )
         ImGui::TextDisabled("%s", _StatusMessage.c_str());
@@ -941,6 +1051,311 @@ bool SceneEditor::DrawGizmo( World::EntityWorld & ioWorld,
   DecomposeLocalMatrix(localMat, tr->_LocalPos, tr->_LocalRot, tr->_LocalScale);
   ioWorld.MarkTransformDirty(_SelectedEntity);
   return true;
+}
+
+// ----------------------------------------------------------------------------
+// Viewport Picking & Selected GPU Instance Collection
+// ----------------------------------------------------------------------------
+Core::EntityHandle SceneEditor::PickEntityAtScreenPos( const World::EntityWorld & iWorld,
+                                                       const Assets::Registry & iAssets,
+                                                       const Vec2 & iScreenPos,
+                                                       const Vec2 & iViewportPos,
+                                                       const Vec2 & iViewportSize,
+                                                       const Mat4x4 & iViewMatrix,
+                                                       const Mat4x4 & iProjMatrix,
+                                                       const Vec3 & iCameraPos,
+                                                       const Vec3 & iCameraForward,
+                                                       bool iOrthographic ) const
+{
+  if ( ( iViewportSize.x <= 1.0f ) || ( iViewportSize.y <= 1.0f ) )
+    return Core::EntityHandle::Invalid();
+
+  const float u = ( iScreenPos.x - iViewportPos.x ) / iViewportSize.x;
+  const float v = ( iScreenPos.y - iViewportPos.y ) / iViewportSize.y;
+  if ( ( u < 0.0f ) || ( u > 1.0f ) || ( v < 0.0f ) || ( v > 1.0f ) )
+    return Core::EntityHandle::Invalid();
+
+  const float ndcX = 2.0f * u - 1.0f;
+  const float ndcY = 1.0f - 2.0f * v;
+
+  const Mat4x4 invViewProj = glm::inverse(iProjMatrix * iViewMatrix);
+  Vec3 rayOrigin = iCameraPos;
+  Vec3 rayDir    = iCameraForward;
+
+  if ( iOrthographic )
+  {
+    Vec4 nearPt = invViewProj * Vec4(ndcX, ndcY, 0.0f, 1.0f);
+    if ( std::abs(nearPt.w) > 1e-8f )
+      nearPt /= nearPt.w;
+    rayOrigin = Vec3(nearPt);
+    const float dirLen = glm::length(rayDir);
+    if ( dirLen <= 1e-8f )
+      return Core::EntityHandle::Invalid();
+    rayDir /= dirLen;
+  }
+  else
+  {
+    Vec4 farPt = invViewProj * Vec4(ndcX, ndcY, 1.0f, 1.0f);
+    if ( std::abs(farPt.w) > 1e-8f )
+      farPt /= farPt.w;
+    const Vec3 dirVec = Vec3(farPt) - rayOrigin;
+    const float dirLen = glm::length(dirVec);
+    if ( dirLen <= 1e-8f )
+      return Core::EntityHandle::Invalid();
+    rayDir = dirVec / dirLen;
+  }
+
+  Core::EntityHandle bestEntity = Core::EntityHandle::Invalid();
+  float nearestDist = std::numeric_limits<float>::max();
+
+  auto testSphere = [&]( Core::EntityHandle iEntity, const Vec3 & iCenter, float iRadius ) {
+    const Vec3 oc = rayOrigin - iCenter;
+    const float b = glm::dot(oc, rayDir);
+    const float c = glm::dot(oc, oc) - iRadius * iRadius;
+    const float disc = b * b - c;
+    if ( disc < 0.0f )
+      return;
+
+    const float sqrtDisc = std::sqrt(disc);
+    float t = -b - sqrtDisc;
+    if ( t < 0.0f )
+      t = -b + sqrtDisc;
+    if ( ( t > 0.0f ) && ( t < nearestDist ) )
+    {
+      nearestDist = t;
+      bestEntity  = iEntity;
+    }
+  };
+
+  // 1. Intersect visible renderable meshes (static or posed skinned vertices)
+  const auto & renderHandles = iWorld.Renderables().Handles();
+  for ( Core::EntityHandle entity : renderHandles )
+  {
+    const World::RenderableComponent * rend = iWorld.GetRenderable(entity);
+    const World::TransformComponent  * tr   = iWorld.GetTransform(entity);
+    if ( !rend || !tr || !rend->_Visible )
+      continue;
+
+    const Assets::Mesh * mesh = iAssets.GetMesh(rend->_Mesh);
+    if ( !mesh || mesh->_Indices.empty() )
+      continue;
+
+    const World::SkinInstanceComponent * skin = iWorld.GetSkinInstance(entity);
+    const bool useSkinned = ( skin && !skin->_PosedVertices.empty() );
+    const std::vector<Vec3> & vertices = useSkinned ? skin->_PosedVertices : mesh->_Vertices;
+    if ( vertices.empty() )
+      continue;
+
+    if ( std::abs(glm::determinant(tr->_WorldMatrix)) < 1e-12f )
+      continue;
+
+    const Mat4x4 invWorld = glm::inverse(tr->_WorldMatrix);
+    const Vec3 localOrigin = Vec3(invWorld * Vec4(rayOrigin, 1.0f));
+    const Vec3 localDirRaw = Vec3(invWorld * Vec4(rayDir, 0.0f));
+    const float localDirLen = glm::length(localDirRaw);
+    if ( localDirLen <= 1e-8f )
+      continue;
+    const Vec3 localDir = localDirRaw / localDirLen;
+
+    if ( !useSkinned )
+    {
+      float boxHitT = 0.0f;
+      if ( !MathUtil::IntersectRayAABB(localOrigin, localDir, mesh->_LocalBounds, boxHitT) )
+        continue;
+    }
+
+    const size_t vertCount = vertices.size();
+    const auto & indices   = mesh->_Indices;
+    for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
+    {
+      const int idx0 = indices[i + 0u].x;
+      const int idx1 = indices[i + 1u].x;
+      const int idx2 = indices[i + 2u].x;
+      if ( ( idx0 < 0 ) || ( idx1 < 0 ) || ( idx2 < 0 ) ||
+           ( static_cast<size_t>(idx0) >= vertCount ) ||
+           ( static_cast<size_t>(idx1) >= vertCount ) ||
+           ( static_cast<size_t>(idx2) >= vertCount ) )
+      {
+        continue;
+      }
+
+      float triHitT = 0.0f;
+      if ( MathUtil::IntersectRayTriangle(
+             localOrigin, localDir,
+             vertices[static_cast<size_t>(idx0)],
+             vertices[static_cast<size_t>(idx1)],
+             vertices[static_cast<size_t>(idx2)],
+             triHitT) )
+      {
+        const Vec3 localHit = localOrigin + localDir * triHitT;
+        const Vec3 worldHit = Vec3(tr->_WorldMatrix * Vec4(localHit, 1.0f));
+        const float worldDist = glm::length(worldHit - rayOrigin);
+        if ( worldDist < nearestDist )
+        {
+          nearestDist = worldDist;
+          bestEntity  = entity;
+        }
+      }
+    }
+  }
+
+  // 2. Intersect non-distant lights (sphere proxy around light position)
+  const auto & lightHandles = iWorld.Lights().Handles();
+  for ( Core::EntityHandle entity : lightHandles )
+  {
+    const World::LightComponent     * light = iWorld.GetLight(entity);
+    const World::TransformComponent * tr    = iWorld.GetTransform(entity);
+    if ( !light || !tr || ( light->_Type == LightType::DistantLight ) )
+      continue;
+
+    const float radius = std::max(light->_Radius, 0.2f);
+    testSphere(entity, Vec3(tr->_WorldMatrix[3]), radius);
+  }
+
+  // 3. Intersect non-renderable entities carrying custom component pools (markers/spawns/stations)
+  const auto & allTags = iWorld.Tags().Handles();
+  for ( Core::EntityHandle entity : allTags )
+  {
+    if ( !iWorld.IsAlive(entity) || iWorld.GetRenderable(entity) || iWorld.GetLight(entity) )
+      continue;
+
+    bool hasCustomPool = false;
+    for ( const auto & poolPtr : iWorld.CustomPools() )
+    {
+      if ( poolPtr && poolPtr->Has(entity) )
+      {
+        hasCustomPool = true;
+        break;
+      }
+    }
+    if ( !hasCustomPool )
+      continue;
+
+    if ( const World::TransformComponent * tr = iWorld.GetTransform(entity) )
+      testSphere(entity, Vec3(tr->_WorldMatrix[3]), 0.45f);
+  }
+
+  return bestEntity;
+}
+
+bool SceneEditor::ProcessViewportPicking( const World::EntityWorld & iWorld,
+                                          const Assets::Registry & iAssets,
+                                          const Vec2 & iViewportPos,
+                                          const Vec2 & iViewportSize,
+                                          const Mat4x4 & iViewMatrix,
+                                          const Mat4x4 & iProjMatrix,
+                                          const Vec3 & iCameraPos,
+                                          const Vec3 & iCameraForward,
+                                          bool iOrthographic )
+{
+#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
+  ImGuiIO & io = ImGui::GetIO();
+  const bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+  const bool mmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+
+  if ( ImGui::IsMouseClicked(ImGuiMouseButton_Left) )
+  {
+    if ( !io.WantCaptureMouse && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing() && !io.KeyAlt && !rmbDown && !mmbDown )
+    {
+      _LmbPickArmed    = true;
+      _LmbPickPressPos = Vec2(io.MousePos.x, io.MousePos.y);
+    }
+    else
+    {
+      _LmbPickArmed = false;
+    }
+  }
+
+  if ( _LmbPickArmed )
+  {
+    if ( ImGuizmo::IsUsing() || io.WantCaptureMouse || io.KeyAlt || rmbDown || mmbDown )
+    {
+      _LmbPickArmed = false;
+    }
+    else
+    {
+      const Vec2 curPos(io.MousePos.x, io.MousePos.y);
+      if ( glm::length(curPos - _LmbPickPressPos) > 5.0f )
+        _LmbPickArmed = false;
+    }
+  }
+
+  if ( _LmbPickArmed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) )
+  {
+    _LmbPickArmed = false;
+    const Vec2 clickPos(io.MousePos.x, io.MousePos.y);
+    const Core::EntityHandle picked = PickEntityAtScreenPos(
+      iWorld, iAssets, clickPos, iViewportPos, iViewportSize,
+      iViewMatrix, iProjMatrix, iCameraPos, iCameraForward, iOrthographic);
+
+    if ( io.KeyCtrl && picked.IsValid() )
+    {
+      auto it = std::find(_SelectedEntities.begin(), _SelectedEntities.end(), picked);
+      if ( it != _SelectedEntities.end() )
+      {
+        _SelectedEntities.erase(it);
+        _SelectedEntity = _SelectedEntities.empty() ? Core::EntityHandle::Invalid() : _SelectedEntities.back();
+      }
+      else
+      {
+        _SelectedEntities.push_back(picked);
+        _SelectedEntity = picked;
+      }
+    }
+    else
+    {
+      SetSelectedEntity(picked);
+    }
+    return true;
+  }
+
+  return false;
+#else
+  (void)iWorld;
+  (void)iAssets;
+  (void)iViewportPos;
+  (void)iViewportSize;
+  (void)iViewMatrix;
+  (void)iProjMatrix;
+  (void)iCameraPos;
+  (void)iCameraForward;
+  (void)iOrthographic;
+  return false;
+#endif
+}
+
+void SceneEditor::CollectSelectedGpuInstances( const World::EntityWorld & iWorld,
+                                               const Render::GpuScene & iGpuScene,
+                                               std::vector<uint32_t> & oInstances ) const
+{
+  oInstances.clear();
+
+  std::vector<Core::EntityHandle> roots;
+  if ( !_SelectedEntities.empty() )
+    roots = _SelectedEntities;
+  else if ( _SelectedEntity.IsValid() )
+    roots.push_back(_SelectedEntity);
+
+  if ( roots.empty() )
+    return;
+
+  std::unordered_set<uint32_t> seen;
+  std::vector<Core::EntityHandle> stack = roots;
+  while ( !stack.empty() )
+  {
+    const Core::EntityHandle cur = stack.back();
+    stack.pop_back();
+    if ( !cur.IsValid() || !iWorld.IsAlive(cur) )
+      continue;
+
+    const uint32_t instIdx = iGpuScene.GetInstanceIndex(cur);
+    if ( ( instIdx != 0xFFFFFFFFu ) && seen.insert(instIdx).second )
+      oInstances.push_back(instIdx);
+
+    const std::vector<Core::EntityHandle> children = iWorld.GetChildren(cur);
+    for ( Core::EntityHandle child : children )
+      stack.push_back(child);
+  }
 }
 
 } // namespace RTRT::Framework

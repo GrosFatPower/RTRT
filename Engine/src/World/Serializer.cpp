@@ -700,6 +700,21 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
   return firstRoot;
 }
 
+std::vector<Core::EntityHandle> CollectPersistentWorldEntities( const EntityWorld & iWorld )
+{
+  std::vector<Core::EntityHandle> result;
+  const std::vector<Core::EntityHandle> & all = iWorld.Tags().Handles();
+  result.reserve(all.size());
+  for ( Core::EntityHandle entity : all )
+  {
+    const TagComponent * tag = iWorld.GetTag(entity);
+    if ( tag && ( ( tag->_Flags & EntityFlag_Transient ) != 0u ) )
+      continue;
+    result.push_back(entity);
+  }
+  return result;
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -709,7 +724,7 @@ bool Serializer::SaveWorld( const std::string & iFilePath,
                             const EntityWorld & iWorld,
                             const Assets::Registry & iAssets )
 {
-  const std::vector<Core::EntityHandle> & entities = iWorld.Tags().Handles();
+  const std::vector<Core::EntityHandle> entities = CollectPersistentWorldEntities(iWorld);
   const Json doc = SerializeEntityList(entities, iWorld, iAssets, false, Core::EntityHandle::Invalid());
 
   std::ofstream out(iFilePath);
@@ -753,7 +768,7 @@ bool Serializer::SaveWorldToString( const EntityWorld & iWorld,
                                     const Assets::Registry & iAssets,
                                     std::string & oJsonString )
 {
-  const std::vector<Core::EntityHandle> & entities = iWorld.Tags().Handles();
+  const std::vector<Core::EntityHandle> entities = CollectPersistentWorldEntities(iWorld);
   const Json doc = SerializeEntityList(entities, iWorld, iAssets, false, Core::EntityHandle::Invalid());
   oJsonString = doc.dump();
   return !oJsonString.empty();

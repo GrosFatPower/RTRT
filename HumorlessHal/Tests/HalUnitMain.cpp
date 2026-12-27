@@ -1,0 +1,519 @@
+#include "Core/HalConfig.h"
+#include "Core/HalTypes.h"
+#include "Core/HalWorld.h"
+#include "Levels/HalMovementGymBuilder.h"
+#include "Player/HalPlayerController.h"
+
+#include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/Editor/SceneEditor.h>
+#include <RTRT/Physics/PhysicsWorld.h>
+#include <RTRT/World/EntityWorld.h>
+#include <RTRT/World/Serializer.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace
+{
+
+constexpr float kFixedDt = 1.0f / 60.0f;
+
+int gPassed = 0;
+int gFailed = 0;
+
+bool Check( bool iCond, const char * iMsg )
+{
+  if ( !iCond )
+  {
+    std::cerr << "  [FAIL] " << iMsg << std::endl;
+    return false;
+  }
+  return true;
+}
+
+void RunTest( const char * iName, bool ( *iFn )() )
+{
+  std::cout << "[RUN] " << iName << std::endl;
+  const bool ok = iFn();
+  if ( ok )
+  {
+    std::cout << "[PASS] " << iName << std::endl;
+    ++gPassed;
+  }
+  else
+  {
+    std::cout << "[FAIL] " << iName << std::endl;
+    ++gFailed;
+  }
+}
+
+void MakeFlatFloor( RTRT::Physics::PhysicsWorld & ioPhysics, float iHalfSize = 60.0f )
+{
+  RTRT::Physics::BodyDesc floor;
+  floor._MotionType  = RTRT::Physics::MotionType::Static;
+  floor._ShapeType   = RTRT::Physics::ShapeType::Box;
+  floor._Layer       = RTRT::Physics::CollisionLayer::StaticWorld;
+  floor._Position    = Vec3(0.0f, -0.5f, 0.0f);
+  floor._HalfExtents = Vec3(iHalfSize, 0.5f, iHalfSize);
+  ioPhysics.AddBody(floor);
+}
+
+// ----------------------------------------------------------------------------
+// 1. Config & HalWorld Custom Component Pool Persistence
+// ----------------------------------------------------------------------------
+bool TestConfigAndWorldPoolPersistence()
+{
+  Hal::HalMovementConfig cfg;
+  const std::string cfgPath = Hal::ResolveHalPath("Config/GameplayConfig.json");
+  if ( !Check(Hal::HalMovementConfig::LoadFromJsonFile(cfgPath, cfg), "Load GameplayConfig.json") )
+    return false;
+
+  bool ok = true;
+  ok &= Check(std::fabs(cfg._MaxGroundSpeed - 10.5f) < 1e-3f, "maxGroundSpeed == 10.5");
+  ok &= Check(std::fabs(cfg._AirControl - 0.65f) < 1e-3f, "airControl == 0.65");
+  ok &= Check(std::fabs(cfg._JumpSpeed - 7.8f) < 1e-3f, "jumpSpeed == 7.8");
+  ok &= Check(std::fabs(cfg._Gravity - 22.0f) < 1e-3f, "gravity == 22.0");
+  ok &= Check(std::fabs(cfg._StepUpHeight - 0.45f) < 1e-3f, "stepUpHeight == 0.45");
+  ok &= Check(std::fabs(cfg._MaxSlopeDeg - 46.0f) < 1e-3f, "maxSlopeDeg == 46.0");
+
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld src;
+  Hal::RegisterHalComponentPools(src);
+
+  const auto spEnt = src.CreateEntity("Spawn");
+  src.GetTransform(spEnt)->_LocalPos = Vec3(1.0f, 0.5f, -2.0f);
+  src.AddComponent<Hal::HalPlayerSpawnComponent>(spEnt, Hal::HalPlayerSpawnComponent{ 45.0f, true });
+
+  const auto stEnt = src.CreateEntity("Station");
+  src.AddComponent<Hal::HalGymStationComponent>(stEnt, Hal::HalGymStationComponent{ "stairs", "Stairs", "Climb", 8.0f });
+
+  const auto cpEnt = src.CreateEntity("CP0");
+  src.AddComponent<Hal::HalKitingCheckpointComponent>(cpEnt, Hal::HalKitingCheckpointComponent{ "figure8", 3u, 2.75f });
+
+  std::string jsonStr;
+  ok &= Check(RTRT::World::Serializer::SaveWorldToString(src, assets, jsonStr), "SaveWorldToString");
+
+  RTRT::World::EntityWorld dst;
+  Hal::RegisterHalComponentPools(dst);
+  ok &= Check(RTRT::World::Serializer::LoadWorldFromString(jsonStr, dst, assets), "LoadWorldFromString");
+
+  const auto dstSpawn = Hal::FindPlayerSpawnEntity(dst);
+  ok &= Check(dstSpawn.IsValid(), "Round-tripped spawn entity exists");
+  if ( dstSpawn.IsValid() )
+  {
+    const auto * sp = dst.GetComponent<Hal::HalPlayerSpawnComponent>(dstSpawn);
+    ok &= Check(sp && std::fabs(sp->_SpawnYawDeg - 45.0f) < 1e-3f, "Spawn yaw round-tripped");
+  }
+
+  const auto * stPool = dst.TryGetPool<Hal::HalGymStationComponent>();
+  ok &= Check(stPool && ( stPool->Size() == 1u ) && ( stPool->Data()[0]._StationId == "stairs" ), "Station round-tripped");
+
+  const auto * cpPool = dst.TryGetPool<Hal::HalKitingCheckpointComponent>();
+  ok &= Check(cpPool && ( cpPool->Size() == 1u ) && ( cpPool->Data()[0]._OrderIndex == 3u ), "Checkpoint round-tripped");
+
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 2. Omnidirectional 10.5 m/s Kiting, Jump Apex, Coyote, Buffer & Air Control
+// ----------------------------------------------------------------------------
+bool TestOmnidirectionalKitingAndAirControl()
+{
+  Hal::HalMovementConfig cfg;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  if ( !Check(physics.Initialize(Vec3(0.0f, -cfg._Gravity, 0.0f)), "PhysicsWorld::Initialize") )
+    return false;
+  MakeFlatFloor(physics);
+
+  Hal::HalPlayerController ctrl;
+  RTRT::Core::EntityHandle playerEnt;
+  if ( !Check(ctrl.SpawnPlayer(Vec3(0.0f, 0.05f, 0.0f), 0.0f, cfg, world, physics, playerEnt), "SpawnPlayer") )
+    return false;
+
+  // Settle on ground
+  Hal::HalMoveInput idle;
+  for ( int i = 0; i < 10; ++i )
+    ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+
+  bool ok = true;
+  auto measureDirSpeed = [&]( float iFwd, float iRight, const char * iLabel ) {
+    Hal::HalMoveInput in;
+    in._MoveForward = iFwd;
+    in._MoveRight   = iRight;
+    for ( int i = 0; i < 30; ++i )
+      ctrl.FixedTick(kFixedDt, in, cfg, world, physics, playerEnt);
+    const auto * p = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+    const bool match = p && ( std::fabs(p->_LastHorizontalSpeed - cfg._MaxGroundSpeed) <= 0.20f );
+    if ( !match && p )
+      std::cerr << "    " << iLabel << " speed = " << p->_LastHorizontalSpeed << std::endl;
+    ok &= Check(match, iLabel);
+
+    // Stop crisply
+    for ( int i = 0; i < 25; ++i )
+      ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+    const auto * pStop = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+    ok &= Check(pStop && ( pStop->_LastHorizontalSpeed < 0.1f ), "Crisp stop after release");
+  };
+
+  measureDirSpeed( 1.0f,  0.0f, "Forward speed == 10.5 m/s");
+  measureDirSpeed(-1.0f,  0.0f, "Backward speed == 10.5 m/s");
+  measureDirSpeed( 0.0f, -1.0f, "Left strafe speed == 10.5 m/s");
+  measureDirSpeed( 0.0f,  1.0f, "Right strafe speed == 10.5 m/s");
+
+  // Jump apex ~1.38 m
+  ctrl.RespawnPlayer(Vec3(0.0f, 0.05f, 0.0f), 0.0f, cfg, world, physics, playerEnt);
+  for ( int i = 0; i < 10; ++i )
+    ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+
+  float maxY = 0.0f;
+  bool jumped = false;
+  Hal::HalMoveInput jumpIn;
+  jumpIn._JumpPressed = true;
+  jumpIn._JumpHeld    = true;
+  ctrl.FixedTick(kFixedDt, jumpIn, cfg, world, physics, playerEnt, &jumped);
+  ok &= Check(jumped, "Jump launched");
+
+  for ( int i = 0; i < 60; ++i )
+  {
+    Hal::HalMoveInput airIn;
+    airIn._MoveRight = 1.0f; // 65% air control steer right while airborne
+    ctrl.FixedTick(kFixedDt, airIn, cfg, world, physics, playerEnt);
+    const auto * p = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+    if ( p )
+      maxY = std::max(maxY, p->_Position.y);
+  }
+  const auto * pAfterJump = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  ok &= Check(( maxY >= 1.25f ) && ( maxY <= 1.55f ), "Jump apex near ~1.38 m");
+  ok &= Check(pAfterJump && ( pAfterJump->_Position.x > 1.5f ), "65% mid-air strafe redirection");
+
+  // Coyote time jump after brief airborne ticks
+  auto * pMut = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  pMut->_Grounded    = false;
+  pMut->_CoyoteTimer = cfg._CoyoteTimeSec;
+  bool coyoteJumped = false;
+  ctrl.FixedTick(kFixedDt, jumpIn, cfg, world, physics, playerEnt, &coyoteJumped);
+  ok &= Check(coyoteJumped, "Coyote time allows delayed jump");
+
+  // Jump buffering prior to landing (0.10 m drop takes ~0.095 s < 0.12 s buffer window)
+  ctrl.RespawnPlayer(Vec3(0.0f, 0.10f, 0.0f), 0.0f, cfg, world, physics, playerEnt);
+  bool bufferedJumped = false;
+  for ( int i = 0; i < 12; ++i )
+  {
+    Hal::HalMoveInput bufIn;
+    bufIn._JumpPressed = ( i == 0 );
+    bool j = false;
+    ctrl.FixedTick(kFixedDt, bufIn, cfg, world, physics, playerEnt, &j);
+    if ( j )
+      bufferedJumped = true;
+  }
+  ok &= Check(bufferedJumped, "Jump buffer triggers on landing");
+
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 3. Movement Gym: Stairs (blind backward), Ramps, Steep Wall, Crouch & RocketJump
+// ----------------------------------------------------------------------------
+bool TestGymStairsRampsCrouchAndRocketJump()
+{
+  Hal::HalMovementConfig cfg;
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  if ( !Check(Hal::BuildMovementGymWorld(world, assets), "BuildMovementGymWorld") )
+    return false;
+
+  RTRT::Physics::PhysicsWorld physics;
+  if ( !Check(physics.Initialize(Vec3(0.0f, -cfg._Gravity, 0.0f)), "PhysicsWorld::Initialize") )
+    return false;
+  world.UpdateTransformHierarchy();
+  physics.SyncCollidersFromWorld(world, assets);
+
+  Hal::HalPlayerController ctrl;
+  RTRT::Core::EntityHandle playerEnt;
+  if ( !Check(ctrl.SpawnPlayer(Vec3(0.0f, 0.05f, 0.0f), 0.0f, cfg, world, physics, playerEnt), "SpawnPlayer") )
+    return false;
+
+  bool ok = true;
+
+  auto runBackpedal = [&]( const Vec3 & iStart, float iStartYawDeg, int iTicks ) -> Vec3 {
+    ctrl.RespawnPlayer(iStart, iStartYawDeg, cfg, world, physics, playerEnt);
+    Hal::HalMoveInput idle;
+    for ( int i = 0; i < 8; ++i )
+      ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+
+    Hal::HalMoveInput back;
+    back._MoveForward = -1.0f; // facing +Z (yaw 180) so backpedaling moves along -Z up the flight!
+    for ( int i = 0; i < iTicks; ++i )
+      ctrl.FixedTick(kFixedDt, back, cfg, world, physics, playerEnt);
+
+    return world.GetComponent<Hal::HalPlayerComponent>(playerEnt)->_Position;
+  };
+
+  // Stairs (all aligned rising along -Z to z = -22)
+  const Vec3 s015 = runBackpedal(Vec3(-24.0f, 0.05f, -14.2f), 180.0f, 80);
+  const Vec3 s030 = runBackpedal(Vec3(-19.5f, 0.05f, -15.0f), 180.0f, 80);
+  const Vec3 s044 = runBackpedal(Vec3(-15.0f, 0.05f, -15.2f), 180.0f, 55);
+  const Vec3 s055 = runBackpedal(Vec3(-10.5f, 0.05f, -15.5f), 180.0f, 80);
+
+  std::cout << "    stairs y: 0.15=" << s015.y << " 0.30=" << s030.y
+            << " 0.44=(" << s044.x << "," << s044.y << "," << s044.z << ")"
+            << " 0.55=" << s055.y << std::endl;
+  ok &= Check(s015.y > 2.2f, "Blind backpedal climbs 0.15 m stairs");
+  ok &= Check(s030.y > 2.2f, "Blind backpedal climbs 0.30 m stairs");
+  ok &= Check(s044.y > 2.4f, "Blind backpedal climbs 0.44 m stairs");
+  ok &= Check(s055.y < 1.2f, "0.55 m stairs block passive walk-up (>0.45 m limit)");
+
+  // Ramps (15°, 30°, 45° walkable, 52° blocked)
+  const Vec3 r15 = runBackpedal(Vec3(11.0f, 0.05f, -9.5f), 180.0f, 110);
+  const Vec3 r30 = runBackpedal(Vec3(16.0f, 0.05f, -15.5f), 180.0f, 80);
+  const Vec3 r45 = runBackpedal(Vec3(21.0f, 0.05f, -17.5f), 180.0f, 80);
+  const Vec3 r52 = runBackpedal(Vec3(26.0f, 0.05f, -18.2f), 180.0f, 80);
+
+  ok &= Check(r15.y > 2.8f, "Climbs 15 deg ramp");
+  ok &= Check(r30.y > 2.8f, "Climbs 30 deg ramp");
+  ok &= Check(r45.y > 2.8f, "Climbs 45 deg ramp");
+  ok &= Check(r52.y < 1.8f, "52 deg steep wall rejects walk-up (>46 deg limit)");
+
+  // Crouch vent (1.15 m clearance at x=24, z=9..19)
+  ctrl.RespawnPlayer(Vec3(24.0f, 0.05f, 7.5f), 180.0f, cfg, world, physics, playerEnt);
+  Hal::HalMoveInput crouchFwd;
+  crouchFwd._MoveForward = 1.0f;
+  crouchFwd._CrouchHeld  = true;
+  for ( int i = 0; i < 65; ++i )
+    ctrl.FixedTick(kFixedDt, crouchFwd, cfg, world, physics, playerEnt);
+
+  const auto * pInside = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  ok &= Check(pInside && pInside->_Position.z > 11.5f && pInside->_Position.z < 18.0f, "Crouched player enters 1.15 m vent");
+
+  // Attempt uncrouch inside vent — must stay crouched
+  Hal::HalMoveInput standIdle;
+  for ( int i = 0; i < 10; ++i )
+    ctrl.FixedTick(kFixedDt, standIdle, cfg, world, physics, playerEnt);
+  const auto * pBlocked = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  ok &= Check(pBlocked && pBlocked->_Crouched, "Uncrouch blocked inside 1.15 m vent");
+
+  // Exit vent and uncrouch
+  Hal::HalMoveInput standFwd;
+  standFwd._MoveForward = 1.0f;
+  for ( int i = 0; i < 120; ++i )
+    ctrl.FixedTick(kFixedDt, standFwd, cfg, world, physics, playerEnt);
+  const auto * pOut = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  ok &= Check(pOut && !pOut->_Crouched && pOut->_Position.z > 19.5f, "Uncrouches after exiting vent");
+
+  // 12 m drop landing (zero fall damage, drop telemetry recorded)
+  ctrl.RespawnPlayer(Vec3(-32.0f, 12.1f, 34.0f), 0.0f, cfg, world, physics, playerEnt);
+  Hal::HalMoveInput idle;
+  for ( int i = 0; i < 120; ++i )
+    ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+  const auto * pDrop = world.GetComponent<Hal::HalPlayerComponent>(playerEnt);
+  ok &= Check(pDrop && pDrop->_Grounded && ( pDrop->_MaxDropHeight > 11.0f ), "12 m drop lands safely and records telemetry");
+
+  // Rocket-jump vertical impulse > 3.2 m apex
+  ctrl.RespawnPlayer(Vec3(0.0f, 0.05f, -28.0f), 0.0f, cfg, world, physics, playerEnt);
+  for ( int i = 0; i < 10; ++i )
+    ctrl.FixedTick(kFixedDt, idle, cfg, world, physics, playerEnt);
+
+  float peakRj = 0.0f;
+  Hal::HalMoveInput rjIn;
+  rjIn._TestRocketJumpPressed = true;
+  for ( int i = 0; i < 90; ++i )
+  {
+    ctrl.FixedTick(kFixedDt, ( i == 0 ) ? rjIn : idle, cfg, world, physics, playerEnt);
+    peakRj = std::max(peakRj, world.GetComponent<Hal::HalPlayerComponent>(playerEnt)->_Position.y);
+  }
+  std::cout << "    rocket-jump peak y=" << peakRj << std::endl;
+  ok &= Check(peakRj > 3.2f, "Rocket-jump apex exceeds 3.2 m");
+
+  // Verify .world.json save/load round-trip excludes transient HalPlayer entity
+  std::string gymJson;
+  ok &= Check(RTRT::World::Serializer::SaveWorldToString(world, assets, gymJson), "Movement Gym SaveWorldToString");
+  RTRT::Assets::Registry rtAssets;
+  RTRT::World::EntityWorld rtWorld;
+  Hal::RegisterHalComponentPools(rtWorld);
+  ok &= Check(RTRT::World::Serializer::LoadWorldFromString(gymJson, rtWorld, rtAssets), "Movement Gym LoadWorldFromString");
+  ok &= Check(rtWorld.EntityCount() == ( world.EntityCount() - 1u ), "Transient HalPlayer excluded from world save");
+
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 4. Cleanroom Asset & License Compliance Audit
+// ----------------------------------------------------------------------------
+bool TestAssetLicenseAudit()
+{
+  namespace fs = std::filesystem;
+  const std::string assetsDirStr = Hal::ResolveHalPath("Assets");
+  std::error_code ec;
+  const fs::path assetsDir = fs::absolute(fs::path(assetsDirStr), ec).lexically_normal();
+  if ( !Check(!ec && fs::exists(assetsDir, ec), "HumorlessHal/Assets directory exists") )
+    return false;
+  const fs::path manifestPath = assetsDir / "CREDITS_LICENSES.json";
+
+  if ( !Check(fs::exists(manifestPath), "CREDITS_LICENSES.json exists") )
+    return false;
+
+  std::ifstream file(manifestPath);
+  if ( !Check(file.is_open(), "Open CREDITS_LICENSES.json") )
+    return false;
+
+  nlohmann::json manifest;
+  try
+  {
+    file >> manifest;
+  }
+  catch ( ... )
+  {
+    return Check(false, "Parse CREDITS_LICENSES.json");
+  }
+
+  std::unordered_set<std::string> disallowed;
+  if ( manifest.contains("disallowedLicenses") && manifest["disallowedLicenses"].is_array() )
+  {
+    for ( const auto & lic : manifest["disallowedLicenses"] )
+      disallowed.insert(lic.get<std::string>());
+  }
+
+  bool ok = true;
+  std::unordered_set<std::string> approvedPaths;
+  if ( manifest.contains("assets") && manifest["assets"].is_array() )
+  {
+    for ( const auto & entry : manifest["assets"] )
+    {
+      const std::string path    = entry.value("path", "");
+      const std::string license = entry.value("license", "");
+      ok &= Check(!path.empty() && !license.empty(), "Manifest entry has path and license");
+      ok &= Check(disallowed.find(license) == disallowed.end(), "Manifest license is allowed");
+      approvedPaths.insert(path);
+    }
+  }
+
+  for ( const auto & it : fs::recursive_directory_iterator(assetsDir, ec) )
+  {
+    if ( !it.is_regular_file(ec) )
+      continue;
+    const fs::path itemAbs = fs::absolute(it.path(), ec).lexically_normal();
+    const std::string rel = itemAbs.lexically_relative(assetsDir).generic_string();
+    if ( ec || rel.empty() || ( rel == "." ) )
+    {
+      std::cerr << "    Failed to compute relative path for: " << it.path().generic_string() << std::endl;
+      ok = false;
+      continue;
+    }
+    if ( rel == "CREDITS_LICENSES.json" )
+      continue;
+    const bool found = ( approvedPaths.find(rel) != approvedPaths.end() );
+    if ( !found )
+      std::cerr << "    Unlicensed file in HumorlessHal/Assets/: " << rel << std::endl;
+    ok &= Check(found, "Every asset in HumorlessHal/Assets/ has a manifest entry");
+  }
+
+  // Hard Quarantine Check: ensure no source file in HumorlessHal/ references legacy root Assets/ folders
+  const fs::path srcDir = assetsDir.parent_path() / "Source";
+  if ( fs::exists(srcDir, ec) )
+  {
+    for ( const auto & it : fs::recursive_directory_iterator(srcDir, ec) )
+    {
+      if ( !it.is_regular_file() )
+        continue;
+      std::ifstream sf(it.path());
+      std::string line;
+      while ( std::getline(sf, line) )
+      {
+        if ( line.find("#include") != std::string::npos )
+          continue;
+        const size_t firstNonWs = line.find_first_not_of(" \t");
+        if ( ( firstNonWs != std::string::npos ) && ( line.compare(firstNonWs, 2u, "//") == 0 ) )
+          continue;
+        const bool hasLegacyRef =
+          ( line.find("RTRT/Assets/") != std::string::npos ) ||
+          ( line.find("../Assets/") != std::string::npos ) ||
+          ( line.find("Assets/Scenes/") != std::string::npos ) ||
+          ( line.find("Assets/Models/") != std::string::npos );
+        if ( hasLegacyRef )
+          std::cerr << "    Quarantine violation in: " << it.path().generic_string() << " -> " << line << std::endl;
+        ok &= Check(!hasLegacyRef, "No HumorlessHal source file references legacy root Assets/");
+      }
+    }
+  }
+
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 5. Editor Viewport Picking (Greybox Brush + Empty Sky Miss)
+// ----------------------------------------------------------------------------
+bool TestEditorViewportPicking()
+{
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+
+  const auto boxEnt = world.CreateEntity("PickableBox");
+  world.GetTransform(boxEnt)->_LocalPos = Vec3(0.0f, 1.0f, -5.0f);
+  world.MarkTransformDirty(boxEnt);
+
+  RTRT::World::GreyboxBrushComponent brush;
+  brush._Shape        = RTRT::World::GreyboxShapeType::Box;
+  brush._Dimensions   = Vec3(2.0f, 2.0f, 2.0f);
+  brush._AutoCollider = false;
+  world.AddComponent<RTRT::World::GreyboxBrushComponent>(boxEnt, brush);
+  RTRT::Assets::GreyboxPrimitives::SyncEntityGreyboxBrush(world, assets, boxEnt);
+
+  const auto markerEnt = world.CreateEntity("PickableSpawn");
+  world.GetTransform(markerEnt)->_LocalPos = Vec3(4.0f, 1.0f, -5.0f);
+  world.MarkTransformDirty(markerEnt);
+  world.AddComponent<Hal::HalPlayerSpawnComponent>(markerEnt, Hal::HalPlayerSpawnComponent{});
+
+  world.UpdateTransformHierarchy();
+
+  const Vec3 camPos(0.0f, 1.0f, 0.0f);
+  const Vec3 camFwd(0.0f, 0.0f, -1.0f);
+  const Vec3 camUp(0.0f, 1.0f, 0.0f);
+  const Mat4x4 view = glm::lookAt(camPos, camPos + camFwd, camUp);
+  const Mat4x4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 1280.0f / 720.0f, 0.1f, 300.0f);
+
+  RTRT::Framework::SceneEditor editor;
+  const auto hitCenter = editor.PickEntityAtScreenPos(
+    world, assets, Vec2(640.0f, 360.0f), Vec2(0.0f), Vec2(1280.0f, 720.0f), view, proj, camPos, camFwd, false);
+  const auto hitSky = editor.PickEntityAtScreenPos(
+    world, assets, Vec2(20.0f, 20.0f), Vec2(0.0f), Vec2(1280.0f, 720.0f), view, proj, camPos, camFwd, false);
+
+  // Project markerEnt onto screen space to verify marker sphere picking
+  const Vec4 clipM = ( proj * view ) * Vec4(4.0f, 1.0f, -5.0f, 1.0f);
+  const Vec3 ndcM  = Vec3(clipM) / clipM.w;
+  const Vec2 screenM(( ndcM.x * 0.5f + 0.5f ) * 1280.0f, ( 0.5f - ndcM.y * 0.5f ) * 720.0f);
+  const auto hitMarker = editor.PickEntityAtScreenPos(
+    world, assets, screenM, Vec2(0.0f), Vec2(1280.0f, 720.0f), view, proj, camPos, camFwd, false);
+
+  bool ok = true;
+  ok &= Check(hitCenter == boxEnt, "Center ray picks Greybox box");
+  ok &= Check(!hitSky.IsValid(), "Corner sky ray returns invalid handle");
+  ok &= Check(hitMarker == markerEnt, "Ray picks non-renderable HalPlayerSpawn marker");
+  return ok;
+}
+
+} // namespace
+
+int main()
+{
+  RunTest("unit_hal_config_and_world_pool_persistence", TestConfigAndWorldPoolPersistence);
+  RunTest("unit_hal_omnidirectional_kiting_and_air_control", TestOmnidirectionalKitingAndAirControl);
+  RunTest("unit_hal_stairs_ramps_crouch_and_rocket_jump", TestGymStairsRampsCrouchAndRocketJump);
+  RunTest("unit_hal_asset_license_audit", TestAssetLicenseAudit);
+  RunTest("unit_hal_editor_viewport_picking", TestEditorViewportPicking);
+
+  std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
+  return ( gFailed == 0 ) ? 0 : 1;
+}

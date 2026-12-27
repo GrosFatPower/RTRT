@@ -25,6 +25,7 @@ class FlowField2D;
 namespace RTRT::Render
 {
 class DebugDrawPass;
+class GpuScene;
 }
 
 namespace RTRT::Framework
@@ -84,6 +85,31 @@ public:
 
   void RegisterCustomInspector( const std::string & iPoolName, CustomInspectorFn iFn );
 
+  Core::EntityHandle PickEntityAtScreenPos( const World::EntityWorld & iWorld,
+                                            const Assets::Registry & iAssets,
+                                            const Vec2 & iScreenPos,
+                                            const Vec2 & iViewportPos,
+                                            const Vec2 & iViewportSize,
+                                            const Mat4x4 & iViewMatrix,
+                                            const Mat4x4 & iProjMatrix,
+                                            const Vec3 & iCameraPos,
+                                            const Vec3 & iCameraForward,
+                                            bool iOrthographic = false ) const;
+
+  bool ProcessViewportPicking( const World::EntityWorld & iWorld,
+                               const Assets::Registry & iAssets,
+                               const Vec2 & iViewportPos,
+                               const Vec2 & iViewportSize,
+                               const Mat4x4 & iViewMatrix,
+                               const Mat4x4 & iProjMatrix,
+                               const Vec3 & iCameraPos,
+                               const Vec3 & iCameraForward,
+                               bool iOrthographic = false );
+
+  void CollectSelectedGpuInstances( const World::EntityWorld & iWorld,
+                                    const Render::GpuScene & iGpuScene,
+                                    std::vector<uint32_t> & oInstances ) const;
+
   void BindPhysicsWorld( Physics::PhysicsWorld * iPhysics ) noexcept { _PhysicsWorld = iPhysics; }
   void BindFlowField( AI::FlowField2D * iFlowField ) noexcept { _FlowField = iFlowField; }
   void EmitFlowFieldDebug( Render::DebugDrawPass & ioDebugDraw ) const;
@@ -107,6 +133,13 @@ public:
   bool GetShowHierarchy() const noexcept { return _ShowHierarchy; }
   bool GetShowInspector() const noexcept { return _ShowInspector; }
   bool GetShowGreyboxPalette() const noexcept { return _ShowGreyboxPalette; }
+
+  void SetWorldFilePath( const std::string & iPath ) { _WorldFilePath = iPath; }
+  const std::string & GetWorldFilePath() const noexcept { return _WorldFilePath; }
+
+  bool SaveCurrentWorld( const World::EntityWorld & iWorld, const Assets::Registry & iAssets );
+  bool SaveWorldAsDialog( const World::EntityWorld & iWorld, const Assets::Registry & iAssets );
+  bool OpenWorldDialog( World::EntityWorld & ioWorld, Assets::Registry & ioAssets );
 
   bool WasGizmoUsingLastFrame() const noexcept { return _GizmoWasUsing; }
 
@@ -135,6 +168,8 @@ private:
   bool               _ShowGreyboxPalette = false;
   bool               _GizmoEnabled       = true;
   bool               _GizmoWasUsing      = false;
+  bool               _LmbPickArmed       = false;
+  Vec2               _LmbPickPressPos    = Vec2(0.0f);
   GizmoOperation     _GizmoOp            = GizmoOperation::Translate;
   GizmoSpace         _GizmoSpace         = GizmoSpace::World;
   bool               _SnapEnabled        = false;

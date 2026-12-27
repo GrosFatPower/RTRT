@@ -308,6 +308,7 @@ add_subdirectory(Tools)
 add_subdirectory(Games/FpsGame)
 add_subdirectory(Games/TetrisGame)
 add_subdirectory(Apps/RenderLab)
+add_subdirectory(HumorlessHal)
 
 if(RTRT_BUILD_RENDER_REGRESSION_TESTS)
   add_subdirectory(Tests)
