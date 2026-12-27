@@ -1099,6 +1099,27 @@ void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
     });
 }
 
+bool GpuScene::ExecutePendingSkinningImmediate()
+{
+  if ( !_Initialized || !_Device || !_SkinningPipeline.IsValid() || _PendingSkinJobs.empty() )
+    return false;
+
+  if ( !_VertexBuffer.IsValid() || !_SkinVertexBuffer.IsValid() || !_BoneMatrixRing.Active().IsValid() )
+    return false;
+
+  Gpu::RenderGraph skinGraph;
+  skinGraph.ImportBuffer("MegaVertices", _VertexBuffer, Gpu::ResourceState::TransferDst);
+  RecordSkinningPasses(skinGraph);
+  skinGraph.Compile();
+
+  const bool ok = _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd ) {
+    skinGraph.Execute(*_Device, ioCmd, true);
+  });
+  if ( ok )
+    _PendingSkinJobs.clear();
+  return ok;
+}
+
 // ----------------------------------------------------------------------------
 // Accessors
 // ----------------------------------------------------------------------------

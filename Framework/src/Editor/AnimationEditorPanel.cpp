@@ -29,9 +29,64 @@ bool AnimationEditorPanel::Draw( bool & ioOpen,
 
   if ( ImGui::Begin("Animation Editor", &ioOpen) )
   {
-    World::AnimatorComponent     * anim = iSelectedEntity.IsValid() ? ioWorld.GetAnimator(iSelectedEntity) : nullptr;
-    World::SkinInstanceComponent * skin = iSelectedEntity.IsValid() ? ioWorld.GetSkinInstance(iSelectedEntity) : nullptr;
-    Assets::Skeleton             * skel = ( skin && skin->_Skeleton.IsValid() ) ? ioAssets.GetSkeleton(skin->_Skeleton) : nullptr;
+    Core::EntityHandle animEntity = iSelectedEntity;
+    World::AnimatorComponent * anim = animEntity.IsValid() ? ioWorld.GetAnimator(animEntity) : nullptr;
+
+    // Walk ancestors if user clicked a child mesh/joint of a rigged glTF root
+    if ( !anim && iSelectedEntity.IsValid() )
+    {
+      Core::EntityHandle walk = iSelectedEntity;
+      while ( walk.IsValid() )
+      {
+        if ( World::AnimatorComponent * ancestorAnim = ioWorld.GetAnimator(walk) )
+        {
+          animEntity = walk;
+          anim       = ancestorAnim;
+          break;
+        }
+        const World::TransformComponent * tr = ioWorld.GetTransform(walk);
+        walk = tr ? tr->_Parent : Core::EntityHandle::Invalid();
+      }
+    }
+
+    // Auto-target single scene animator when nothing is selected
+    if ( !anim && ( ioWorld.Animators().Size() == 1u ) )
+    {
+      animEntity = ioWorld.Animators().Handles().front();
+      anim       = ioWorld.GetAnimator(animEntity);
+    }
+
+    Core::EntityHandle skinEntity = iSelectedEntity;
+    World::SkinInstanceComponent * skin = skinEntity.IsValid() ? ioWorld.GetSkinInstance(skinEntity) : nullptr;
+    if ( !skin )
+    {
+      const Core::EntityHandle searchRoot = animEntity.IsValid() ? animEntity : iSelectedEntity;
+      if ( searchRoot.IsValid() )
+      {
+        std::vector<Core::EntityHandle> stack = { searchRoot };
+        while ( !stack.empty() && !skin )
+        {
+          const Core::EntityHandle cur = stack.back();
+          stack.pop_back();
+          if ( World::SkinInstanceComponent * curSkin = ioWorld.GetSkinInstance(cur) )
+          {
+            skinEntity = cur;
+            skin       = curSkin;
+            break;
+          }
+          const std::vector<Core::EntityHandle> children = ioWorld.GetChildren(cur);
+          for ( Core::EntityHandle child : children )
+            stack.push_back(child);
+        }
+      }
+      if ( !skin && !ioWorld.SkinInstances().Empty() )
+      {
+        skinEntity = ioWorld.SkinInstances().Handles().front();
+        skin       = ioWorld.GetSkinInstance(skinEntity);
+      }
+    }
+
+    Assets::Skeleton * skel = ( skin && skin->_Skeleton.IsValid() ) ? ioAssets.GetSkeleton(skin->_Skeleton) : nullptr;
 
     if ( !anim && !skel )
     {
@@ -44,14 +99,28 @@ bool AnimationEditorPanel::Draw( bool & ioOpen,
       if ( ImGui::CollapsingHeader("Timeline & Crossfade", ImGuiTreeNodeFlags_DefaultOpen) )
       {
         Assets::AnimationClip * clip = anim->_Clip.IsValid() ? ioAssets.GetAnimClip(anim->_Clip) : nullptr;
-        ImGui::Checkbox("Playing", &anim->_Playing);
+        if ( ImGui::Checkbox("Playing", &anim->_Playing) )
+        {
+          if ( anim->_Playing && anim->_Finished )
+          {
+            anim->_Time     = 0.0f;
+            anim->_Finished = false;
+            ioWorld.EvaluateAnimatorPose(animEntity, ioAssets, true);
+          }
+          modified = true;
+        }
         ImGui::SameLine();
         ImGui::Checkbox("Loop", &anim->_Loop);
         ImGui::DragFloat("Speed", &anim->_Speed, 0.05f, 0.0f, 4.0f);
 
         if ( clip && ( clip->_Duration > 1e-4f ) )
         {
-          ImGui::SliderFloat("Time (s)", &anim->_Time, 0.0f, clip->_Duration);
+          if ( ImGui::SliderFloat("Time (s)", &anim->_Time, 0.0f, clip->_Duration) )
+          {
+            anim->_Finished = false;
+            ioWorld.EvaluateAnimatorPose(animEntity, ioAssets, false);
+            modified = true;
+          }
           ImGui::TextDisabled("Active Clip: %s (%.2fs)", clip->_Name.c_str(), clip->_Duration);
         }
 
@@ -74,6 +143,7 @@ bool AnimationEditorPanel::Draw( bool & ioOpen,
           if ( ImGui::Button("Crossfade A -> B") )
           {
             anim->CrossfadeTo(clipHandles[static_cast<size_t>(_CrossfadeClipIdx)], _CrossfadeDuration, anim->_Loop, anim->_Speed);
+            ioWorld.EvaluateAnimatorPose(animEntity, ioAssets, _CrossfadeDuration <= 1e-4f);
             modified = true;
           }
         }
@@ -212,10 +282,28 @@ bool AnimationEditorPanel::DrawSocketGizmo( World::EntityWorld & ioWorld,
                                             const Vec2 & iViewportPos,
                                             const Vec2 & iViewportSize )
 {
-  if ( !_EnableSocketGizmo || ( _SelectedSocketIdx < 0 ) || !iSelectedEntity.IsValid() )
+  if ( !_EnableSocketGizmo || ( _SelectedSocketIdx < 0 ) )
     return false;
 
-  const World::SkinInstanceComponent * skin = ioWorld.GetSkinInstance(iSelectedEntity);
+  const World::SkinInstanceComponent * skin = iSelectedEntity.IsValid() ? ioWorld.GetSkinInstance(iSelectedEntity) : nullptr;
+  if ( !skin && iSelectedEntity.IsValid() )
+  {
+    std::vector<Core::EntityHandle> stack = { iSelectedEntity };
+    while ( !stack.empty() && !skin )
+    {
+      const Core::EntityHandle cur = stack.back();
+      stack.pop_back();
+      skin = ioWorld.GetSkinInstance(cur);
+      if ( !skin )
+      {
+        for ( Core::EntityHandle child : ioWorld.GetChildren(cur) )
+          stack.push_back(child);
+      }
+    }
+  }
+  if ( !skin && !ioWorld.SkinInstances().Empty() )
+    skin = ioWorld.GetSkinInstance(ioWorld.SkinInstances().Handles().front());
+
   if ( !skin || !skin->_Skeleton.IsValid() )
     return false;
 

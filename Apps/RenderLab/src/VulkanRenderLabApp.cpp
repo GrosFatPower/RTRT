@@ -317,6 +317,15 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
 
   // Full GpuScene + GpuAccelStruct upload (defer CPU Compute BVH when HW RT is active)
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
+  if ( _GpuScene.GetActiveSkinJobCount() > 0u )
+  {
+    _GpuScene.ExecutePendingSkinningImmediate();
+    _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
+  }
+  else
+  {
+    _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::FastBindPoseProxy);
+  }
   _Accel.Build(_GpuScene, nullptr, true);
 
   _NeedFullAccelBuild = false;
@@ -387,14 +396,40 @@ void VulkanRenderLabApp::SyncLoadedCameraAndLights()
       continue;
 
     const Mat4x4 m = t->_WorldMatrix;
-    Vec3 corners[8];
-    mesh->_LocalBounds.Corners(corners);
-    for ( int c = 0; c < 8; ++c )
+    const World::SkinInstanceComponent * skin = _World.GetSkinInstance(e);
+    if ( skin && !skin->_PosedVertices.empty() )
     {
-      const Vec3 wp = Vec3(m * Vec4(corners[c], 1.0f));
-      bMin = glm::min(bMin, wp);
-      bMax = glm::max(bMax, wp);
-      hasBounds = true;
+      Vec3 pMin( std::numeric_limits<float>::max());
+      Vec3 pMax(-std::numeric_limits<float>::max());
+      for ( const Vec3 & pv : skin->_PosedVertices )
+      {
+        pMin = glm::min(pMin, pv);
+        pMax = glm::max(pMax, pv);
+      }
+      AABB<Vec3> posedBox;
+      posedBox._Low  = pMin;
+      posedBox._High = pMax;
+      Vec3 corners[8];
+      posedBox.Corners(corners);
+      for ( int c = 0; c < 8; ++c )
+      {
+        const Vec3 wp = Vec3(m * Vec4(corners[c], 1.0f));
+        bMin = glm::min(bMin, wp);
+        bMax = glm::max(bMax, wp);
+        hasBounds = true;
+      }
+    }
+    else
+    {
+      Vec3 corners[8];
+      mesh->_LocalBounds.Corners(corners);
+      for ( int c = 0; c < 8; ++c )
+      {
+        const Vec3 wp = Vec3(m * Vec4(corners[c], 1.0f));
+        bMin = glm::min(bMin, wp);
+        bMax = glm::max(bMax, wp);
+        hasBounds = true;
+      }
     }
   }
 
@@ -509,6 +544,9 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
 
   if ( !_SoftScene )
   {
+    if ( !_World.SkinInstances().Empty() )
+      _World.UpdateSkinning(_Assets, true);
+
     _SoftScene = std::make_unique<Scene>();
     _SoftSettings = _LegacyLoadSettings;
     _SoftSettings._WindowResolution = Vec2i(static_cast<int>(iRenderW), static_cast<int>(iRenderH));
@@ -1056,6 +1094,8 @@ void VulkanRenderLabApp::ProcessViewportPicking(
   if ( _LmbPickArmed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) )
   {
     _LmbPickArmed = false;
+    if ( !_World.SkinInstances().Empty() )
+      _World.UpdateSkinning(_Assets, true);
     const Vec2 clickPos(io.MousePos.x, io.MousePos.y);
     const Core::EntityHandle picked = PickEntityAtScreenPos(clickPos, iViewportPos, iViewportSize);
     _EditorWorkspace.SceneEd().SetSelectedEntity(picked);
@@ -1178,11 +1218,23 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   if ( geomChanged || matChanged || envChanged || pkt._LightsDirty )
   {
     _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
+    const bool hasActiveSkinJobs = ( _GpuScene.GetActiveSkinJobCount() > 0u );
+    if ( hasActiveSkinJobs )
+    {
+      _GpuScene.ExecutePendingSkinningImmediate();
+      _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
+    }
+
     if ( !pkt._DirtyMeshes.empty() || _NeedFullAccelBuild )
     {
       _Accel.Build(_GpuScene, nullptr, true);
       _NeedFullAccelBuild = false;
       _NeedTlasUpdate     = false;
+    }
+    else if ( hasActiveSkinJobs )
+    {
+      _Accel.BuildExactSkinnedBlas(_GpuScene);
+      _NeedTlasUpdate = false;
     }
     else if ( geomChanged || _NeedTlasUpdate )
     {
@@ -1607,30 +1659,27 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     _Assets,
     _Particles.IsInitialized() ? &_Particles : nullptr,
     _LastDeltaTime);
-  if ( _ShowEditorPanels || _EditorWorkspace.SceneEd().GetShowGreyboxPalette() )
+  if ( edRes._WorldLoaded )
   {
-    if ( edRes._WorldLoaded )
+    SyncLoadedCameraAndLights();
+    if ( _SoftRasterizer )
     {
-      SyncLoadedCameraAndLights();
-      if ( _SoftRasterizer )
-      {
-        _SoftRasterizer->Done();
-        _SoftRasterizer.reset();
-      }
-      _SoftScene.reset();
-      _SoftExtractor.ResetLegacyMapping();
-      _NeedFullAccelBuild = true;
-      _SoftSceneDirty     = true;
-      _PathTracer.ResetAccumulation();
-      _OidnTriggeredAtCap = false;
+      _SoftRasterizer->Done();
+      _SoftRasterizer.reset();
     }
-    else if ( edRes._WorldModified || edRes._AssetsModified )
-    {
-      _NeedTlasUpdate = true;
-      _SoftSceneDirty = true;
-      _PathTracer.ResetAccumulation();
-      _OidnTriggeredAtCap = false;
-    }
+    _SoftScene.reset();
+    _SoftExtractor.ResetLegacyMapping();
+    _NeedFullAccelBuild = true;
+    _SoftSceneDirty     = true;
+    _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
+  }
+  else if ( edRes._WorldModified || edRes._AssetsModified )
+  {
+    _NeedTlasUpdate = true;
+    _SoftSceneDirty = true;
+    _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
   }
 
   // Gizmo mode modifiers: Default = Translate, Left Ctrl = Scale, Left Shift = Rotate

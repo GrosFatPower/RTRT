@@ -396,31 +396,12 @@ bool GpuAccelStruct::UpdateTlas( const GpuScene & iScene, std::string * oError )
   return true;
 }
 
-bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string * oError )
+bool GpuAccelStruct::BuildExactComputeSkinnedBlas( const GpuScene & iScene ) const
 {
-  if ( !_Initialized || !_Device )
-    return false;
-
   const auto & headers   = iScene.GetCpuMeshHeaders();
   const auto & instances = iScene.GetCpuInstances();
   const auto & indices   = iScene.GetCpuIndices();
-  if ( headers.empty() || instances.empty() )
-    return true;
 
-  if ( _MeshBlasRanges.size() != headers.size() )
-  {
-    if ( !Build(iScene, oError, false) )
-      return false;
-  }
-  else if ( _ComputeBlasDirty )
-  {
-    if ( !EnsureComputeBvh(iScene) )
-      return false;
-  }
-
-  _Device->WaitIdle();
-
-  // 1. Rebuild clean base Compute BLASes, then append per-skinned-instance posed Compute BLASes
   if ( !BuildComputeBlas(iScene) )
     return false;
 
@@ -510,24 +491,58 @@ bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string
   if ( !_CpuBlasTriIndices.empty() )
     UploadStorageBuffer(_BlasTriIndicesBuffer, _CpuBlasTriIndices.data(), _CpuBlasTriIndices.size() * sizeof(uint32_t));
 
-  if ( !BuildComputeTlas(iScene) )
+  return BuildComputeTlas(iScene);
+}
+
+bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string * oError )
+{
+  if ( !_Initialized || !_Device )
     return false;
+
+  const auto & headers   = iScene.GetCpuMeshHeaders();
+  const auto & instances = iScene.GetCpuInstances();
+  if ( headers.empty() || instances.empty() )
+    return true;
+
+  const bool hasHw = _Device->GetFeatures()._HasAccelerationStructure;
+  if ( _MeshBlasRanges.size() != headers.size() )
+  {
+    if ( !Build(iScene, oError, _ComputeBlasDirty && hasHw) )
+      return false;
+  }
+
+  _Device->WaitIdle();
+
+  // 1. Update Compute BVH immediately only when not deferred behind Hardware RT
+  if ( !( _ComputeBlasDirty && hasHw ) )
+  {
+    if ( !BuildExactComputeSkinnedBlas(iScene) )
+      return false;
+    _ComputeBlasDirty = false;
+  }
+  else
+  {
+    _InstanceExactComputeBlas.clear();
+  }
 
   // 2. Build exact per-skinned-instance Hardware RT BLASes directly on GPU from inst._VertexOffset
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
-  if ( _Device->GetFeatures()._HasAccelerationStructure && _Hw )
+  if ( hasHw && _Hw )
   {
     VkDevice vkDev = _Device->GetImpl()->_Device;
-    while ( _Hw->_BlasEntries.size() > headers.size() )
+    if ( _Hw->_InstanceExactBlasSlot.size() != instances.size() )
     {
-      HwImpl::HwBlasEntry & entry = _Hw->_BlasEntries.back();
-      if ( entry._Handle != VK_NULL_HANDLE )
-        vkDestroyAccelerationStructureKHR(vkDev, entry._Handle, nullptr);
-      if ( entry._Buffer.IsValid() )
-        _Device->DestroyBuffer(entry._Buffer);
-      _Hw->_BlasEntries.pop_back();
+      while ( _Hw->_BlasEntries.size() > headers.size() )
+      {
+        HwImpl::HwBlasEntry & entry = _Hw->_BlasEntries.back();
+        if ( entry._Handle != VK_NULL_HANDLE )
+          vkDestroyAccelerationStructureKHR(vkDev, entry._Handle, nullptr);
+        if ( entry._Buffer.IsValid() )
+          _Device->DestroyBuffer(entry._Buffer);
+        _Hw->_BlasEntries.pop_back();
+      }
+      _Hw->_InstanceExactBlasSlot.assign(instances.size(), UINT32_MAX);
     }
-    _Hw->_InstanceExactBlasSlot.assign(instances.size(), UINT32_MAX);
     _HasExactHwSkinnedBlas = false;
 
     const GpuSceneAddresses & addr = iScene.GetAddresses();
@@ -575,26 +590,42 @@ bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string
         &triCount,
         &sizeInfo);
 
-      Gpu::BufferDesc asBufDesc;
-      asBufDesc._Size        = sizeInfo.accelerationStructureSize;
-      asBufDesc._Usage       = Gpu::BufferUsage::AccelStructStorage | Gpu::BufferUsage::ShaderDeviceAddress;
-      asBufDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
-      Gpu::BufferHandle asBuf = _Device->CreateBuffer(asBufDesc);
-      if ( !asBuf.IsValid() )
-        continue;
-
-      const Gpu::GpuBufferRecord * asBufRec = _Device->GetImpl()->_Buffers.TryGet(asBuf);
-      VkAccelerationStructureCreateInfoKHR asCI = {};
-      asCI.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-      asCI.buffer = asBufRec->_Buffer;
-      asCI.size   = sizeInfo.accelerationStructureSize;
-      asCI.type   = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-
+      uint32_t slot = _Hw->_InstanceExactBlasSlot[instIdx];
       VkAccelerationStructureKHR blasHandle = VK_NULL_HANDLE;
-      if ( vkCreateAccelerationStructureKHR(vkDev, &asCI, nullptr, &blasHandle) != VK_SUCCESS )
+      bool reuseSlot = false;
+      if ( ( slot != UINT32_MAX ) && ( slot < _Hw->_BlasEntries.size() ) )
       {
-        _Device->DestroyBuffer(asBuf);
-        continue;
+        const Gpu::GpuBufferRecord * existingRec = _Device->GetImpl()->_Buffers.TryGet(_Hw->_BlasEntries[slot]._Buffer);
+        if ( existingRec && ( existingRec->_Size >= sizeInfo.accelerationStructureSize ) && ( _Hw->_BlasEntries[slot]._Handle != VK_NULL_HANDLE ) )
+        {
+          blasHandle = _Hw->_BlasEntries[slot]._Handle;
+          reuseSlot  = true;
+        }
+      }
+
+      Gpu::BufferHandle asBuf;
+      if ( !reuseSlot )
+      {
+        Gpu::BufferDesc asBufDesc;
+        asBufDesc._Size        = sizeInfo.accelerationStructureSize;
+        asBufDesc._Usage       = Gpu::BufferUsage::AccelStructStorage | Gpu::BufferUsage::ShaderDeviceAddress;
+        asBufDesc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+        asBuf = _Device->CreateBuffer(asBufDesc);
+        if ( !asBuf.IsValid() )
+          continue;
+
+        const Gpu::GpuBufferRecord * asBufRec = _Device->GetImpl()->_Buffers.TryGet(asBuf);
+        VkAccelerationStructureCreateInfoKHR asCI = {};
+        asCI.sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+        asCI.buffer = asBufRec->_Buffer;
+        asCI.size   = sizeInfo.accelerationStructureSize;
+        asCI.type   = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+
+        if ( vkCreateAccelerationStructureKHR(vkDev, &asCI, nullptr, &blasHandle) != VK_SUCCESS )
+        {
+          _Device->DestroyBuffer(asBuf);
+          continue;
+        }
       }
 
       Gpu::BufferDesc scratchDesc;
@@ -604,8 +635,11 @@ bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string
       Gpu::BufferHandle scratchBuf = _Device->CreateBuffer(scratchDesc);
       if ( !scratchBuf.IsValid() )
       {
-        vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
-        _Device->DestroyBuffer(asBuf);
+        if ( !reuseSlot )
+        {
+          vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
+          _Device->DestroyBuffer(asBuf);
+        }
         continue;
       }
 
@@ -624,22 +658,28 @@ bool GpuAccelStruct::BuildExactSkinnedBlas( const GpuScene & iScene, std::string
 
       if ( !ok )
       {
-        vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
-        _Device->DestroyBuffer(asBuf);
+        if ( !reuseSlot )
+        {
+          vkDestroyAccelerationStructureKHR(vkDev, blasHandle, nullptr);
+          _Device->DestroyBuffer(asBuf);
+        }
         continue;
       }
 
-      VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
-      addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
-      addrInfo.accelerationStructure = blasHandle;
+      if ( !reuseSlot )
+      {
+        VkAccelerationStructureDeviceAddressInfoKHR addrInfo = {};
+        addrInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+        addrInfo.accelerationStructure = blasHandle;
 
-      const uint32_t newSlot = static_cast<uint32_t>(_Hw->_BlasEntries.size());
-      HwImpl::HwBlasEntry entry;
-      entry._Handle        = blasHandle;
-      entry._Buffer        = asBuf;
-      entry._DeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
-      _Hw->_BlasEntries.push_back(entry);
-      _Hw->_InstanceExactBlasSlot[instIdx] = newSlot;
+        const uint32_t newSlot = static_cast<uint32_t>(_Hw->_BlasEntries.size());
+        HwImpl::HwBlasEntry entry;
+        entry._Handle        = blasHandle;
+        entry._Buffer        = asBuf;
+        entry._DeviceAddress = vkGetAccelerationStructureDeviceAddressKHR(vkDev, &addrInfo);
+        _Hw->_BlasEntries.push_back(entry);
+        _Hw->_InstanceExactBlasSlot[instIdx] = newSlot;
+      }
       _HasExactHwSkinnedBlas = true;
     }
 
@@ -660,8 +700,16 @@ bool GpuAccelStruct::EnsureComputeBvh( const GpuScene & iScene ) const
   if ( !_ComputeBlasDirty )
     return true;
 
-  if ( !BuildComputeBlas(iScene) || !BuildComputeTlas(iScene) )
-    return false;
+  if ( _SkinnedAccelMode == SkinnedAccelMode::ExactPosedBlas )
+  {
+    if ( !BuildExactComputeSkinnedBlas(iScene) )
+      return false;
+  }
+  else
+  {
+    if ( !BuildComputeBlas(iScene) || !BuildComputeTlas(iScene) )
+      return false;
+  }
 
   _ComputeBlasDirty = false;
   RefreshComputeAddresses();

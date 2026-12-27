@@ -17,7 +17,8 @@ void FindKeyframeInterval( const Assets::AnimSampler & iSampler,
                            float iTime,
                            size_t & oIdx0,
                            size_t & oIdx1,
-                           float & oT )
+                           float & oT,
+                           float & oDt )
 {
   const size_t count = iSampler._InputTimes.size();
   if ( count <= 1u )
@@ -25,6 +26,7 @@ void FindKeyframeInterval( const Assets::AnimSampler & iSampler,
     oIdx0 = 0u;
     oIdx1 = 0u;
     oT    = 0.0f;
+    oDt   = 0.0f;
     return;
   }
 
@@ -33,6 +35,7 @@ void FindKeyframeInterval( const Assets::AnimSampler & iSampler,
     oIdx0 = 0u;
     oIdx1 = 0u;
     oT    = 0.0f;
+    oDt   = 0.0f;
     return;
   }
 
@@ -41,17 +44,31 @@ void FindKeyframeInterval( const Assets::AnimSampler & iSampler,
     oIdx0 = count - 1u;
     oIdx1 = count - 1u;
     oT    = 0.0f;
+    oDt   = 0.0f;
     return;
   }
 
   auto upper = std::upper_bound(iSampler._InputTimes.begin(), iSampler._InputTimes.end(), iTime);
   oIdx1 = static_cast<size_t>(std::distance(iSampler._InputTimes.begin(), upper));
-  oIdx0 = ( oIdx1 > 0u ) ? ( oIdx1 - 1u ) : 0u;
+  if ( oIdx1 == 0u )
+    oIdx1 = 1u;
+  oIdx0 = oIdx1 - 1u;
 
   const float t0 = iSampler._InputTimes[oIdx0];
   const float t1 = iSampler._InputTimes[oIdx1];
-  const float dt = t1 - t0;
-  oT = ( dt > 1e-8f ) ? std::clamp(( iTime - t0 ) / dt, 0.0f, 1.0f) : 0.0f;
+  oDt = t1 - t0;
+  oT  = ( oDt > 1e-8f ) ? std::clamp(( iTime - t0 ) / oDt, 0.0f, 1.0f) : 0.0f;
+}
+
+Vec4 EvalCubicHermite( const Vec4 & iP0, const Vec4 & iM0, const Vec4 & iP1, const Vec4 & iM1, float iT, float iDt )
+{
+  const float t2  = iT * iT;
+  const float t3  = t2 * iT;
+  const float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+  const float h10 = t3 - 2.0f * t2 + iT;
+  const float h01 = -2.0f * t3 + 3.0f * t2;
+  const float h11 = t3 - t2;
+  return h00 * iP0 + ( h10 * iDt ) * iM0 + h01 * iP1 + ( h11 * iDt ) * iM1;
 }
 
 Vec3 SampleSamplerVec3( const Assets::AnimSampler & iSampler, float iTime )
@@ -59,23 +76,34 @@ Vec3 SampleSamplerVec3( const Assets::AnimSampler & iSampler, float iTime )
   if ( iSampler._InputTimes.empty() || iSampler._OutputValues.empty() )
     return Vec3(0.0f);
 
+  const size_t stride = ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation ) ? 3u : 1u;
+  const size_t offset = ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation ) ? 1u : 0u;
+
   size_t idx0 = 0u;
   size_t idx1 = 0u;
-  float t = 0.0f;
-  FindKeyframeInterval(iSampler, iTime, idx0, idx1, t);
+  float t  = 0.0f;
+  float dt = 0.0f;
+  FindKeyframeInterval(iSampler, iTime, idx0, idx1, t, dt);
 
-  if ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation )
-  {
-    const size_t v0Idx = std::min(idx0 * 3u + 1u, iSampler._OutputValues.size() - 1u);
-    const size_t v1Idx = std::min(idx1 * 3u + 1u, iSampler._OutputValues.size() - 1u);
-    return glm::mix(Vec3(iSampler._OutputValues[v0Idx]), Vec3(iSampler._OutputValues[v1Idx]), t);
-  }
-
-  const size_t v0Idx = std::min(idx0, iSampler._OutputValues.size() - 1u);
-  const size_t v1Idx = std::min(idx1, iSampler._OutputValues.size() - 1u);
+  const size_t v0Idx = std::min(idx0 * stride + offset, iSampler._OutputValues.size() - 1u);
   if ( ( Assets::AnimInterpolation::Step == iSampler._Interpolation ) || ( idx0 == idx1 ) )
     return Vec3(iSampler._OutputValues[v0Idx]);
 
+  if ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation )
+  {
+    const size_t base0 = idx0 * 3u;
+    const size_t base1 = idx1 * 3u;
+    if ( base1 + 2u < iSampler._OutputValues.size() )
+    {
+      const Vec4 & p0 = iSampler._OutputValues[base0 + 1u];
+      const Vec4 & b0 = iSampler._OutputValues[base0 + 2u];
+      const Vec4 & a1 = iSampler._OutputValues[base1 + 0u];
+      const Vec4 & p1 = iSampler._OutputValues[base1 + 1u];
+      return Vec3(EvalCubicHermite(p0, b0, p1, a1, t, dt));
+    }
+  }
+
+  const size_t v1Idx = std::min(idx1 * stride + offset, iSampler._OutputValues.size() - 1u);
   return glm::mix(Vec3(iSampler._OutputValues[v0Idx]), Vec3(iSampler._OutputValues[v1Idx]), t);
 }
 
@@ -84,20 +112,40 @@ Vec4 SampleSamplerQuat( const Assets::AnimSampler & iSampler, float iTime )
   if ( iSampler._InputTimes.empty() || iSampler._OutputValues.empty() )
     return Vec4(0.0f, 0.0f, 0.0f, 1.0f);
 
-  size_t idx0 = 0u;
-  size_t idx1 = 0u;
-  float t = 0.0f;
-  FindKeyframeInterval(iSampler, iTime, idx0, idx1, t);
-
   const size_t stride = ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation ) ? 3u : 1u;
   const size_t offset = ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation ) ? 1u : 0u;
-  const size_t v0Idx  = std::min(idx0 * stride + offset, iSampler._OutputValues.size() - 1u);
-  const size_t v1Idx  = std::min(idx1 * stride + offset, iSampler._OutputValues.size() - 1u);
 
+  size_t idx0 = 0u;
+  size_t idx1 = 0u;
+  float t  = 0.0f;
+  float dt = 0.0f;
+  FindKeyframeInterval(iSampler, iTime, idx0, idx1, t, dt);
+
+  const size_t v0Idx = std::min(idx0 * stride + offset, iSampler._OutputValues.size() - 1u);
   const Vec4 a = iSampler._OutputValues[v0Idx];
   if ( ( Assets::AnimInterpolation::Step == iSampler._Interpolation ) || ( idx0 == idx1 ) )
-    return a;
+  {
+    const float len = glm::length(a);
+    return ( len > 1e-8f ) ? ( a / len ) : Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+  }
 
+  if ( Assets::AnimInterpolation::CubicSpline == iSampler._Interpolation )
+  {
+    const size_t base0 = idx0 * 3u;
+    const size_t base1 = idx1 * 3u;
+    if ( base1 + 2u < iSampler._OutputValues.size() )
+    {
+      const Vec4 & p0 = iSampler._OutputValues[base0 + 1u];
+      const Vec4 & b0 = iSampler._OutputValues[base0 + 2u];
+      const Vec4 & a1 = iSampler._OutputValues[base1 + 0u];
+      const Vec4 & p1 = iSampler._OutputValues[base1 + 1u];
+      const Vec4 q    = EvalCubicHermite(p0, b0, p1, a1, t, dt);
+      const float len = glm::length(q);
+      return ( len > 1e-8f ) ? ( q / len ) : Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+  }
+
+  const size_t v1Idx = std::min(idx1 * stride + offset, iSampler._OutputValues.size() - 1u);
   const Vec4 b = iSampler._OutputValues[v1Idx];
   const glm::quat qa = glm::normalize(glm::quat(a.w, a.x, a.y, a.z));
   const glm::quat qb = glm::normalize(glm::quat(b.w, b.x, b.y, b.z));
@@ -856,8 +904,45 @@ void EntityWorld::AdvanceAnimatorClockAndEvents( Core::EntityHandle iEntity,
 }
 
 // ----------------------------------------------------------------------------
-// UpdateAnimations / UpdateAnimationsLod
+// EvaluateAnimatorPose / UpdateAnimations / UpdateAnimationsLod
 // ----------------------------------------------------------------------------
+void EntityWorld::EvaluateAnimatorPose( Core::EntityHandle iEntity,
+                                        const Assets::Registry & iAssets,
+                                        bool iResetToRestPose )
+{
+  AnimatorComponent * animator = _Animators.TryGet(iEntity);
+  if ( !animator || !animator->_Clip.IsValid() )
+    return;
+
+  const Assets::AnimationClip * clip = iAssets.GetAnimClip(animator->_Clip);
+  if ( !clip )
+    return;
+
+  if ( iResetToRestPose && ( animator->_TargetRestPoses.size() == animator->_TargetEntities.size() ) )
+  {
+    for ( size_t n = 0u; n < animator->_TargetEntities.size(); ++n )
+    {
+      const Core::EntityHandle target = animator->_TargetEntities[n];
+      if ( !target.IsValid() || ( target == iEntity ) )
+        continue;
+      if ( TransformComponent * tr = _Transforms.TryGet(target) )
+      {
+        const AnimTargetRestPose & rest = animator->_TargetRestPoses[n];
+        tr->_LocalPos   = rest._LocalPos;
+        tr->_LocalRot   = rest._LocalRot;
+        tr->_LocalScale = rest._LocalScale;
+        MarkTransformDirty(target);
+      }
+    }
+  }
+
+  const Assets::AnimationClip * prevClip = animator->IsCrossfading() ? iAssets.GetAnimClip(animator->_PrevClip) : nullptr;
+  const float blendAlpha = ( prevClip && ( animator->_BlendDuration > 1e-5f ) )
+    ? std::clamp(animator->_BlendElapsed / animator->_BlendDuration, 0.0f, 1.0f)
+    : 1.0f;
+  EvaluateBlendedAnimatorPose(*animator, *clip, prevClip, blendAlpha);
+}
+
 void EntityWorld::UpdateAnimations( float iDeltaTime, const Assets::Registry & iAssets )
 {
   const auto & handles = _Animators.Handles();
@@ -1109,6 +1194,19 @@ void EntityWorld::UpdateTransformHierarchyInterpolated( float iAlpha )
 // ----------------------------------------------------------------------------
 void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComputeCpuVertices )
 {
+  auto matNearEqual = []( const Mat4x4 & iA, const Mat4x4 & iB ) -> bool
+  {
+    for ( int c = 0; c < 4; ++c )
+    {
+      for ( int r = 0; r < 4; ++r )
+      {
+        if ( std::fabs(iA[c][r] - iB[c][r]) > 1e-6f )
+          return false;
+      }
+    }
+    return true;
+  };
+
   const auto & skinHandles = _SkinInstances.Handles();
   auto       & skinData    = _SkinInstances.Data();
 
@@ -1119,26 +1217,47 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
 
     const Assets::Skeleton * skeleton = iAssets.GetSkeleton(skin._Skeleton);
     if ( !skeleton )
+    {
+      // Support manually authored _JointMatrices without a Skeleton asset (e.g. unit tests)
+      if ( skin._SkinningDirty )
+      {
+        skin._SkinningDirty    = false;
+        skin._CpuVerticesDirty = true;
+        _DirtyRenderables.insert(entity);
+      }
       continue;
+    }
 
     Mat4x4 invOwnerWorld(1.0f);
     if ( const TransformComponent * ownerTransform = _Transforms.TryGet(entity) )
       invOwnerWorld = glm::inverse(ownerTransform->_WorldMatrix);
 
     const size_t jointCount = std::min(skin._JointEntities.size(), skeleton->_InverseBindMatrices.size());
-    skin._JointMatrices.resize(jointCount, Mat4x4(1.0f));
+    bool jointsChanged = skin._SkinningDirty || ( skin._JointMatrices.size() != jointCount );
+    if ( skin._JointMatrices.size() != jointCount )
+      skin._JointMatrices.resize(jointCount, Mat4x4(1.0f));
+
     for ( size_t j = 0; j < jointCount; ++j )
     {
       Mat4x4 jointWorld(1.0f);
       if ( const TransformComponent * jt = _Transforms.TryGet(skin._JointEntities[j]) )
         jointWorld = jt->_WorldMatrix;
-      skin._JointMatrices[j] = invOwnerWorld * jointWorld * skeleton->_InverseBindMatrices[j];
+      const Mat4x4 newMat = invOwnerWorld * jointWorld * skeleton->_InverseBindMatrices[j];
+      if ( !jointsChanged && !matNearEqual(skin._JointMatrices[j], newMat) )
+        jointsChanged = true;
+      skin._JointMatrices[j] = newMat;
     }
+
+    if ( jointsChanged )
+      skin._CpuVerticesDirty = true;
 
     if ( !iComputeCpuVertices )
     {
-      skin._SkinningDirty = false;
-      _DirtyRenderables.insert(entity);
+      if ( jointsChanged || skin._SkinningDirty )
+      {
+        skin._SkinningDirty = false;
+        _DirtyRenderables.insert(entity);
+      }
       continue;
     }
 
@@ -1151,6 +1270,13 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
       continue;
 
     const size_t vtxCount = mesh->_Vertices.size();
+    const bool needCpuEval = jointsChanged
+      || skin._SkinningDirty
+      || skin._CpuVerticesDirty
+      || ( skin._PosedVertices.size() != vtxCount );
+    if ( !needCpuEval )
+      continue;
+
     skin._PosedVertices.resize(vtxCount);
     const bool hasNormals = ( mesh->_Normals.size() == vtxCount );
     if ( hasNormals )
@@ -1175,20 +1301,25 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
       }
       if ( totalWeight <= 1e-6f )
         skinMat = Mat4x4(1.0f);
+      else if ( std::fabs(totalWeight - 1.0f) > 1e-4f )
+        skinMat /= totalWeight;
 
       const Vec4 pos = skinMat * Vec4(mesh->_Vertices[v], 1.0f);
       skin._PosedVertices[v] = Vec3(pos);
 
       if ( hasNormals )
       {
-        const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(skinMat)));
-        const Vec3   n         = normalMat * mesh->_Normals[v];
-        const float  len       = glm::length(n);
-        skin._PosedNormals[v]  = ( len > 1e-6f ) ? ( n / len ) : mesh->_Normals[v];
+        const glm::mat3 m3(skinMat);
+        const float det = glm::determinant(m3);
+        const glm::mat3 normalMat = ( std::fabs(det) > 1e-8f ) ? glm::transpose(glm::inverse(m3)) : m3;
+        const Vec3   n            = normalMat * mesh->_Normals[v];
+        const float  len          = glm::length(n);
+        skin._PosedNormals[v]     = ( len > 1e-6f ) ? ( n / len ) : mesh->_Normals[v];
       }
     }
 
-    skin._SkinningDirty = false;
+    skin._SkinningDirty    = false;
+    skin._CpuVerticesDirty = false;
     _DirtyRenderables.insert(entity);
   }
 }

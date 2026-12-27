@@ -81,6 +81,7 @@ public:
   Mat4x4 _LocalTransform     = Mat4x4(1.0f);
   Mat4x4 _GlobalTransform    = Mat4x4(1.0f);
 
+  int              _SkinIndex = -1;
   std::vector<int> _MeshInstanceIndices;
 
   Mat4x4 ComputeLocalTransform() const;

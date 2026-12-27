@@ -243,6 +243,56 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
       e["renderable"]     = std::move(r);
     }
 
+    if ( const SkinInstanceComponent * skin = iWorld.GetSkinInstance(entity) )
+    {
+      Json sj;
+      if ( const Assets::Skeleton * skel = iAssets.GetSkeleton(skin->_Skeleton) )
+        sj["skeletonKey"] = skel->_Name;
+      Json jointGuids = Json::array();
+      for ( Core::EntityHandle je : skin->_JointEntities )
+      {
+        const TagComponent * jTag = je.IsValid() ? iWorld.GetTag(je) : nullptr;
+        jointGuids.push_back(jTag ? jTag->_Guid : static_cast<uint64_t>(0u));
+      }
+      sj["jointGuids"]  = std::move(jointGuids);
+      e["skinInstance"] = std::move(sj);
+    }
+
+    if ( const AnimatorComponent * anim = iWorld.GetAnimator(entity) )
+    {
+      Json aj;
+      if ( const Assets::AnimationClip * clip = iAssets.GetAnimClip(anim->_Clip) )
+        aj["clipKey"] = clip->_Name;
+      aj["time"]     = anim->_Time;
+      aj["speed"]    = anim->_Speed;
+      aj["playing"]  = anim->_Playing;
+      aj["loop"]     = anim->_Loop;
+      aj["finished"] = anim->_Finished;
+
+      Json targetGuids = Json::array();
+      for ( Core::EntityHandle te : anim->_TargetEntities )
+      {
+        const TagComponent * tTag = te.IsValid() ? iWorld.GetTag(te) : nullptr;
+        targetGuids.push_back(tTag ? tTag->_Guid : static_cast<uint64_t>(0u));
+      }
+      aj["targetGuids"] = std::move(targetGuids);
+
+      if ( !anim->_TargetRestPoses.empty() )
+      {
+        Json restArr = Json::array();
+        for ( const AnimTargetRestPose & rp : anim->_TargetRestPoses )
+        {
+          restArr.push_back({
+            { "pos",   Vec3ToJson(rp._LocalPos)   },
+            { "rot",   Vec4ToJson(rp._LocalRot)   },
+            { "scale", Vec3ToJson(rp._LocalScale) }
+          });
+        }
+        aj["targetRestPoses"] = std::move(restArr);
+      }
+      e["animator"] = std::move(aj);
+    }
+
     if ( const LightComponent * light = iWorld.GetLight(entity) )
     {
       e["light"] = {
@@ -481,8 +531,24 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
   }
 
   // Pass 1: Create all entities and populate components
+  struct PendingSkinLink
+  {
+    Core::EntityHandle    _Entity;
+    Core::SkeletonHandle  _Skeleton;
+    std::vector<uint64_t> _JointGuids;
+  };
+
+  struct PendingAnimatorLink
+  {
+    Core::EntityHandle              _Entity;
+    AnimatorComponent               _Animator;
+    std::vector<uint64_t>           _TargetGuids;
+  };
+
   std::unordered_map<uint64_t, Core::EntityHandle> guidToEntity;
   std::vector<std::pair<Core::EntityHandle, uint64_t>> pendingParents;
+  std::vector<PendingSkinLink> pendingSkins;
+  std::vector<PendingAnimatorLink> pendingAnimators;
   Core::EntityHandle firstRoot = Core::EntityHandle::Invalid();
   uint64_t maxRestoredGuid = 0u;
 
@@ -537,6 +603,83 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       rend._RayTraceMask   = rj.value("rayTraceMask", 0xFFu);
       rend._LayerMask      = rj.value("layerMask", 0xFFFFFFFFu);
       ioWorld.AddRenderable(entity, rend);
+    }
+
+    if ( ej.contains("skinInstance") && ej["skinInstance"].is_object() )
+    {
+      const Json & sj = ej["skinInstance"];
+      PendingSkinLink link;
+      link._Entity = entity;
+      const std::string skelKey = sj.value("skeletonKey", "");
+      if ( !skelKey.empty() )
+      {
+        link._Skeleton = ioAssets.FindSkeleton(skelKey);
+        if ( !link._Skeleton.IsValid() )
+        {
+          for ( Core::SkeletonHandle sh : ioAssets.SkeletonHandles() )
+          {
+            const Assets::Skeleton * sk = ioAssets.GetSkeleton(sh);
+            if ( sk && ( sk->_Name == skelKey ) )
+            {
+              link._Skeleton = sh;
+              break;
+            }
+          }
+        }
+      }
+      if ( sj.contains("jointGuids") && sj["jointGuids"].is_array() )
+      {
+        for ( const Json & jg : sj["jointGuids"] )
+          link._JointGuids.push_back(jg.get<uint64_t>());
+      }
+      pendingSkins.push_back(std::move(link));
+    }
+
+    if ( ej.contains("animator") && ej["animator"].is_object() )
+    {
+      const Json & aj = ej["animator"];
+      PendingAnimatorLink link;
+      link._Entity = entity;
+      const std::string clipKey = aj.value("clipKey", "");
+      if ( !clipKey.empty() )
+      {
+        link._Animator._Clip = ioAssets.FindAnimClip(clipKey);
+        if ( !link._Animator._Clip.IsValid() )
+        {
+          for ( Core::AnimClipHandle ch : ioAssets.AnimClipHandles() )
+          {
+            const Assets::AnimationClip * cl = ioAssets.GetAnimClip(ch);
+            if ( cl && ( cl->_Name == clipKey ) )
+            {
+              link._Animator._Clip = ch;
+              break;
+            }
+          }
+        }
+      }
+      link._Animator._Time     = aj.value("time", 0.0f);
+      link._Animator._Speed    = aj.value("speed", 1.0f);
+      link._Animator._Playing  = aj.value("playing", false);
+      link._Animator._Loop     = aj.value("loop", true);
+      link._Animator._Finished = aj.value("finished", false);
+
+      if ( aj.contains("targetGuids") && aj["targetGuids"].is_array() )
+      {
+        for ( const Json & tg : aj["targetGuids"] )
+          link._TargetGuids.push_back(tg.get<uint64_t>());
+      }
+      if ( aj.contains("targetRestPoses") && aj["targetRestPoses"].is_array() )
+      {
+        for ( const Json & rj : aj["targetRestPoses"] )
+        {
+          AnimTargetRestPose rp;
+          rp._LocalPos   = JsonToVec3(rj.value("pos", Json{}), rp._LocalPos);
+          rp._LocalRot   = JsonToVec4(rj.value("rot", Json{}), rp._LocalRot);
+          rp._LocalScale = JsonToVec3(rj.value("scale", Json{}), rp._LocalScale);
+          link._Animator._TargetRestPoses.push_back(rp);
+        }
+      }
+      pendingAnimators.push_back(std::move(link));
     }
 
     if ( ej.contains("light") && ej["light"].is_object() )
@@ -696,7 +839,34 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
   if ( iIsPrefab && firstRoot.IsValid() && iParentOverride.IsValid() )
     ioWorld.SetParent(firstRoot, iParentOverride);
 
+  // Pass 3: Wire SkinInstanceComponent joint handles & AnimatorComponent target handles
+  for ( const PendingSkinLink & link : pendingSkins )
+  {
+    SkinInstanceComponent skin;
+    skin._Skeleton = link._Skeleton;
+    skin._JointEntities.reserve(link._JointGuids.size());
+    for ( uint64_t jGuid : link._JointGuids )
+    {
+      auto it = guidToEntity.find(jGuid);
+      skin._JointEntities.push_back(( it != guidToEntity.end() ) ? it->second : Core::EntityHandle::Invalid());
+    }
+    ioWorld.AddSkinInstance(link._Entity, std::move(skin));
+  }
+
+  for ( PendingAnimatorLink & link : pendingAnimators )
+  {
+    link._Animator._TargetEntities.reserve(link._TargetGuids.size());
+    for ( uint64_t tGuid : link._TargetGuids )
+    {
+      auto it = guidToEntity.find(tGuid);
+      link._Animator._TargetEntities.push_back(( it != guidToEntity.end() ) ? it->second : Core::EntityHandle::Invalid());
+    }
+    ioWorld.AddAnimator(link._Entity, std::move(link._Animator));
+  }
+
   ioWorld.UpdateTransformHierarchy();
+  if ( !ioWorld.SkinInstances().Empty() )
+    ioWorld.UpdateSkinning(ioAssets, false);
   return firstRoot;
 }
 

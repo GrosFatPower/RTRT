@@ -1,12 +1,15 @@
 #include "Unit/GpuSceneTests.h"
 
+#include "RTRT/Assets/Loader.h"
 #include "RTRT/Assets/Registry.h"
 #include "RTRT/Gpu/Device.h"
 #include "RTRT/Gpu/RenderGraph.h"
 #include "RTRT/Gpu/SlangCompiler.h"
 #include "RTRT/Render/Extractor.h"
+#include "RTRT/Render/GpuAccelStruct.h"
 #include "RTRT/Render/GpuScene.h"
 #include "RTRT/World/EntityWorld.h"
+#include "PathUtils.h"
 
 #include <cmath>
 #include <iostream>
@@ -302,6 +305,85 @@ bool TestGpuSceneComputeSkinning()
               << vertsB[0]._PosX << ", " << vertsB[0]._PosY << ", " << vertsB[0]._PosZ
               << ") norm=(" << vertsB[0]._NormX << ", " << vertsB[0]._NormY << ", " << vertsB[0]._NormZ << ")" << std::endl;
     return false;
+  }
+
+  // Verify end-to-end GPU skinning + exact posed BLAS update on an-animated-cat/scene.gltf
+  {
+    gpuScene.ClearScene();
+    Assets::Registry catAssets;
+    World::EntityWorld catWorld;
+    Render::Extractor catExtractor;
+    RenderSettings catSettings;
+    if ( !Assets::Loader::LoadScene(PathUtils::GetAssetPath("an-animated-cat/scene.gltf"), catWorld, catAssets, catSettings) )
+    {
+      std::cerr << "Unit test failed: GpuScene cat load failed." << std::endl;
+      return false;
+    }
+
+    Render::FramePacket catPkt0;
+    catExtractor.Extract(catWorld, catAssets, catPkt0);
+    if ( !gpuScene.SyncFromFramePacket(catPkt0, catAssets, &catWorld)
+      || ( gpuScene.GetActiveSkinJobCount() == 0u )
+      || !gpuScene.ExecutePendingSkinningImmediate() )
+    {
+      std::cerr << "Unit test failed: GpuScene initial cat skinning dispatch failed." << std::endl;
+      return false;
+    }
+
+    Render::GpuAccelStruct catAccel;
+    if ( !catAccel.Initialize(device, &err) )
+      return false;
+    catAccel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
+    if ( !catAccel.Build(gpuScene, &err, true) )
+    {
+      std::cerr << "Unit test failed: GpuAccelStruct initial cat ExactPosedBlas build failed: " << err << std::endl;
+      return false;
+    }
+
+    const Core::EntityHandle catSkinEnt = catWorld.SkinInstances().Handles().front();
+    const uint32_t catVtxOff = gpuScene.GetInstanceVertexOffset(catSkinEnt);
+    const uint32_t catVtxCap = gpuScene.GetInstanceSkinnedVertexCapacity(catSkinEnt);
+    if ( ( catVtxOff == 0xFFFFFFFFu ) || ( catVtxCap == 0u ) )
+      return false;
+
+    std::vector<Render::GpuVertex> gpuVertsT0(catVtxCap);
+    if ( !device.ReadbackBuffer(gpuScene.GetVertexBuffer(), gpuVertsT0.data(), catVtxCap * sizeof(Render::GpuVertex), catVtxOff * sizeof(Render::GpuVertex)) )
+      return false;
+
+    // Step animation forward by 0.35s, dispatch immediate GPU skinning + in-place posed BLAS rebuild
+    catWorld.UpdateAnimations(0.35f, catAssets);
+    catWorld.UpdateTransformHierarchy();
+    catWorld.UpdateSkinning(catAssets, false);
+
+    Render::FramePacket catPkt1;
+    catExtractor.Extract(catWorld, catAssets, catPkt1);
+    if ( !gpuScene.SyncFromFramePacket(catPkt1, catAssets, &catWorld)
+      || !gpuScene.ExecutePendingSkinningImmediate()
+      || !catAccel.BuildExactSkinnedBlas(gpuScene, &err)
+      || !catAccel.EnsureComputeBvh(gpuScene) )
+    {
+      std::cerr << "Unit test failed: GpuAccelStruct animated cat BuildExactSkinnedBlas / EnsureComputeBvh failed: " << err << std::endl;
+      return false;
+    }
+
+    std::vector<Render::GpuVertex> gpuVertsT1(catVtxCap);
+    if ( !device.ReadbackBuffer(gpuScene.GetVertexBuffer(), gpuVertsT1.data(), catVtxCap * sizeof(Render::GpuVertex), catVtxOff * sizeof(Render::GpuVertex)) )
+      return false;
+
+    float maxGpuDelta = 0.0f;
+    for ( uint32_t v = 0u; v < catVtxCap; ++v )
+    {
+      const Vec3 p0(gpuVertsT0[v]._PosX, gpuVertsT0[v]._PosY, gpuVertsT0[v]._PosZ);
+      const Vec3 p1(gpuVertsT1[v]._PosX, gpuVertsT1[v]._PosY, gpuVertsT1[v]._PosZ);
+      maxGpuDelta = std::max(maxGpuDelta, glm::length(p1 - p0));
+    }
+    catAccel.Shutdown();
+
+    if ( maxGpuDelta < 1e-2f )
+    {
+      std::cerr << "Unit test failed: GPU-skinned cat vertices did not animate (maxGpuDelta=" << maxGpuDelta << ")." << std::endl;
+      return false;
+    }
   }
 
   gpuScene.Shutdown();

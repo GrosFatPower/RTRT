@@ -141,6 +141,7 @@ private:
   };
 
   bool BuildComputeBlas( const GpuScene & iScene ) const;
+  bool BuildExactComputeSkinnedBlas( const GpuScene & iScene ) const;
   bool BuildComputeTlas( const GpuScene & iScene ) const;
   bool BuildHwBlas( const GpuScene & iScene, std::string * oError );
   bool BuildHwTlas( const GpuScene & iScene, std::string * oError );

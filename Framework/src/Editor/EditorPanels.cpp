@@ -780,13 +780,29 @@ EditorPanelFlags EditorPanels::DrawAnimationPanel(
     return flags;
   }
 
+  bool anyPlaying = false;
+  for ( Core::EntityHandle e : animHandles )
+  {
+    if ( const World::AnimatorComponent * a = ioWorld.GetAnimator(e) )
+      anyPlaying = anyPlaying || a->_Playing;
+  }
+  ioState._GlobalPlaying = anyPlaying;
+
   if ( ImGui::Button(ioState._GlobalPlaying ? "Pause All" : "Play All") )
   {
     ioState._GlobalPlaying = !ioState._GlobalPlaying;
     for ( Core::EntityHandle e : animHandles )
     {
       if ( World::AnimatorComponent * a = ioWorld.GetAnimator(e) )
+      {
+        if ( ioState._GlobalPlaying && a->_Finished )
+        {
+          a->_Time     = 0.0f;
+          a->_Finished = false;
+          ioWorld.EvaluateAnimatorPose(e, iAssets, true);
+        }
         a->_Playing = ioState._GlobalPlaying;
+      }
     }
     flags._WorldModified = true;
   }
@@ -796,7 +812,11 @@ EditorPanelFlags EditorPanels::DrawAnimationPanel(
     for ( Core::EntityHandle e : animHandles )
     {
       if ( World::AnimatorComponent * a = ioWorld.GetAnimator(e) )
-        a->_Time = 0.0f;
+      {
+        a->_Time     = 0.0f;
+        a->_Finished = false;
+        ioWorld.EvaluateAnimatorPose(e, iAssets, true);
+      }
     }
     flags._WorldModified = true;
   }
@@ -843,8 +863,10 @@ EditorPanelFlags EditorPanels::DrawAnimationPanel(
             const bool sel = ( clipHandles[c] == anim->_Clip );
             if ( ImGui::Selectable((cName + "##clip_" + std::to_string(c)).c_str(), sel) )
             {
-              anim->_Clip = clipHandles[c];
-              anim->_Time = 0.0f;
+              anim->_Clip     = clipHandles[c];
+              anim->_Time     = 0.0f;
+              anim->_Finished = false;
+              ioWorld.EvaluateAnimatorPose(e, iAssets, true);
               flags._WorldModified = true;
             }
             if ( sel )
@@ -854,13 +876,28 @@ EditorPanelFlags EditorPanels::DrawAnimationPanel(
         }
       }
 
+      if ( curClip )
+        ImGui::TextDisabled("Duration: %.2fs | %zu tracks", curClip->_Duration, curClip->_Channels.size());
+
       if ( ImGui::Checkbox("Playing", &anim->_Playing) )
+      {
+        if ( anim->_Playing && anim->_Finished )
+        {
+          anim->_Time     = 0.0f;
+          anim->_Finished = false;
+          ioWorld.EvaluateAnimatorPose(e, iAssets, true);
+        }
         flags._WorldModified = true;
+      }
       ImGui::SameLine();
       ImGui::Checkbox("Loop", &anim->_Loop);
 
       if ( ImGui::SliderFloat("Time", &anim->_Time, 0.0f, duration, "%.3f s") )
+      {
+        anim->_Finished = false;
+        ioWorld.EvaluateAnimatorPose(e, iAssets, false);
         flags._WorldModified = true;
+      }
       ImGui::SliderFloat("Speed", &anim->_Speed, 0.0f, 4.0f, "%.2fx");
 
       ImGui::TreePop();

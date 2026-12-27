@@ -1224,6 +1224,8 @@ bool TraverseNodes( Scene & ioScene, tinygltf::Model & iGltfModel, int iNodeIdx,
       if ( gltfNode.skin >= 0 )
       {
         const size_t mappedSkinIdx = iSkinOffset + static_cast<size_t>(gltfNode.skin);
+        if ( mappedNodeIdx < ioScene.GetNodes().size() )
+          ioScene.GetNodes()[mappedNodeIdx]._SkinIndex = static_cast<int>(mappedSkinIdx);
         if ( ( meshID >= 0 ) && ( meshID < ioScene.GetNbMeshes() ) && ioScene.GetMeshes()[meshID] )
           ioScene.GetMeshes()[meshID] -> SetSkinIndex(static_cast<int>(mappedSkinIdx));
         if ( ( mappedSkinIdx < ioScene.GetSkins().size() ) && ( ioScene.GetSkins()[mappedSkinIdx]._OwnerNodeIndex < 0 ) )

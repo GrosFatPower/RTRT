@@ -204,6 +204,9 @@ public:
 
   // Frame Systems
   void SnapshotPreviousTransforms();
+  void EvaluateAnimatorPose( Core::EntityHandle iEntity,
+                             const Assets::Registry & iAssets,
+                             bool iResetToRestPose = false );
   void UpdateAnimations( float iDeltaTime, const Assets::Registry & iAssets );
   void UpdateAnimationsLod( float iDeltaTime,
                             const Assets::Registry & iAssets,

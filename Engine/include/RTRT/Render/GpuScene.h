@@ -68,6 +68,10 @@ public:
   // Enqueues GPU compute skinning for active skinned instances this frame
   void RecordSkinningPasses( Gpu::RenderGraph & ioGraph );
 
+  // Immediately dispatches pending GPU compute skinning jobs and clears the queue
+  // (used prior to building exact posed ray-tracing BLASes).
+  bool ExecutePendingSkinningImmediate();
+
   const GpuSceneAddresses & GetAddresses() const { return _Addresses; }
 
   Gpu::BufferHandle  GetVertexBuffer()      const { return _VertexBuffer; }

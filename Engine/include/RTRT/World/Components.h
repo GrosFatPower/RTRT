@@ -116,6 +116,7 @@ struct SkinInstanceComponent
   std::vector<Vec3>               _PosedVertices;
   std::vector<Vec3>               _PosedNormals;
   bool                            _SkinningDirty        = true;
+  bool                            _CpuVerticesDirty     = true;
   bool                            _SkipGpuSkinThisFrame = false;
 };
 
@@ -123,6 +124,13 @@ struct SkinInstanceComponent
 // AnimatorComponent & AnimEventOccurrence
 // Per-entity animation playback & crossfade state.
 // ----------------------------------------------------------------------------
+struct AnimTargetRestPose
+{
+  Vec3 _LocalPos   = Vec3(0.0f);
+  Vec4 _LocalRot   = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+  Vec3 _LocalScale = Vec3(1.0f);
+};
+
 struct AnimEventOccurrence
 {
   Core::EntityHandle   _Entity;
@@ -142,6 +150,7 @@ struct AnimatorComponent
 {
   Core::AnimClipHandle            _Clip;
   std::vector<Core::EntityHandle> _TargetEntities;
+  std::vector<AnimTargetRestPose> _TargetRestPoses;
   float                           _Time          = 0.0f;
   float                           _Speed         = 1.0f;
   bool                            _Playing       = false;

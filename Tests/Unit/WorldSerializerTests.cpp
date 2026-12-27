@@ -248,6 +248,95 @@ bool TestUnifiedAssetsLoader()
     }
   }
 
+  // Verify animated & skinned glTF import (an-animated-cat/scene.gltf): hierarchy, Animator, SkinInstance,
+  // paused dirty suppression, paused timeline scrubbing, and Serializer undo/redo round-trip
+  {
+    const std::string catPath = PathUtils::GetAssetPath("an-animated-cat/scene.gltf");
+    EntityWorld catWorld;
+    Registry catAssets;
+    RenderSettings catSettings;
+    if ( !Assets::Loader::LoadScene(catPath, catWorld, catAssets, catSettings) )
+    {
+      std::cerr << "Unit test failed: Assets::Loader::LoadScene failed on an-animated-cat/scene.gltf." << std::endl;
+      return false;
+    }
+
+    if ( ( catAssets.AnimClipCount() == 0u )
+      || ( catAssets.SkeletonCount() == 0u )
+      || ( catWorld.Animators().Size() == 0u )
+      || ( catWorld.SkinInstances().Size() == 0u )
+      || catWorld.GetActiveCameraEntity().IsValid() )
+    {
+      std::cerr << "Unit test failed: Animated glTF missing animators/skins or had unexpected explicit camera." << std::endl;
+      return false;
+    }
+
+    const EntityHandle animEnt = catWorld.Animators().Handles().front();
+    const EntityHandle skinEnt = catWorld.SkinInstances().Handles().front();
+    const SkinInstanceComponent * skin0 = catWorld.GetSkinInstance(skinEnt);
+    if ( !skin0 || skin0->_PosedVertices.empty() )
+    {
+      std::cerr << "Unit test failed: Animated glTF initial posed vertices missing on load." << std::endl;
+      return false;
+    }
+    const std::vector<Vec3> poseAtT0 = skin0->_PosedVertices;
+    catWorld.ConsumeDirtyRenderables();
+
+    // Advance animation by 0.35s and verify posed vertices move
+    catWorld.UpdateAnimations(0.35f, catAssets);
+    catWorld.UpdateTransformHierarchy();
+    catWorld.UpdateSkinning(catAssets, true);
+    catWorld.ConsumeDirtyRenderables();
+
+    const SkinInstanceComponent * skin1 = catWorld.GetSkinInstance(skinEnt);
+    float maxVertexDelta = 0.0f;
+    for ( size_t v = 0u; v < poseAtT0.size(); ++v )
+      maxVertexDelta = std::max(maxVertexDelta, glm::length(skin1->_PosedVertices[v] - poseAtT0[v]));
+    if ( maxVertexDelta < 1e-2f )
+    {
+      std::cerr << "Unit test failed: Animated glTF posed vertices did not move after UpdateAnimations." << std::endl;
+      return false;
+    }
+
+    // Pause animator: next tick must NOT dirty renderables (keeps PathTracer accumulation stable)
+    AnimatorComponent * animComp = catWorld.GetAnimator(animEnt);
+    animComp->_Playing = false;
+    catWorld.UpdateAnimations(0.10f, catAssets);
+    catWorld.UpdateTransformHierarchy();
+    catWorld.UpdateSkinning(catAssets, false);
+    if ( !catWorld.ConsumeDirtyRenderables().empty() )
+    {
+      std::cerr << "Unit test failed: Paused skinned glTF unexpectedly marked renderables dirty." << std::endl;
+      return false;
+    }
+
+    // Scrub back to t = 0.0 while paused via EvaluateAnimatorPose -> must restore t = 0.0 posed vertices
+    animComp->_Time = 0.0f;
+    catWorld.EvaluateAnimatorPose(animEnt, catAssets, true);
+    catWorld.UpdateTransformHierarchy();
+    catWorld.UpdateSkinning(catAssets, true);
+    float maxResetErr = 0.0f;
+    for ( size_t v = 0u; v < poseAtT0.size(); ++v )
+      maxResetErr = std::max(maxResetErr, glm::length(catWorld.GetSkinInstance(skinEnt)->_PosedVertices[v] - poseAtT0[v]));
+    if ( maxResetErr > 1e-3f )
+    {
+      std::cerr << "Unit test failed: Paused EvaluateAnimatorPose scrub to t=0 mismatch (err=" << maxResetErr << ")." << std::endl;
+      return false;
+    }
+
+    // Verify in-memory World::Serializer round-trip preserves Animators and SkinInstances
+    std::string snapshotJson;
+    EntityWorld restoredWorld;
+    if ( !Serializer::SaveWorldToString(catWorld, catAssets, snapshotJson)
+      || !Serializer::LoadWorldFromString(snapshotJson, restoredWorld, catAssets)
+      || ( restoredWorld.Animators().Size() != catWorld.Animators().Size() )
+      || ( restoredWorld.SkinInstances().Size() != catWorld.SkinInstances().Size() ) )
+    {
+      std::cerr << "Unit test failed: World::Serializer round-trip lost Animators or SkinInstances." << std::endl;
+      return false;
+    }
+  }
+
   return true;
 }
 

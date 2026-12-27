@@ -100,7 +100,10 @@ SceneEditorResult EditorWorkspace::DrawWorkspace( World::EntityWorld & ioWorld,
     _ParticleEditor.Draw(_ShowParticleEd, ioParticles, &ioAssets, iDeltaTime);
 
   if ( _ShowAnimationEd )
-    _AnimationEditor.Draw(_ShowAnimationEd, ioWorld, ioAssets, _SceneEditor.GetSelectedEntity());
+  {
+    if ( _AnimationEditor.Draw(_ShowAnimationEd, ioWorld, ioAssets, _SceneEditor.GetSelectedEntity()) )
+      result._WorldModified = true;
+  }
 
   if ( _ShowTelemetry )
     _Telemetry.Draw(_ShowTelemetry);

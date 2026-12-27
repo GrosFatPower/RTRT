@@ -166,6 +166,8 @@ bool Loader::LoadScene( const std::string & iFilename,
     const RTRT::Skin & srcSkin = legacyScene.GetSkins()[s];
     Assets::Skeleton skel;
     skel._Name                = !srcSkin._Name.empty() ? srcSkin._Name : ( "Skin_" + std::to_string(s) );
+    if ( ioAssets.FindSkeleton(skel._Name).IsValid() )
+      skel._Name += "_" + std::to_string(s);
     skel._InverseBindMatrices = srcSkin._InverseBindMatrices;
 
     std::unordered_map<int, int> nodeToJoint;
@@ -203,7 +205,8 @@ bool Loader::LoadScene( const std::string & iFilename,
       }
     }
 
-    skelHandles[s] = ioAssets.AddSkeleton(std::move(skel));
+    const std::string skelKey = skel._Name;
+    skelHandles[s] = ioAssets.AddSkeleton(std::move(skel), skelKey);
   }
 
   std::vector<Core::AnimClipHandle> clipHandles(legacyScene.GetAnimations().size());
@@ -211,7 +214,9 @@ bool Loader::LoadScene( const std::string & iFilename,
   {
     const RTRT::AnimationClip & srcClip = legacyScene.GetAnimations()[a];
     Assets::AnimationClip clip;
-    clip._Name     = !srcClip._Name.empty() ? srcClip._Name : ( "Anim_" + std::to_string(a) );
+    clip._Name = !srcClip._Name.empty() ? srcClip._Name : ( "Anim_" + std::to_string(a) );
+    if ( ioAssets.FindAnimClip(clip._Name).IsValid() )
+      clip._Name += "_" + std::to_string(a);
     clip._Duration = srcClip._Duration;
     for ( const RTRT::AnimationSampler & ss : srcClip._Samplers )
     {
@@ -226,19 +231,24 @@ bool Loader::LoadScene( const std::string & iFilename,
       Assets::AnimChannel dst;
       dst._SamplerIndex    = sc._SamplerIndex;
       dst._TargetNodeIndex = sc._TargetNodeIndex;
+      if ( ( sc._TargetNodeIndex >= 0 ) && ( sc._TargetNodeIndex < static_cast<int>(srcNodes.size()) ) )
+        dst._TargetNodeName = srcNodes[static_cast<size_t>(sc._TargetNodeIndex)]._Name;
       dst._Path            = static_cast<Assets::AnimTargetPath>(static_cast<int>(sc._Path));
       clip._Channels.push_back(std::move(dst));
     }
-    clipHandles[a] = ioAssets.AddAnimClip(std::move(clip));
+    const std::string clipKey = clip._Name;
+    clipHandles[a] = ioAssets.AddAnimClip(std::move(clip), clipKey);
   }
 
-  // 4. Import Meshes (immutable bind-pose geometry)
+  // 4. Import Meshes (restore legacy skinned meshes to immutable bind-pose geometry first)
   std::vector<Core::MeshHandle> meshHandles(legacyScene.GetMeshes().size());
   for ( size_t m = 0; m < legacyScene.GetMeshes().size(); ++m )
   {
-    const RTRT::Mesh * srcMesh = legacyScene.GetMeshes()[m];
+    RTRT::Mesh * srcMesh = legacyScene.GetMeshes()[m];
     if ( !srcMesh )
       continue;
+
+    srcMesh->ResetToBindPose();
 
     Assets::Mesh mesh;
     mesh._Name       = !srcMesh->Filename().empty() ? srcMesh->Filename() : ( "Mesh_" + std::to_string(m) );
@@ -274,10 +284,229 @@ bool Loader::LoadScene( const std::string & iFilename,
     ioAssets.AddEnvMap(std::move(env));
   }
 
-  // 6. Import MeshInstances as Entities
+  // 6. Import SceneNode Hierarchy, MeshInstances, SkinInstances, and Animators
   const auto & instances = legacyScene.GetMeshInstances();
+  std::vector<bool> instanceImported(instances.size(), false);
+
+  if ( !srcNodes.empty() )
+  {
+    const std::filesystem::path srcPath(iFilename);
+    std::string baseModelName = srcPath.stem().string();
+    if ( ( baseModelName == "scene" ) || ( baseModelName == "Scene" ) )
+    {
+      const std::string parentName = srcPath.parent_path().filename().string();
+      if ( !parentName.empty() && ( parentName != "Assets" ) )
+        baseModelName = parentName;
+    }
+    if ( baseModelName.empty() )
+      baseModelName = "GltfRoot";
+
+    uint32_t gltfRootCount = 0u;
+    for ( const RTRT::SceneNode & n : srcNodes )
+    {
+      if ( n._Name == "__gltf_root__" )
+        ++gltfRootCount;
+    }
+
+    std::vector<Core::EntityHandle> nodeEntities(srcNodes.size());
+    std::vector<World::AnimTargetRestPose> nodeRestPoses(srcNodes.size());
+    uint32_t gltfRootOrd = 0u;
+
+    for ( size_t n = 0u; n < srcNodes.size(); ++n )
+    {
+      const RTRT::SceneNode & srcNode = srcNodes[n];
+      std::string nodeName = srcNode._Name;
+      if ( nodeName == "__gltf_root__" )
+      {
+        nodeName = ( gltfRootCount > 1u )
+          ? ( baseModelName + "_" + std::to_string(gltfRootOrd) )
+          : baseModelName;
+        ++gltfRootOrd;
+      }
+      else if ( nodeName.empty() )
+      {
+        if ( !srcNode._MeshInstanceIndices.empty() )
+        {
+          const int firstInst = srcNode._MeshInstanceIndices.front();
+          if ( ( firstInst >= 0 ) && ( firstInst < static_cast<int>(instances.size()) ) )
+          {
+            const RTRT::MeshInstance & inst = instances[static_cast<size_t>(firstInst)];
+            if ( !inst._Filename.empty() && ( inst._Filename.rfind("_inst", 0u) != 0u ) )
+              nodeName = inst._Filename;
+            else if ( ( inst._MeshID >= 0 ) && ( inst._MeshID < static_cast<int>(meshHandles.size()) ) )
+            {
+              if ( const Assets::Mesh * m = ioAssets.GetMesh(meshHandles[static_cast<size_t>(inst._MeshID)]) )
+                nodeName = m->_Name;
+            }
+          }
+        }
+        if ( nodeName.empty() )
+          nodeName = "Node_" + std::to_string(n);
+      }
+
+      const Core::EntityHandle entity = oWorld.CreateEntity(nodeName);
+      nodeEntities[n] = entity;
+
+      if ( World::TransformComponent * t = oWorld.GetTransform(entity) )
+      {
+        if ( srcNode._HasTRS )
+        {
+          t->_LocalPos   = srcNode._InitialTranslation;
+          t->_LocalRot   = srcNode._InitialRotation;
+          t->_LocalScale = srcNode._InitialScale;
+        }
+        else
+        {
+          DecomposeMatrixTRS(srcNode._InitialLocalMatrix, t->_LocalPos, t->_LocalRot, t->_LocalScale);
+        }
+        t->_Dirty = true;
+
+        nodeRestPoses[n]._LocalPos   = t->_LocalPos;
+        nodeRestPoses[n]._LocalRot   = t->_LocalRot;
+        nodeRestPoses[n]._LocalScale = t->_LocalScale;
+      }
+    }
+
+    // Wire parent-child hierarchy (reverse order preserves authored child sibling order)
+    for ( size_t rev = srcNodes.size(); rev > 0u; --rev )
+    {
+      const size_t n = rev - 1u;
+      const int parentIdx = srcNodes[n]._ParentIndex;
+      if ( ( parentIdx >= 0 ) && ( parentIdx < static_cast<int>(srcNodes.size()) ) )
+        oWorld.SetParent(nodeEntities[n], nodeEntities[static_cast<size_t>(parentIdx)]);
+    }
+
+    auto attachMeshInstance = [&]( Core::EntityHandle iEntity, int iInstIdx, int iNodeSkinIdx )
+    {
+      if ( ( iInstIdx < 0 ) || ( iInstIdx >= static_cast<int>(instances.size()) ) )
+        return;
+
+      const RTRT::MeshInstance & inst = instances[static_cast<size_t>(iInstIdx)];
+      instanceImported[static_cast<size_t>(iInstIdx)] = true;
+
+      World::RenderableComponent rend;
+      if ( ( inst._MeshID >= 0 ) && ( inst._MeshID < static_cast<int>(meshHandles.size()) ) )
+        rend._Mesh = meshHandles[static_cast<size_t>(inst._MeshID)];
+      if ( ( inst._MaterialID >= 0 ) && ( inst._MaterialID < static_cast<int>(matHandles.size()) ) )
+        rend._Material = matHandles[static_cast<size_t>(inst._MaterialID)];
+      rend._Visible = inst._Visible;
+      oWorld.AddRenderable(iEntity, rend);
+
+      int skinIdx = iNodeSkinIdx;
+      if ( ( skinIdx < 0 ) && ( inst._MeshID >= 0 ) && ( inst._MeshID < static_cast<int>(legacyScene.GetMeshes().size()) ) )
+      {
+        if ( const RTRT::Mesh * srcMesh = legacyScene.GetMeshes()[static_cast<size_t>(inst._MeshID)] )
+          skinIdx = srcMesh->GetSkinIndex();
+      }
+
+      const Assets::Mesh * dstMesh = ioAssets.GetMesh(rend._Mesh);
+      if ( dstMesh && dstMesh->HasSkinning() &&
+           ( skinIdx >= 0 ) && ( skinIdx < static_cast<int>(skelHandles.size()) ) &&
+           ( skinIdx < static_cast<int>(legacyScene.GetSkins().size()) ) )
+      {
+        const RTRT::Skin & srcSkin = legacyScene.GetSkins()[static_cast<size_t>(skinIdx)];
+        World::SkinInstanceComponent skinInst;
+        skinInst._Skeleton = skelHandles[static_cast<size_t>(skinIdx)];
+        skinInst._JointEntities.reserve(srcSkin._JointNodeIndices.size());
+        for ( int jointNodeIdx : srcSkin._JointNodeIndices )
+        {
+          Core::EntityHandle jointEnt = ( ( jointNodeIdx >= 0 ) && ( jointNodeIdx < static_cast<int>(nodeEntities.size()) ) )
+            ? nodeEntities[static_cast<size_t>(jointNodeIdx)]
+            : Core::EntityHandle::Invalid();
+          skinInst._JointEntities.push_back(jointEnt);
+        }
+        oWorld.AddSkinInstance(iEntity, std::move(skinInst));
+      }
+    };
+
+    for ( size_t n = 0u; n < srcNodes.size(); ++n )
+    {
+      const RTRT::SceneNode & srcNode = srcNodes[n];
+      if ( srcNode._MeshInstanceIndices.empty() )
+        continue;
+
+      attachMeshInstance(nodeEntities[n], srcNode._MeshInstanceIndices[0], srcNode._SkinIndex);
+
+      for ( size_t p = 1u; p < srcNode._MeshInstanceIndices.size(); ++p )
+      {
+        const int instIdx = srcNode._MeshInstanceIndices[p];
+        std::string primName = "Prim_" + std::to_string(p);
+        if ( ( instIdx >= 0 ) && ( instIdx < static_cast<int>(instances.size()) ) && !instances[static_cast<size_t>(instIdx)]._Filename.empty() )
+          primName = instances[static_cast<size_t>(instIdx)]._Filename;
+
+        const Core::EntityHandle primEntity = oWorld.CreateEntity(primName);
+        oWorld.SetParent(primEntity, nodeEntities[n]);
+        attachMeshInstance(primEntity, instIdx, srcNode._SkinIndex);
+      }
+    }
+
+    // Attach AnimatorComponent to each animated glTF root subtree
+    if ( !clipHandles.empty() )
+    {
+      auto findRootNodeIdx = [&]( int iNodeIdx ) -> int
+      {
+        int cur   = iNodeIdx;
+        int guard = 0;
+        while ( ( cur >= 0 ) && ( cur < static_cast<int>(srcNodes.size()) ) && ( guard < static_cast<int>(srcNodes.size()) ) )
+        {
+          const int parent = srcNodes[static_cast<size_t>(cur)]._ParentIndex;
+          if ( ( parent < 0 ) || ( parent >= static_cast<int>(srcNodes.size()) ) )
+            return cur;
+          cur = parent;
+          ++guard;
+        }
+        return 0;
+      };
+
+      std::vector<int> animatedRoots;
+      std::unordered_map<int, Core::AnimClipHandle> firstClipPerRoot;
+      for ( size_t a = 0u; a < legacyScene.GetAnimations().size(); ++a )
+      {
+        if ( !clipHandles[a].IsValid() )
+          continue;
+
+        int rootIdx = 0;
+        const RTRT::AnimationClip & srcClip = legacyScene.GetAnimations()[a];
+        for ( const RTRT::AnimationChannel & ch : srcClip._Channels )
+        {
+          if ( ( ch._TargetNodeIndex >= 0 ) && ( ch._TargetNodeIndex < static_cast<int>(srcNodes.size()) ) )
+          {
+            rootIdx = findRootNodeIdx(ch._TargetNodeIndex);
+            break;
+          }
+        }
+
+        if ( firstClipPerRoot.find(rootIdx) == firstClipPerRoot.end() )
+        {
+          firstClipPerRoot[rootIdx] = clipHandles[a];
+          animatedRoots.push_back(rootIdx);
+        }
+      }
+
+      for ( int rootIdx : animatedRoots )
+      {
+        if ( ( rootIdx < 0 ) || ( rootIdx >= static_cast<int>(nodeEntities.size()) ) )
+          continue;
+
+        World::AnimatorComponent anim;
+        anim._Clip            = firstClipPerRoot[rootIdx];
+        anim._TargetEntities  = nodeEntities;
+        anim._TargetRestPoses = nodeRestPoses;
+        anim._Time            = 0.0f;
+        anim._Speed           = 1.0f;
+        anim._Playing         = true;
+        anim._Loop            = true;
+        oWorld.AddAnimator(nodeEntities[static_cast<size_t>(rootIdx)], std::move(anim));
+      }
+    }
+  }
+
+  // Import remaining standalone MeshInstances (e.g. .obj or non-node meshes in .scene files)
   for ( size_t i = 0; i < instances.size(); ++i )
   {
+    if ( instanceImported[i] )
+      continue;
+
     const RTRT::MeshInstance & inst = instances[i];
     const std::string name = !inst._Filename.empty() ? inst._Filename : ( "Instance_" + std::to_string(i) );
     const Core::EntityHandle entity = oWorld.CreateEntity(name);
@@ -324,7 +553,8 @@ bool Loader::LoadScene( const std::string & iFilename,
     oWorld.AddLight(entity, light);
   }
 
-  // 8. Import Camera (preserving authored position + right-handed Right/Up/-Forward orientation & orbit distance)
+  // 8. Import Camera when explicitly authored (allows apps to auto-frame uncamera'd .gltf / .obj assets)
+  if ( legacyScene.HasExplicitCamera() )
   {
     const RTRT::Camera & srcCam = legacyScene.GetCamera();
     const Core::EntityHandle camEntity = oWorld.CreateEntity("MainCamera");
@@ -348,7 +578,13 @@ bool Loader::LoadScene( const std::string & iFilename,
     oWorld.AddCamera(camEntity, cam);
   }
 
+  for ( Core::EntityHandle animEntity : oWorld.Animators().Handles() )
+    oWorld.EvaluateAnimatorPose(animEntity, ioAssets, false);
+
   oWorld.UpdateTransformHierarchy();
+
+  if ( !oWorld.SkinInstances().Empty() )
+    oWorld.UpdateSkinning(ioAssets, true);
 
   // Auto-load optional <AssetPath>.animmeta.json sidecar if present
   std::error_code ec;
