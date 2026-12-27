@@ -1035,8 +1035,12 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     return;
 
   ImDrawList * dl = ImGui::GetForegroundDrawList();
-  const float w = static_cast<float>(std::max(1, iContext._Width));
-  const float h = static_cast<float>(std::max(1, iContext._Height));
+  const ImGuiViewport * mainVp = ImGui::GetMainViewport();
+  const ImVec2 vpSize = ( mainVp && ( mainVp->Size.x > 0.0f ) && ( mainVp->Size.y > 0.0f ) )
+    ? mainVp->Size
+    : ImGui::GetIO().DisplaySize;
+  const float w = std::max(1.0f, vpSize.x);
+  const float h = std::max(1.0f, vpSize.y);
   const ImVec2 center(w * 0.5f, h * 0.5f);
 
   // Subtle red screen-edge damage flash
@@ -1308,7 +1312,10 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
 
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
-  const ImVec2 center(static_cast<float>(ioContext._Width) * 0.5f, static_cast<float>(ioContext._Height) * 0.5f);
+  const ImGuiViewport * mainVp = ImGui::GetMainViewport();
+  const ImVec2 center = mainVp
+    ? mainVp->GetCenter()
+    : ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowSize(ImVec2(340.0f, 330.0f), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
