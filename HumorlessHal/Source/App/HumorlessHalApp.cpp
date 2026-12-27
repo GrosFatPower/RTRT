@@ -2,6 +2,7 @@
 #include "Core/HalTypes.h"
 #include "Core/HalWorld.h"
 #include "Editor/HalEditorInspectors.h"
+#include "Levels/HalArenaCrucibleBuilder.h"
 #include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 
@@ -126,6 +127,37 @@ void HumorlessHalApp::RegisterProceduralAudio()
   reg("sfx_hit",            RTRT::WaveformType::Square,   760.0f, 520.0f, 0.045f,0.00f, 0.28f);
   reg("sfx_kill",           RTRT::WaveformType::Triangle, 520.0f, 1040.0f,0.10f, 0.00f, 0.42f);
   reg("sfx_swap",           RTRT::WaveformType::Triangle, 260.0f, 360.0f, 0.06f, 0.15f, 0.25f);
+
+  reg("sfx_zealot_scream",  RTRT::WaveformType::Sawtooth, 420.0f, 1180.0f,0.65f, 0.18f, 0.42f);
+  reg("sfx_minotaur_roar",  RTRT::WaveformType::Sawtooth, 145.0f,  68.0f, 0.72f, 0.45f, 0.65f);
+  reg("sfx_enemy_fire",     RTRT::WaveformType::Triangle, 680.0f, 320.0f, 0.12f, 0.10f, 0.35f);
+  reg("sfx_gate_slam",      RTRT::WaveformType::Noise,    110.0f,  34.0f, 0.55f, 0.85f, 0.72f);
+  reg("sfx_victory_sting",  RTRT::WaveformType::Triangle, 392.0f, 784.0f, 0.75f, 0.00f, 0.55f);
+
+  // Looping procedural Peace / War music stems for dual-deck crossfading
+  {
+    RTRT::ProceduralSoundDesc peace;
+    peace._Waveform       = RTRT::WaveformType::Sine;
+    peace._StartFrequency = 110.0f;
+    peace._EndFrequency   = 110.0f;
+    peace._Duration       = 2.0f;
+    peace._SustainLevel   = 0.85f;
+    peace._Harmonic2Weight = 0.35f;
+    peace._Harmonic3Weight = 0.20f;
+    peace._Volume         = 0.16f;
+    _Audio.RegisterProceduralSound("music_peace", peace, RTRT::AudioBus::Music);
+
+    RTRT::ProceduralSoundDesc war;
+    war._Waveform       = RTRT::WaveformType::Sawtooth;
+    war._StartFrequency = 82.41f;
+    war._EndFrequency   = 98.0f;
+    war._Duration       = 1.0f;
+    war._SustainLevel   = 0.90f;
+    war._Harmonic2Weight = 0.45f;
+    war._NoiseMix       = 0.12f;
+    war._Volume         = 0.20f;
+    _Audio.RegisterProceduralSound("music_war", war, RTRT::AudioBus::Music);
+  }
 }
 
 void HumorlessHalApp::LoadVfxPresets()
@@ -200,7 +232,33 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
   }
 
   if ( _Feedback._PlayerDamageTaken > 0.0f )
+  {
     _DamageFlashAlpha = std::min(0.65f, _DamageFlashAlpha + _Feedback._PlayerDamageTaken * 0.015f);
+    if ( _Feedback._HasDamageOrigin )
+    {
+      if ( const auto * pl = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
+      {
+        const Vec3 toSrc = _Feedback._LastDamageOrigin - pl->_Position;
+        const Vec3 fwd = _PlayerController.GetLookForward(*pl);
+        const Vec3 right = _PlayerController.GetLookRight(*pl);
+        const float fx = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(right.x, 0.0f, right.z));
+        const float fz = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(fwd.x, 0.0f, fwd.z));
+        _DamageChevronAng = std::atan2(fx, fz);
+        _HasDamageChevron = true;
+      }
+    }
+  }
+
+  _TotalKills += _Feedback._EnemiesKilled;
+  _TotalScore += _Feedback._ScoreEarned;
+
+  if ( !_Feedback._TriggeredBaitId.empty() )
+  {
+    _WaveDirector.TriggerBaitAmbush(6u);
+    _Audio.PlaySound2D("sfx_gate_slam", 0.78f, 1.15f);
+    _PickupToastText  = "TRAP! 6 Overload Zealots inbound!";
+    _PickupToastTimer = 2.6f;
+  }
 
   if ( !_Feedback._LastPickupToast.empty() )
   {
@@ -217,27 +275,43 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
 // ----------------------------------------------------------------------------
 bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
 {
-  std::string defaultRel = ( _MapPreset == "range" )
-    ? "Assets/Greybox/Greybox_02_FiringRange.world.json"
-    : "Assets/Greybox/Greybox_01_MovementGym.world.json";
+  std::string defaultRel = "Assets/Greybox/Greybox_01_MovementGym.world.json";
+  std::string flowRel    = "Assets/Greybox/Greybox_03_ArenaCrucible.rtrt_flow";
+  if ( _MapPreset == "range" )
+    defaultRel = "Assets/Greybox/Greybox_02_FiringRange.world.json";
+  else if ( _MapPreset == "crucible" )
+    defaultRel = "Assets/Greybox/Greybox_03_ArenaCrucible.world.json";
 
   const std::string resolvedPath = iPath.empty()
     ? ResolveHalPath(defaultRel)
     : ResolveHalPath(iPath);
+  const std::string resolvedFlow = ResolveHalPath(flowRel);
   _CurrentWorldPath = resolvedPath;
 
   std::error_code ec;
   const bool fileExists = std::filesystem::exists(resolvedPath, ec);
+  const bool flowExists = std::filesystem::exists(resolvedFlow, ec);
 
-  if ( _RebuildGym || ( iPath.empty() && !fileExists ) )
+  if ( _RebuildGym || ( iPath.empty() && !fileExists ) || ( ( _MapPreset == "crucible" ) && !flowExists ) )
   {
-    const bool saved = ( _MapPreset == "range" )
-      ? SaveFiringRangeAsset(resolvedPath)
-      : SaveMovementGymAsset(resolvedPath);
+    bool saved = false;
+    if ( _MapPreset == "range" )
+      saved = SaveFiringRangeAsset(resolvedPath);
+    else if ( _MapPreset == "crucible" )
+      saved = BakeAndSaveArenaCrucible(resolvedPath, resolvedFlow);
+    else
+      saved = SaveMovementGymAsset(resolvedPath);
+
     if ( !saved )
       std::cerr << "HumorlessHalApp: Warning — failed to save " << resolvedPath << std::endl;
   }
 
+  _EnemySys.ResetCaches();
+  _WaveDirector.Reset();
+  _FlowField.Clear();
+  _TotalKills       = 0u;
+  _TotalScore       = 0u;
+  _ActiveMusicState = HalMusicState::Peace;
   _ViewWeapons.Clear(_World);
   _World.Clear();
   _Assets.Clear();
@@ -252,11 +326,40 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   if ( !RTRT::World::Serializer::LoadWorld(resolvedPath, _World, _Assets) )
   {
     std::cerr << "HumorlessHalApp: Failed to load '" << resolvedPath << "', building map in memory." << std::endl;
-    const bool built = ( _MapPreset == "range" )
-      ? BuildFiringRangeWorld(_World, _Assets)
-      : BuildMovementGymWorld(_World, _Assets);
+    bool built = false;
+    if ( _MapPreset == "range" )
+      built = BuildFiringRangeWorld(_World, _Assets);
+    else if ( _MapPreset == "crucible" )
+      built = BuildArenaCrucibleWorld(_World, _Assets);
+    else
+      built = BuildMovementGymWorld(_World, _Assets);
     if ( !built )
       return false;
+  }
+
+  if ( _MapPreset == "crucible" )
+  {
+    if ( !_FlowField.LoadFromFile(resolvedFlow) )
+    {
+      RTRT::Physics::PhysicsWorld tmpPhys;
+      if ( tmpPhys.Initialize(Vec3(0.0f, -_Config._Gravity, 0.0f)) )
+      {
+        _World.UpdateTransformHierarchy();
+        tmpPhys.SyncCollidersFromWorld(_World, _Assets);
+        RTRT::AABB<Vec3> b;
+        b.Insert(Vec3(-58.0f, -1.0f, -58.0f));
+        b.Insert(Vec3( 58.0f, 12.0f,  58.0f));
+        _FlowField.BakeFromPhysics(tmpPhys, b, RTRT::AI::FlowBakeSettings{});
+      }
+    }
+    if ( _HordeBenchCount > 0u )
+      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
+    else
+      _Audio.PlayMusic("music_peace", 1.0f, true);
+  }
+  else
+  {
+    _Audio.StopMusic(0.5f);
   }
 
   _World.UpdateTransformHierarchy();
@@ -311,12 +414,12 @@ void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
   HalVitalityComponent & vit = _World.AddComponent<HalVitalityComponent>(_PlayerEntity);
   vit = HalVitalityComponent{};
   vit._Health = 100.0f;
-  vit._Armor  = ( _MapPreset == "range" ) ? 50.0f : 0.0f;
+  vit._Armor  = ( ( _MapPreset == "range" ) || ( _MapPreset == "crucible" ) ) ? 100.0f : 0.0f;
   vit._Team   = HalTeam::Player;
 
   HalWeaponInventoryComponent & inv = _World.AddComponent<HalWeaponInventoryComponent>(_PlayerEntity);
   inv = HalWeaponInventoryComponent{};
-  if ( _MapPreset == "range" )
+  if ( ( _MapPreset == "range" ) || ( _MapPreset == "crucible" ) )
     _WeaponSys.GrantAllWeaponsAndAmmo(inv, _CombatDb);
   else
     _WeaponSys.GrantWeaponWithAmmo(inv, HalWeaponId::RocketLauncher, 30, _CombatDb);
@@ -341,9 +444,27 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
   if ( auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
   {
     vit->_Health = 100.0f;
-    vit->_Armor  = ( _MapPreset == "range" ) ? 50.0f : 0.0f;
+    vit->_Armor  = ( ( _MapPreset == "range" ) || ( _MapPreset == "crucible" ) ) ? 100.0f : 0.0f;
     vit->_Dead   = false;
     vit->_Gibbed = false;
+  }
+
+  if ( _MapPreset == "crucible" )
+  {
+    _EnemySys.ClearAllEnemies(_World, _Physics);
+    _WaveDirector.Reset();
+    _GateSys.SetAllGatesLocked(_World, false);
+    _TotalKills = 0u;
+    _TotalScore = 0u;
+    if ( auto * trigPool = _World.TryGetPool<HalEncounterTriggerComponent>() )
+    {
+      for ( auto & t : trigPool->Data() )
+        t._Triggered = false;
+    }
+    if ( auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+      _WeaponSys.GrantAllWeaponsAndAmmo(*inv, _CombatDb);
+    if ( _HordeBenchCount > 0u )
+      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
   }
 
   _NextCheckpointIdx = 0u;
@@ -370,6 +491,7 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   HalMovementConfig::LoadFromJsonFile(ResolveHalPath("Config/GameplayConfig.json"), _Config);
   _CombatDb.LoadWeaponsJson(ResolveHalPath("Config/Weapons.json"));
   _CombatDb.LoadPickupsJson(ResolveHalPath("Config/Pickups.json"));
+  _EnemyDb.LoadEnemiesJson(ResolveHalPath("Config/Enemies.json"));
 
   ioContext.ReportInitProgress(0.20f, "Initializing Vulkan GPU scene & deferred pipeline...");
   if ( !_GpuScene.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err) )
@@ -442,6 +564,20 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
 {
   if ( ioContext._GpuDevice && ioContext._GpuDevice->IsInitialized() )
     ioContext._GpuDevice->WaitIdle();
+
+  if ( ( _HordeBenchCount > 0u ) && !_BenchFrameMs.empty() )
+  {
+    std::sort(_BenchFrameMs.begin(), _BenchFrameMs.end());
+    auto pct = [&]( float iP ) -> float {
+      const size_t idx = std::min(_BenchFrameMs.size() - 1u, static_cast<size_t>(iP * static_cast<float>(_BenchFrameMs.size() - 1u)));
+      return _BenchFrameMs[idx];
+    };
+    std::cout << "HORDE_BENCH: enemies=" << _EnemySys.CountAliveEnemies(_World)
+              << " frames=" << _BenchFrameMs.size()
+              << " p50=" << pct(0.50f) << "ms"
+              << " p95=" << pct(0.95f) << "ms"
+              << " p99=" << pct(0.99f) << "ms" << std::endl;
+  }
 
   _Audio.Shutdown();
   _Physics.Shutdown();
@@ -581,10 +717,32 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
       eyePos, fwd, right, up, _World, _Assets, _Physics, &_Feedback);
   }
 
+  // 15 Hz FlowField solve toward Hal
+  if ( _FlowField.IsValid() && ( ( _FlowSolveCounter++ % 4u ) == 0u ) )
+  {
+    if ( const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
+      _FlowField.SolveToTarget(player->_Position);
+  }
+
+  _GateSys.FixedTick(iFixedDt, _World, _Physics);
+  _WaveDirector.FixedTick(iFixedDt, _EnemyDb, _EnemySys, _GateSys, _PlayerEntity, _World, _Assets, _Physics, &_Feedback);
+  _EnemySys.FixedTick(iFixedDt, _EnemyDb, _Config, _DamageSys, _PlayerEntity, _FlowField, _World, _Assets, _Physics, &_Feedback);
+
   _ProjectileSys.FixedTick(iFixedDt, _Config, _DamageSys, _World, _Physics, &_Feedback);
   _DamageSys.TickVitalityAndDummies(iFixedDt, _World, &_Physics);
   _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, &_Feedback);
   UpdateKitingTrackAndStations(iFixedDt);
+
+  // Peace / War dual-deck music crossfade
+  const HalMusicState wantMusic = _WaveDirector.GetMusicState();
+  if ( ( _MapPreset == "crucible" ) && ( wantMusic != _ActiveMusicState ) )
+  {
+    _ActiveMusicState = wantMusic;
+    if ( ( wantMusic == HalMusicState::War ) || ( wantMusic == HalMusicState::Climax ) )
+      _Audio.PlayMusic("music_war", 1.1f, true);
+    else
+      _Audio.PlayMusic("music_peace", 1.5f, true);
+  }
 
   FlushCombatFeedback(iFixedDt);
 
@@ -859,6 +1017,9 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   _InputPolledThisFrame = false;
 
+  if ( ( _HordeBenchCount > 0u ) && ( _WaveDirector.GetPendingSpawns() == 0u ) )
+    _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
+
   ++_PresentedFrames;
   if ( ( _SmokeFrameLimit > 0u ) && ( _PresentedFrames >= _SmokeFrameLimit ) )
     ioContext._ShouldQuit = true;
@@ -1007,9 +1168,10 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   dl->AddRectFilled(barMin, ImVec2(barMin.x + ( barMax.x - barMin.x ) * std::min(1.0f, barFrac), barMax.y), IM_COL32(43, 196, 217, 255), 3.0f);
 
   char fpsBuf[64];
+  const char * mapLabel = ( _MapPreset == "range" ) ? "FIRING RANGE"
+    : ( ( _MapPreset == "crucible" ) ? "ARENA CRUCIBLE" : "MOVEMENT GYM" );
   std::snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f | FOV %.0f | %s",
-                1.0f / std::max(1e-4f, _LastDeltaTime), _Config._DefaultFovDeg,
-                ( _MapPreset == "range" ) ? "FIRING RANGE" : "MOVEMENT GYM");
+                1.0f / std::max(1e-4f, _LastDeltaTime), _Config._DefaultFovDeg, mapLabel);
   dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 80.0f), IM_COL32(150, 165, 185, 255), fpsBuf);
 
   // Bottom-Right: Active Weapon, Reserve Ammo & 5-Pool Bar Strip
@@ -1071,8 +1233,45 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     }
   }
 
-  // Top-center Station Callout, Pickup Toast & Kiting Track
+  // Top-center Encounter Banner (Crucible Waves / Victory / Dead)
   float topY = 18.0f;
+  if ( _MapPreset == "crucible" )
+  {
+    const uint32_t alive = _EnemySys.CountAliveEnemies(_World);
+    const auto * pVit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity);
+    char bannerBuf[128];
+    ImU32 bannerCol = IM_COL32(250, 200, 90, 255);
+    if ( pVit && pVit->_Dead )
+    {
+      std::snprintf(bannerBuf, sizeof(bannerBuf), "HAL IS DOWN  |  KILLS: %u  |  Press [R] to Retry", _TotalKills);
+      bannerCol = IM_COL32(255, 85, 70, 255);
+    }
+    else if ( _WaveDirector.IsVictory() )
+    {
+      std::snprintf(bannerBuf, sizeof(bannerBuf), "ARENA CLEARED!  |  KILLS: %u  |  SCORE: %u", _TotalKills, _TotalScore);
+      bannerCol = IM_COL32(95, 245, 150, 255);
+    }
+    else if ( _WaveDirector.IsActive() )
+    {
+      std::snprintf(bannerBuf, sizeof(bannerBuf), "WAVE %u / %u  |  HOSTILES: %u  |  KILLS: %u  |  SCORE: %u",
+                    _WaveDirector.GetCurrentWaveIndex(), _WaveDirector.GetTotalWaves(),
+                    alive + _WaveDirector.GetPendingSpawns(), _TotalKills, _TotalScore);
+      bannerCol = IM_COL32(255, 145, 70, 255);
+    }
+    else
+    {
+      std::snprintf(bannerBuf, sizeof(bannerBuf), "ARENA CRUCIBLE  —  Walk to the Obelisk to Begin");
+    }
+    const ImVec2 bs = ImGui::CalcTextSize(bannerBuf);
+    const ImVec2 bMin(center.x - bs.x * 0.5f - 18.0f, topY);
+    const ImVec2 bMax(center.x + bs.x * 0.5f + 18.0f, topY + 30.0f);
+    dl->AddRectFilled(bMin, bMax, IM_COL32(16, 20, 28, 210), 6.0f);
+    dl->AddRect(bMin, bMax, bannerCol, 6.0f, 0, 1.35f);
+    dl->AddText(ImVec2(bMin.x + 18.0f, bMin.y + 7.0f), bannerCol, bannerBuf);
+    topY += 38.0f;
+  }
+
+  // Top-center Station Callout, Pickup Toast & Kiting Track
   if ( !_ActiveStationTitle.empty() )
   {
     const ImVec2 stMin(center.x - 285.0f, topY);
@@ -1111,7 +1310,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
   const ImVec2 center(static_cast<float>(ioContext._Width) * 0.5f, static_cast<float>(ioContext._Height) * 0.5f);
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(340.0f, 290.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(340.0f, 330.0f), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
     ImGui::TextUnformatted("Humorless Hal — Phase 1 Greybox");
@@ -1136,6 +1335,12 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     if ( ImGui::Button("Map: Greybox_02_FiringRange", ImVec2(-1.0f, 30.0f)) )
     {
       SwitchMapPreset("range");
+      _Paused = false;
+      UpdateCursorCapture(ioContext);
+    }
+    if ( ImGui::Button("Map: Greybox_03_ArenaCrucible", ImVec2(-1.0f, 30.0f)) )
+    {
+      SwitchMapPreset("crucible");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }

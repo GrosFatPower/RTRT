@@ -139,6 +139,11 @@ HalDamageResult HalDamageSystem::ApplyDamage( RTRT::World::EntityWorld & ioWorld
     if ( ioWorld.HasComponent<HalPlayerComponent>(iTarget) )
     {
       ioFeedback->_PlayerDamageTaken += dmg;
+      if ( !iIsSelfDamage )
+      {
+        ioFeedback->_LastDamageOrigin = iHitPos;
+        ioFeedback->_HasDamageOrigin  = true;
+      }
     }
     else if ( iTarget != iInstigator )
     {
@@ -167,7 +172,8 @@ uint32_t HalDamageSystem::ApplyRadialSplash( RTRT::World::EntityWorld & ioWorld,
                                              float iSelfDamageScale,
                                              RTRT::Core::EntityHandle iInstigator,
                                              const HalMovementConfig & iMoveConfig,
-                                             HalCombatFeedbackBuffer * ioFeedback ) const
+                                             HalCombatFeedbackBuffer * ioFeedback,
+                                             float iInnerFullDamageRadius ) const
 {
   const float safeRadius = std::max(0.1f, iRadius);
   std::vector<RTRT::Core::EntityHandle> entities;
@@ -228,7 +234,12 @@ uint32_t HalDamageSystem::ApplyRadialSplash( RTRT::World::EntityWorld & ioWorld,
       }
     }
 
-    const float falloff = std::clamp(1.0f - ( dist / safeRadius ), 0.0f, 1.0f);
+    float falloff = 1.0f;
+    if ( dist > iInnerFullDamageRadius )
+    {
+      const float outerSpan = std::max(0.01f, safeRadius - iInnerFullDamageRadius);
+      falloff = std::clamp(1.0f - ( dist - iInnerFullDamageRadius ) / outerSpan, 0.0f, 1.0f);
+    }
     if ( falloff <= 0.0f )
       continue;
 

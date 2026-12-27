@@ -218,6 +218,89 @@ struct HalTargetDummyComponent
 };
 
 // ----------------------------------------------------------------------------
+// Enemy Enumerations
+// ----------------------------------------------------------------------------
+enum class HalEnemyArchetype : uint8_t
+{
+  JackalSwarmer  = 0,
+  SolarCaster    = 1,
+  OverloadZealot = 2,
+  BronzeMinotaur = 3,
+  SandGargoyle   = 4,
+  Count          = 5
+};
+
+enum class HalEnemyState : uint8_t
+{
+  SpawnIn = 0,
+  Approach,
+  Windup,
+  Attack,
+  Charge,
+  Recover,
+  Stunned,
+  Dead
+};
+
+// ----------------------------------------------------------------------------
+// HalEnemyComponent & HalFlyingComponent (Runtime Horde AI)
+// ----------------------------------------------------------------------------
+struct HalEnemyComponent
+{
+  HalEnemyArchetype _Archetype      = HalEnemyArchetype::JackalSwarmer;
+  HalEnemyState     _State          = HalEnemyState::Approach;
+  float             _StateTimer     = 0.0f;
+  float             _AttackCooldown = 0.4f;
+  float             _ScreamTimer    = 0.0f;
+  float             _Radius         = 0.45f;
+  float             _HalfHeight     = 0.55f;
+  Vec3              _Velocity       = Vec3(0.0f);
+  Vec3              _ChargeDir      = Vec3(0.0f, 0.0f, -1.0f);
+  float             _StrafeSign     = 1.0f;
+  uint32_t          _WaveId         = 0u;
+  uint32_t          _ScoreValue     = 100u;
+  bool              _ChainDetonated = false;
+  bool              _DropSpawned    = false;
+};
+
+struct HalFlyingComponent
+{
+  float _CruiseAltitude = 12.0f;
+  float _OrbitAngle     = 0.0f;
+  float _OrbitRadius    = 20.0f;
+  float _OrbitDirection = 1.0f;
+};
+
+// ----------------------------------------------------------------------------
+// Arena Gates, Spawn Alcoves & Encounter Triggers (Serialized)
+// ----------------------------------------------------------------------------
+struct HalArenaGateComponent
+{
+  std::string _GateId;
+  Vec3        _ClosedPos     = Vec3(0.0f);
+  Vec3        _OpenPos       = Vec3(0.0f);
+  bool        _HasPositions  = false;
+  bool        _Locked        = false;
+  float       _SlideProgress = 0.0f; // 0 = open, 1 = closed
+  float       _SlideSpeed    = 3.0f;
+};
+
+struct HalSpawnAlcoveComponent
+{
+  std::string _AlcoveId;
+  float       _SpawnRadius  = 4.0f;
+  float       _FacingYawDeg = 0.0f;
+};
+
+struct HalEncounterTriggerComponent
+{
+  std::string _TriggerId;
+  float       _Radius     = 14.0f;
+  bool        _Triggered  = false;
+  std::string _WavePreset = "crucible";
+};
+
+// ----------------------------------------------------------------------------
 // HalPlayerComponent
 // Runtime Serious-style movement & telemetry state for Hal's CharacterVirtual.
 // ----------------------------------------------------------------------------

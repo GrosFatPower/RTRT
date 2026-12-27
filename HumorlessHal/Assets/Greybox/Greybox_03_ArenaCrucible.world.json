@@ -1,0 +1,3793 @@
+{
+  "assets": {
+    "materials": [
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      }
+    ],
+    "meshes": [
+      {
+        "key": "greybox://box?w=120.0000&h=1.0000&d=120.0000",
+        "name": "greybox://box?w=120.0000&h=1.0000&d=120.0000",
+        "sourcePath": "greybox://box?w=120.0000&h=1.0000&d=120.0000"
+      },
+      {
+        "key": "greybox://box?w=122.0000&h=10.0000&d=1.0000",
+        "name": "greybox://box?w=122.0000&h=10.0000&d=1.0000",
+        "sourcePath": "greybox://box?w=122.0000&h=10.0000&d=1.0000"
+      },
+      {
+        "key": "greybox://box?w=1.0000&h=10.0000&d=120.0000",
+        "name": "greybox://box?w=1.0000&h=10.0000&d=120.0000",
+        "sourcePath": "greybox://box?w=1.0000&h=10.0000&d=120.0000"
+      },
+      {
+        "key": "greybox://box?w=12.0000&h=0.7000&d=12.0000",
+        "name": "greybox://box?w=12.0000&h=0.7000&d=12.0000",
+        "sourcePath": "greybox://box?w=12.0000&h=0.7000&d=12.0000"
+      },
+      {
+        "key": "greybox://box?w=8.0000&h=0.7000&d=8.0000",
+        "name": "greybox://box?w=8.0000&h=0.7000&d=8.0000",
+        "sourcePath": "greybox://box?w=8.0000&h=0.7000&d=8.0000"
+      },
+      {
+        "key": "greybox://box?w=5.0000&h=0.7000&d=5.0000",
+        "name": "greybox://box?w=5.0000&h=0.7000&d=5.0000",
+        "sourcePath": "greybox://box?w=5.0000&h=0.7000&d=5.0000"
+      },
+      {
+        "key": "greybox://box?w=2.6000&h=14.0000&d=2.6000",
+        "name": "greybox://box?w=2.6000&h=14.0000&d=2.6000",
+        "sourcePath": "greybox://box?w=2.6000&h=14.0000&d=2.6000"
+      },
+      {
+        "key": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "name": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "sourcePath": "greybox://box?w=2.2000&h=10.0000&d=2.2000"
+      },
+      {
+        "key": "greybox://box?w=12.0000&h=4.0000&d=44.0000",
+        "name": "greybox://box?w=12.0000&h=4.0000&d=44.0000",
+        "sourcePath": "greybox://box?w=12.0000&h=4.0000&d=44.0000"
+      },
+      {
+        "key": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "name": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "sourcePath": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300"
+      },
+      {
+        "key": "greybox://box?w=16.0000&h=6.0000&d=1.0000",
+        "name": "greybox://box?w=16.0000&h=6.0000&d=1.0000",
+        "sourcePath": "greybox://box?w=16.0000&h=6.0000&d=1.0000"
+      },
+      {
+        "key": "greybox://box?w=1.0000&h=6.0000&d=16.0000",
+        "name": "greybox://box?w=1.0000&h=6.0000&d=16.0000",
+        "sourcePath": "greybox://box?w=1.0000&h=6.0000&d=16.0000"
+      },
+      {
+        "key": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "name": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "sourcePath": "greybox://box?w=0.6000&h=0.6000&d=0.6000"
+      }
+    ],
+    "textures": [
+      {
+        "key": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "flags": 0,
+      "guid": 1,
+      "name": "DesertSky",
+      "parentGuid": 0,
+      "skyAtmosphere": {
+        "aerialPerspectiveMaxKm": 32.0,
+        "aerialPerspectiveScale": 1.0,
+        "atmosphereHeightKm": 100.0,
+        "cameraAltitudeOffsetKm": 0.05000000074505806,
+        "dayCycleSpeed": 0.0,
+        "directSunAzimuthDeg": 130.0,
+        "directSunElevationDeg": 38.0,
+        "driveSunLight": true,
+        "groundAlbedo": [
+          0.18000000715255737,
+          0.1599999964237213,
+          0.14000000059604645
+        ],
+        "latitudeDeg": 35.0,
+        "mieAbsorption": [
+          0.0004400000034365803,
+          0.0004400000034365803,
+          0.0004400000034365803
+        ],
+        "mieAnisotropy": 0.800000011920929,
+        "mieScaleHeightKm": 1.2000000476837158,
+        "mieScattering": [
+          0.003996000159531832,
+          0.003996000159531832,
+          0.003996000159531832
+        ],
+        "mode": 1,
+        "multiScatteringFactor": 1.0,
+        "ozoneAbsorption": [
+          0.0006500000017695129,
+          0.0018810000037774444,
+          8.499999967170879e-05
+        ],
+        "ozoneCenterAltitudeKm": 25.0,
+        "ozoneWidthKm": 15.0,
+        "planetRadiusKm": 6360.0,
+        "rayleighScaleHeightKm": 8.0,
+        "rayleighScattering": [
+          0.005801999941468239,
+          0.013558000326156616,
+          0.03310000151395798
+        ],
+        "skyLuminanceFactor": 1.0,
+        "sunAngularRadiusDeg": 0.5450000166893005,
+        "sunAzimuthDeg": 135.0,
+        "sunIlluminance": 22.0,
+        "sunTint": [
+          1.0,
+          0.9800000190734863,
+          0.949999988079071
+        ],
+        "timeOfDayHours": 10.5,
+        "useDirectSunAngles": true,
+        "worldUnitScaleKm": 0.0010000000474974513
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPlayerSpawn": {
+          "isDefault": true,
+          "spawnYawDeg": 0.0
+        }
+      },
+      "flags": 0,
+      "guid": 2,
+      "name": "PlayerSpawn_Default",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.05000000074505806,
+          44.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            60.0,
+            0.5,
+            60.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            120.0,
+            1.0,
+            120.0
+          ],
+          "gridColor": [
+            0.32899999618530273,
+            0.3449999988079071,
+            0.37599998712539673
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 3,
+      "name": "Arena_Floor",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=120.0000&h=1.0000&d=120.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          -0.5,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            61.0,
+            5.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            122.0,
+            10.0,
+            1.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 4,
+      "name": "Wall_North",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=122.0000&h=10.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          5.0,
+          -60.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            61.0,
+            5.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            122.0,
+            10.0,
+            1.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 5,
+      "name": "Wall_South",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=122.0000&h=10.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          5.0,
+          60.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            5.0,
+            60.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            10.0,
+            120.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 6,
+      "name": "Wall_West",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=10.0000&d=120.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -60.5,
+          5.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            5.0,
+            60.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            10.0,
+            120.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 7,
+      "name": "Wall_East",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=10.0000&d=120.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          60.5,
+          5.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            0.3499999940395355,
+            6.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            0.699999988079071,
+            12.0
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 8,
+      "name": "Obelisk_Tier1",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=0.7000&d=12.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.3499999940395355,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            4.0,
+            0.3499999940395355,
+            4.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            8.0,
+            0.699999988079071,
+            8.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 9,
+      "name": "Obelisk_Tier2",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=8.0000&h=0.7000&d=8.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          1.0499999523162842,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            2.5,
+            0.3499999940395355,
+            2.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            5.0,
+            0.699999988079071,
+            5.0
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 10,
+      "name": "Obelisk_Tier3",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=5.0000&h=0.7000&d=5.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          1.75,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.2999999523162842,
+            7.0,
+            1.2999999523162842
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.5999999046325684,
+            14.0,
+            2.5999999046325684
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 11,
+      "name": "Obelisk_Shaft",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.6000&h=14.0000&d=2.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          9.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalEncounterTrigger": {
+          "radius": 14.0,
+          "triggerId": "crucible_start",
+          "wavePreset": "crucible"
+        }
+      },
+      "flags": 0,
+      "guid": 12,
+      "name": "Trigger_CrucibleStart",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.5,
+          12.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 13,
+      "name": "Colonnade_Pillar_0",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          24.0,
+          5.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 14,
+      "name": "Colonnade_Pillar_1",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          20.784608840942383,
+          5.0,
+          12.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 15,
+      "name": "Colonnade_Pillar_2",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          11.999999046325684,
+          5.0,
+          20.784610748291016
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 16,
+      "name": "Colonnade_Pillar_3",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -1.0490732620382914e-06,
+          5.0,
+          24.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 17,
+      "name": "Colonnade_Pillar_4",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -12.000001907348633,
+          5.0,
+          20.784608840942383
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 18,
+      "name": "Colonnade_Pillar_5",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -20.784608840942383,
+          5.0,
+          12.000001907348633
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 19,
+      "name": "Colonnade_Pillar_6",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -24.0,
+          5.0,
+          -2.098146524076583e-06
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 20,
+      "name": "Colonnade_Pillar_7",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -20.78460693359375,
+          5.0,
+          -12.000003814697266
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 21,
+      "name": "Colonnade_Pillar_8",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -11.999998092651367,
+          5.0,
+          -20.784610748291016
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 22,
+      "name": "Colonnade_Pillar_9",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          2.861971211132186e-07,
+          5.0,
+          -24.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 23,
+      "name": "Colonnade_Pillar_10",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          11.999998092651367,
+          5.0,
+          -20.784610748291016
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.100000023841858,
+            5.0,
+            1.100000023841858
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.200000047683716,
+            10.0,
+            2.200000047683716
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 24,
+      "name": "Colonnade_Pillar_11",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.2000&h=10.0000&d=2.2000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          20.78461456298828,
+          5.0,
+          -11.999994277954102
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            2.0,
+            22.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            4.0,
+            44.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 25,
+      "name": "Terrace_West",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=4.0000&d=44.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -45.0,
+          2.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            3.0,
+            2.0,
+            3.4649999141693115
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 6
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            6.0,
+            4.0,
+            6.929999828338623
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 1,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 26,
+      "name": "Terrace_West_RampN",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -45.0,
+          2.0,
+          -25.459999084472656
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            3.0,
+            2.0,
+            3.4649999141693115
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 6
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            6.0,
+            4.0,
+            6.929999828338623
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 1,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 27,
+      "name": "Terrace_West_RampS",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -45.0,
+          2.0,
+          25.459999084472656
+        ],
+        "rot": [
+          0.0,
+          1.0,
+          0.0,
+          -4.371138828673793e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            2.0,
+            22.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            4.0,
+            44.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 28,
+      "name": "Terrace_East",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=4.0000&d=44.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          45.0,
+          2.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            3.0,
+            2.0,
+            3.4649999141693115
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 6
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            6.0,
+            4.0,
+            6.929999828338623
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 1,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 29,
+      "name": "Terrace_East_RampN",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          45.0,
+          2.0,
+          -25.459999084472656
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            3.0,
+            2.0,
+            3.4649999141693115
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 6
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            6.0,
+            4.0,
+            6.929999828338623
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 1,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 30,
+      "name": "Terrace_East_RampS",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://ramp?w=6.0000&h=4.0000&d=6.9300",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          45.0,
+          2.0,
+          25.459999084472656
+        ],
+        "rot": [
+          0.0,
+          1.0,
+          0.0,
+          -4.371138828673793e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalSpawnAlcove": {
+          "alcoveId": "North",
+          "facingYawDeg": 0.0,
+          "spawnRadius": 5.0
+        }
+      },
+      "flags": 0,
+      "guid": 31,
+      "name": "SpawnAlcove_North",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.0,
+          -49.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalSpawnAlcove": {
+          "alcoveId": "South",
+          "facingYawDeg": 180.0,
+          "spawnRadius": 5.0
+        }
+      },
+      "flags": 0,
+      "guid": 32,
+      "name": "SpawnAlcove_South",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.0,
+          49.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalSpawnAlcove": {
+          "alcoveId": "West",
+          "facingYawDeg": 90.0,
+          "spawnRadius": 5.0
+        }
+      },
+      "flags": 0,
+      "guid": 33,
+      "name": "SpawnAlcove_West",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          -33.0,
+          0.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalSpawnAlcove": {
+          "alcoveId": "East",
+          "facingYawDeg": -90.0,
+          "spawnRadius": 5.0
+        }
+      },
+      "flags": 0,
+      "guid": 34,
+      "name": "SpawnAlcove_East",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          33.0,
+          0.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalArenaGate": {
+          "closedPos": [
+            0.0,
+            3.0,
+            -59.0
+          ],
+          "gateId": "North",
+          "hasPositions": true,
+          "locked": false,
+          "openPos": [
+            0.0,
+            -3.5,
+            -59.0
+          ],
+          "slideSpeed": 3.0
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            8.0,
+            3.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            16.0,
+            6.0,
+            1.0
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 35,
+      "name": "Gate_North",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=16.0000&h=6.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          -3.5,
+          -59.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalArenaGate": {
+          "closedPos": [
+            0.0,
+            3.0,
+            59.0
+          ],
+          "gateId": "South",
+          "hasPositions": true,
+          "locked": false,
+          "openPos": [
+            0.0,
+            -3.5,
+            59.0
+          ],
+          "slideSpeed": 3.0
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            8.0,
+            3.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            16.0,
+            6.0,
+            1.0
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 36,
+      "name": "Gate_South",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=16.0000&h=6.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          -3.5,
+          59.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalArenaGate": {
+          "closedPos": [
+            -59.0,
+            3.0,
+            0.0
+          ],
+          "gateId": "West",
+          "hasPositions": true,
+          "locked": false,
+          "openPos": [
+            -59.0,
+            -3.5,
+            0.0
+          ],
+          "slideSpeed": 3.0
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            3.0,
+            8.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            6.0,
+            16.0
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 37,
+      "name": "Gate_West",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=6.0000&d=16.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -59.0,
+          -3.5,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalArenaGate": {
+          "closedPos": [
+            59.0,
+            3.0,
+            0.0
+          ],
+          "gateId": "East",
+          "hasPositions": true,
+          "locked": false,
+          "openPos": [
+            59.0,
+            -3.5,
+            0.0
+          ],
+          "slideSpeed": 3.0
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            3.0,
+            8.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            6.0,
+            16.0
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 38,
+      "name": "Gate_East",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=6.0000&d=16.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          59.0,
+          -3.5,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "shell_box",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 39,
+      "name": "Depot_Shells_NW",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.880&g=0.260&b=0.200&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -28.0,
+          0.8999999761581421,
+          -32.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "bullet_belt",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 40,
+      "name": "Depot_Bullets_NE",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.780&b=0.200&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          28.0,
+          0.8999999761581421,
+          -32.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "rocket_pack",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 41,
+      "name": "Depot_Rockets_SW",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -28.0,
+          0.8999999761581421,
+          32.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "grenade_pack",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 42,
+      "name": "Depot_Gren_SE",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.750&g=0.820&b=0.180&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          28.0,
+          0.8999999761581421,
+          32.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "energy_battery",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 43,
+      "name": "Depot_Energy_W",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.160&g=0.900&b=1.000&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -45.0,
+          4.900000095367432,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "ankh_heart",
+          "respawnSeconds": 25.0
+        }
+      },
+      "flags": 0,
+      "guid": 44,
+      "name": "Depot_Ankh_E",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          45.0,
+          4.900000095367432,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "medkit",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 45,
+      "name": "Depot_Med_N",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -10.0,
+          0.8999999761581421,
+          -38.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "heavy_plate",
+          "respawnSeconds": 18.0
+        }
+      },
+      "flags": 0,
+      "guid": 46,
+      "name": "Depot_Plate_S",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.160&g=0.520&b=0.920&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          10.0,
+          0.8999999761581421,
+          38.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "dual_pistol_upgrade",
+          "respawnSeconds": 0.0
+        }
+      },
+      "flags": 0,
+      "guid": 47,
+      "name": "Depot_Dual",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.8999999761581421,
+          34.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "bait_ambush",
+          "pickupId": "vitality_pill",
+          "respawnSeconds": 0.0
+        }
+      },
+      "flags": 0,
+      "guid": 48,
+      "name": "Bait_VitalityPill",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.8999999761581421,
+          -49.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "rocket_pack",
+          "respawnSeconds": 15.0
+        }
+      },
+      "flags": 0,
+      "guid": 49,
+      "name": "Bait_RocketCrate",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.460&b=0.140&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.6000&h=0.6000&d=0.6000",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          3.5,
+          0.8999999761581421,
+          -49.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalGymStation": {
+          "hint": "Advance toward the central obelisk to trigger the 3-wave 92-enemy horde onslaught!",
+          "stationId": "crucible",
+          "title": "ARENA CRUCIBLE (120m x 120m)",
+          "triggerRadius": 10.0
+        }
+      },
+      "flags": 0,
+      "guid": 50,
+      "name": "Station_crucible",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.5,
+          44.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "kind": "world",
+  "version": 1
+}

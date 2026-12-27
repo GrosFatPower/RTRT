@@ -110,10 +110,59 @@ void RegisterHalComponentPools( RTRT::World::EntityWorld & ioWorld )
   };
   ioWorld.RegisterComponentPool<HalTargetDummyComponent>("HalTargetDummy", std::move(dummyHooks));
 
+  RTRT::World::ComponentHooks<HalArenaGateComponent> gateHooks;
+  gateHooks._Serialize = []( const HalArenaGateComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteString("gateId", iComp._GateId);
+    ioWriter.WriteVec3("closedPos", iComp._ClosedPos);
+    ioWriter.WriteVec3("openPos", iComp._OpenPos);
+    ioWriter.WriteBool("hasPositions", iComp._HasPositions);
+    ioWriter.WriteBool("locked", iComp._Locked);
+    ioWriter.WriteFloat("slideSpeed", iComp._SlideSpeed);
+  };
+  gateHooks._Deserialize = []( HalArenaGateComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._GateId        = iReader.ReadString("gateId", "");
+    oComp._ClosedPos     = iReader.ReadVec3("closedPos", Vec3(0.0f));
+    oComp._OpenPos       = iReader.ReadVec3("openPos", Vec3(0.0f));
+    oComp._HasPositions  = iReader.ReadBool("hasPositions", false);
+    oComp._Locked        = iReader.ReadBool("locked", false);
+    oComp._SlideSpeed    = iReader.ReadFloat("slideSpeed", 3.0f);
+    oComp._SlideProgress = oComp._Locked ? 1.0f : 0.0f;
+  };
+  ioWorld.RegisterComponentPool<HalArenaGateComponent>("HalArenaGate", std::move(gateHooks));
+
+  RTRT::World::ComponentHooks<HalSpawnAlcoveComponent> alcoveHooks;
+  alcoveHooks._Serialize = []( const HalSpawnAlcoveComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteString("alcoveId", iComp._AlcoveId);
+    ioWriter.WriteFloat("spawnRadius", iComp._SpawnRadius);
+    ioWriter.WriteFloat("facingYawDeg", iComp._FacingYawDeg);
+  };
+  alcoveHooks._Deserialize = []( HalSpawnAlcoveComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._AlcoveId     = iReader.ReadString("alcoveId", "");
+    oComp._SpawnRadius  = iReader.ReadFloat("spawnRadius", 4.0f);
+    oComp._FacingYawDeg = iReader.ReadFloat("facingYawDeg", 0.0f);
+  };
+  ioWorld.RegisterComponentPool<HalSpawnAlcoveComponent>("HalSpawnAlcove", std::move(alcoveHooks));
+
+  RTRT::World::ComponentHooks<HalEncounterTriggerComponent> trigHooks;
+  trigHooks._Serialize = []( const HalEncounterTriggerComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteString("triggerId", iComp._TriggerId);
+    ioWriter.WriteFloat("radius", iComp._Radius);
+    ioWriter.WriteString("wavePreset", iComp._WavePreset);
+  };
+  trigHooks._Deserialize = []( HalEncounterTriggerComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._TriggerId  = iReader.ReadString("triggerId", "crucible_start");
+    oComp._Radius     = iReader.ReadFloat("radius", 14.0f);
+    oComp._WavePreset = iReader.ReadString("wavePreset", "crucible");
+    oComp._Triggered  = false;
+  };
+  ioWorld.RegisterComponentPool<HalEncounterTriggerComponent>("HalEncounterTrigger", std::move(trigHooks));
+
   // Runtime-only pools (excluded from .world.json serialization)
   ioWorld.RegisterComponentPool<HalPlayerComponent>("HalPlayer");
   ioWorld.RegisterComponentPool<HalWeaponInventoryComponent>("HalWeaponInventory");
   ioWorld.RegisterComponentPool<HalProjectileComponent>("HalProjectile");
+  ioWorld.RegisterComponentPool<HalEnemyComponent>("HalEnemy");
+  ioWorld.RegisterComponentPool<HalFlyingComponent>("HalFlying");
 }
 
 // ----------------------------------------------------------------------------

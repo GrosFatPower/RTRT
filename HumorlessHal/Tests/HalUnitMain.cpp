@@ -6,10 +6,16 @@
 #include "Core/HalConfig.h"
 #include "Core/HalTypes.h"
 #include "Core/HalWorld.h"
+#include "Encounters/HalArenaGateSystem.h"
+#include "Encounters/HalWaveDirector.h"
+#include "Enemies/HalEnemyConfig.h"
+#include "Enemies/HalEnemySystem.h"
+#include "Levels/HalArenaCrucibleBuilder.h"
 #include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 #include "Player/HalPlayerController.h"
 
+#include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
@@ -21,6 +27,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -836,6 +843,224 @@ bool TestFiringRangeWorldRoundTrip()
   return ok;
 }
 
+// ----------------------------------------------------------------------------
+// 10. All 5 Enemy Archetypes & Overload Zealot Chain-Explosion
+// ----------------------------------------------------------------------------
+bool TestEnemyArchetypesAndZealotChain()
+{
+  Hal::HalEnemyDatabase db;
+  bool ok = true;
+  ok &= Check(db.LoadEnemiesJson(Hal::ResolveHalPath("Config/Enemies.json")), "Load Enemies.json");
+
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  Hal::HalMovementConfig movCfg;
+  physics.Initialize(Vec3(0.0f, -movCfg._Gravity, 0.0f));
+  MakeFlatFloor(physics);
+
+  const auto player = world.CreateEntity("HalPlayer");
+  world.AddComponent<Hal::HalPlayerComponent>(player)._Position = Vec3(0.0f, 0.0f, 30.0f);
+  world.AddComponent<Hal::HalVitalityComponent>(player)._Team = Hal::HalTeam::Player;
+
+  Hal::HalEnemySystem enemySys;
+  Hal::HalDamageSystem dmgSys;
+  RTRT::AI::FlowField2D flow;
+  Hal::HalCombatFeedbackBuffer fb;
+
+  // Spawn all 5 archetypes
+  for ( int i = 0; i < 5; ++i )
+    enemySys.SpawnEnemy(static_cast<Hal::HalEnemyArchetype>(i), Vec3(static_cast<float>(i) * 8.0f - 16.0f, 0.0f, 0.0f), 1u, db, world, assets, physics);
+  ok &= Check(enemySys.CountAliveEnemies(world) == 5u, "All 5 enemy archetypes spawned");
+
+  // Zealot chain-explosion kills adjacent Jackal Swarmer within 2.25 m inner core
+  const auto zealot = enemySys.SpawnEnemy(Hal::HalEnemyArchetype::OverloadZealot, Vec3(0.0f, 0.0f, -15.0f), 2u, db, world, assets, physics);
+  const auto jackal = enemySys.SpawnEnemy(Hal::HalEnemyArchetype::JackalSwarmer, Vec3(2.2f, 0.0f, -15.0f), 2u, db, world, assets, physics);
+  world.UpdateTransformHierarchy();
+
+  dmgSys.ApplyDamage(world, zealot, 50.0f, Hal::HalDamageType::Bullet, 0.0f, Vec3(0.0f, 1.0f, -15.0f), Vec3(0.0f, 1.0f, 0.0f), player, false, 0.0f, &fb, &physics);
+  enemySys.FixedTick(kFixedDt, db, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+  ok &= Check(!world.IsAlive(zealot), "Zealot destroyed");
+  ok &= Check(!world.IsAlive(jackal) || world.GetComponent<Hal::HalVitalityComponent>(jackal)->_Dead, "Zealot chain-explosion kills adjacent Jackal");
+
+  // Zealot self-detonation deals a single 40 dmg hit to Hal (no double-damage stacking)
+  enemySys.ClearAllEnemies(world, physics);
+  auto & pVit = *world.GetComponent<Hal::HalVitalityComponent>(player);
+  pVit._Health = 100.0f;
+  pVit._Armor  = 0.0f;
+  pVit._Dead   = false;
+  enemySys.SpawnEnemy(Hal::HalEnemyArchetype::OverloadZealot, Vec3(0.0f, 0.0f, 28.5f), 2u, db, world, assets, physics);
+  world.UpdateTransformHierarchy();
+  enemySys.FixedTick(kFixedDt, db, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+  ok &= Check(pVit._Health >= 59.5f, "Zealot self-detonation deals single 40 dmg hit (no double stack)");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 11. Wave Director Paced Trickle, Active Cap, Overlap Rule & Bait Ambush
+// ----------------------------------------------------------------------------
+bool TestWaveDirectorOverlapAndBaitAmbush()
+{
+  Hal::HalEnemyDatabase db;
+  Hal::HalMovementConfig movCfg;
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -movCfg._Gravity, 0.0f));
+  MakeFlatFloor(physics);
+
+  const auto player = world.CreateEntity("HalPlayer");
+  world.AddComponent<Hal::HalPlayerComponent>(player)._Position = Vec3(0.0f, 0.0f, 20.0f);
+  world.AddComponent<Hal::HalVitalityComponent>(player)._Team = Hal::HalTeam::Player;
+
+  Hal::HalEnemySystem enemySys;
+  Hal::HalArenaGateSystem gates;
+  Hal::HalWaveDirector director;
+  Hal::HalCombatFeedbackBuffer fb;
+
+  // Benchmark mode still spawns at kMaxSpawnsPerTick (16)
+  director.StartBenchmarkHorde(40u);
+  director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  bool ok = true;
+  ok &= Check(enemySys.CountAliveEnemies(world) == Hal::HalWaveDirector::kMaxSpawnsPerTick, "Benchmark spawn throttle == 16/tick");
+
+  // Reset and verify paced Crucible waves
+  enemySys.ClearAllEnemies(world, physics);
+  director.StartCrucibleEncounter(world, gates);
+  ok &= Check(director.IsActive() && ( director.GetTotalWaves() == 3u ), "Crucible 3-wave encounter active");
+
+  // First tick spawns opening burst (4 enemies)
+  director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  ok &= Check(enemySys.CountAliveEnemies(world) == 4u, "Wave 1 opening burst == 4");
+
+  // Stepping 900 ticks (15 s) without killing caps alive count at Wave 1 max (12), leaving 8 pending
+  for ( int i = 0; i < 900; ++i )
+    director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  ok &= Check(enemySys.CountAliveEnemies(world, 1u) == 12u, "Wave 1 active cap == 12");
+  ok &= Check(director.GetPendingSpawns() == 8u, "Wave 1 leaves 8 pending while at cap");
+
+  // Clear Wave 1 alive enemies and let remaining 8 drain over 600 ticks (10 s)
+  enemySys.ClearAllEnemies(world, physics);
+  for ( int i = 0; i < 600; ++i )
+    director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  ok &= Check(director.GetPendingSpawns() == 0u, "Wave 1 drained remaining 8 enemies");
+
+  // Clear remaining Wave 1 enemies -> triggers Wave 2 immediately
+  enemySys.ClearAllEnemies(world, physics);
+  director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  ok &= Check(director.GetCurrentWaveIndex() == 2u, "Wave 2 triggered by <=25% overlap rule");
+
+  // Bait ambush enqueues 6 Zealots
+  const uint32_t before = director.GetPendingSpawns();
+  director.TriggerBaitAmbush(6u);
+  ok &= Check(director.GetPendingSpawns() == before + 6u, "Bait ambush queues 6 Zealots");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 12. Arena Crucible World & FlowField2D Bake Verification
+// ----------------------------------------------------------------------------
+bool TestCrucibleArenaAndFlowFieldBake()
+{
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  bool ok = true;
+  ok &= Check(Hal::BuildArenaCrucibleWorld(world, assets), "BuildArenaCrucibleWorld");
+
+  const auto * gates   = world.TryGetPool<Hal::HalArenaGateComponent>();
+  const auto * alcoves = world.TryGetPool<Hal::HalSpawnAlcoveComponent>();
+  ok &= Check(gates && ( gates->Size() == 4u ), "Crucible has 4 sliding gates");
+  ok &= Check(alcoves && ( alcoves->Size() == 4u ), "Crucible has 4 spawn alcoves");
+
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -22.0f, 0.0f));
+  world.UpdateTransformHierarchy();
+  physics.SyncCollidersFromWorld(world, assets);
+
+  RTRT::AABB<Vec3> bounds;
+  bounds.Insert(Vec3(-58.0f, -1.0f, -58.0f));
+  bounds.Insert(Vec3( 58.0f, 12.0f,  58.0f));
+  RTRT::AI::FlowField2D flow;
+  ok &= Check(flow.BakeFromPhysics(physics, bounds, RTRT::AI::FlowBakeSettings{}), "Crucible FlowField bake");
+  ok &= Check(flow.CountWalkableCells() > 10000u, "Crucible has > 10k walkable cells");
+  ok &= Check(flow.SolveToTarget(Vec3(0.0f, 0.0f, 44.0f)), "Crucible FlowField solve");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 13. 200-Enemy Horde CPU Simulation Budget (<= 6.9 ms mean, <= 12.0 ms p99)
+// ----------------------------------------------------------------------------
+bool Test200EnemyHordeCpuBudget()
+{
+  Hal::HalEnemyDatabase db;
+  Hal::HalMovementConfig movCfg;
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::BuildArenaCrucibleWorld(world, assets);
+
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -movCfg._Gravity, 0.0f));
+  world.UpdateTransformHierarchy();
+  physics.SyncCollidersFromWorld(world, assets);
+
+  RTRT::AABB<Vec3> bounds;
+  bounds.Insert(Vec3(-58.0f, -1.0f, -58.0f));
+  bounds.Insert(Vec3( 58.0f, 12.0f,  58.0f));
+  RTRT::AI::FlowField2D flow;
+  flow.BakeFromPhysics(physics, bounds, RTRT::AI::FlowBakeSettings{});
+  flow.SolveToTarget(Vec3(0.0f, 0.0f, 44.0f));
+
+  const auto player = world.CreateEntity("HalPlayer");
+  world.AddComponent<Hal::HalPlayerComponent>(player)._Position = Vec3(0.0f, 0.0f, 44.0f);
+  auto & pVit = world.AddComponent<Hal::HalVitalityComponent>(player);
+  pVit._Health = 99999.0f;
+  pVit._MaxHealth = 99999.0f;
+  pVit._Team = Hal::HalTeam::Player;
+
+  Hal::HalEnemySystem enemySys;
+  Hal::HalDamageSystem dmgSys;
+  Hal::HalProjectileSystem projSys;
+  Hal::HalCombatFeedbackBuffer fb;
+
+  for ( int i = 0; i < 200; ++i )
+  {
+    const float ang = static_cast<float>(i) * 0.314159f;
+    const float rad = 14.0f + static_cast<float>(i % 10) * 3.0f;
+    const Hal::HalEnemyArchetype arch = static_cast<Hal::HalEnemyArchetype>(i % 5);
+    enemySys.SpawnEnemy(arch, Vec3(std::cos(ang) * rad, 0.0f, std::sin(ang) * rad), 1u, db, world, assets, physics);
+  }
+  world.UpdateTransformHierarchy();
+
+  std::vector<double> tickMs;
+  tickMs.reserve(120u);
+  for ( int t = 0; t < 120; ++t )
+  {
+    const auto t0 = std::chrono::steady_clock::now();
+    if ( ( t % 4 ) == 0 )
+      flow.SolveToTarget(Vec3(0.0f, 0.0f, 44.0f));
+    enemySys.FixedTick(kFixedDt, db, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+    projSys.FixedTick(kFixedDt, movCfg, dmgSys, world, physics, &fb);
+    dmgSys.TickVitalityAndDummies(kFixedDt, world, &physics);
+    fb.ClearFrameEvents();
+    const auto t1 = std::chrono::steady_clock::now();
+    tickMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+  }
+
+  std::sort(tickMs.begin(), tickMs.end());
+  double sum = 0.0;
+  for ( double v : tickMs ) sum += v;
+  const double mean = sum / static_cast<double>(tickMs.size());
+  const double p99  = tickMs[static_cast<size_t>(0.99 * static_cast<double>(tickMs.size() - 1u))];
+  std::cout << "    200-enemy CPU tick: mean=" << mean << "ms p99=" << p99 << "ms" << std::endl;
+
+  bool ok = true;
+  ok &= Check(mean <= 6.9, "200-enemy CPU mean <= 6.9 ms");
+  ok &= Check(p99  <= 12.0, "200-enemy CPU p99 <= 12.0 ms");
+  return ok;
+}
+
 } // namespace
 
 int main()
@@ -849,6 +1074,10 @@ int main()
   RunTest("unit_hal_weapons_hitscan_and_ammo_pools", TestWeaponsHitscanAndAmmoPools);
   RunTest("unit_hal_projectiles_splash_bounce_and_pierce", TestProjectilesSplashBounceAndPierce);
   RunTest("unit_hal_firing_range_world_round_trip", TestFiringRangeWorldRoundTrip);
+  RunTest("unit_hal_enemy_archetypes_and_zealot_chain", TestEnemyArchetypesAndZealotChain);
+  RunTest("unit_hal_wave_director_overlap_and_bait_ambush", TestWaveDirectorOverlapAndBaitAmbush);
+  RunTest("unit_hal_crucible_arena_and_flow_field_bake", TestCrucibleArenaAndFlowFieldBake);
+  RunTest("unit_hal_200_enemy_horde_cpu_budget", Test200EnemyHordeCpuBudget);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;

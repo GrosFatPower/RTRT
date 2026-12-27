@@ -64,6 +64,11 @@ struct HalCombatFeedbackBuffer
   bool                          _KillConfirmed      = false;
   bool                          _GibConfirmed       = false;
   float                         _PlayerDamageTaken  = 0.0f;
+  Vec3                          _LastDamageOrigin   = Vec3(0.0f);
+  bool                          _HasDamageOrigin    = false;
+  uint32_t                      _EnemiesKilled      = 0u;
+  uint32_t                      _ScoreEarned        = 0u;
+  std::string                   _TriggeredBaitId;
   std::string                   _LastPickupToast;
 
   void ClearFrameEvents()
@@ -75,6 +80,10 @@ struct HalCombatFeedbackBuffer
     _KillConfirmed     = false;
     _GibConfirmed      = false;
     _PlayerDamageTaken = 0.0f;
+    _HasDamageOrigin   = false;
+    _EnemiesKilled     = 0u;
+    _ScoreEarned       = 0u;
+    _TriggeredBaitId.clear();
     _LastPickupToast.clear();
   }
 

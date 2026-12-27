@@ -135,6 +135,42 @@ void RegisterHalSceneEditorInspectors( RTRT::Framework::SceneEditor & ioEditor )
       ImGui::TextDisabled("Live DPS: %.1f | Last Hit: %.1f", dm->_DisplayDps, dm->_LastHitDamage);
       return changed;
     });
+
+  ioEditor.RegisterCustomInspector(
+    "HalArenaGate",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * gate = ioWorld.GetComponent<HalArenaGateComponent>(iEntity);
+      if ( !gate )
+        return false;
+      bool changed = false;
+      changed |= ImGui::Checkbox("Locked", &gate->_Locked);
+      changed |= ImGui::DragFloat("Slide Speed", &gate->_SlideSpeed, 0.25f, 0.5f, 15.0f);
+      return changed;
+    });
+
+  ioEditor.RegisterCustomInspector(
+    "HalSpawnAlcove",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * alc = ioWorld.GetComponent<HalSpawnAlcoveComponent>(iEntity);
+      if ( !alc )
+        return false;
+      bool changed = false;
+      changed |= ImGui::DragFloat("Spawn Radius", &alc->_SpawnRadius, 0.25f, 1.0f, 15.0f);
+      changed |= ImGui::DragFloat("Facing Yaw", &alc->_FacingYawDeg, 1.0f, -180.0f, 180.0f);
+      return changed;
+    });
+
+  ioEditor.RegisterCustomInspector(
+    "HalEncounterTrigger",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * trig = ioWorld.GetComponent<HalEncounterTriggerComponent>(iEntity);
+      if ( !trig )
+        return false;
+      bool changed = false;
+      changed |= ImGui::DragFloat("Trigger Radius", &trig->_Radius, 0.5f, 2.0f, 50.0f);
+      changed |= ImGui::Checkbox("Triggered", &trig->_Triggered);
+      return changed;
+    });
 #else
   (void)ioEditor;
 #endif

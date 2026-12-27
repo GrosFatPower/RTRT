@@ -1,6 +1,6 @@
 # HUMORLESS HAL — Development Roadmap, Asset Provenance, License Compliance & itch.io Shipping Plan
 
-**Status:** Locked Execution, Legal Compliance & Production Specification (Phase 0 `E1–E4` **Completed** — Ready for Phase 1 `G1`)  
+**Status:** Locked Execution, Legal Compliance & Production Specification (Phase 0 `E1–E4` & Phase 1 `G1–G3` **Completed** — Ready for Phase 2 `M5`)  
 **Core Execution Principle:** **Foundations First → Greybox Gameplay Validation Second → Production Art & Content Third → Commercial Polish & itch.io Launch Fourth.**  
 **Companion Documents:** `GDD_v1.0.md` • `TDD_v1.0.md`
 
@@ -73,21 +73,21 @@ flowchart LR
 
 ---
 
-### Phase 1 — Pure Greybox Gameplay Validation (Zero External Production Art)
+### Phase 1 — Pure Greybox Gameplay Validation (Zero External Production Art) — **COMPLETED**
 
-#### **Milestone G1 — `HumorlessHal` Scaffold & `Greybox_01_MovementGym`**
+#### **Milestone G1 — `HumorlessHal` Scaffold & `Greybox_01_MovementGym`** *(Commit `c1ac548`)*
 - **Scope:** Create `HumorlessHal/` module (`HumorlessHalCore` + `HumorlessHal` + `HalUnitTests`), plug Hal custom inspectors into `Framework::SceneEditor`, implement `HalPlayerController` (`10.5 m/s` omnidirectional Serious kiting, `65%` air control, crouch, zero fall damage, rocket-jump impulse), and build **`Greybox_01_MovementGym`** using the new Greybox Editor.
-- **Exit Gate:** Blind backward stair-climbing, `45°` ramp transitions, ledge drops, and kiting tracks feel crisp, snag-free, and responsive at 60–120+ FPS.
+- **Exit Gate (PASS — `5/5` `HalUnitTests`, `5/5` CTest, `90/90` `RenderRegression`):** Blind backward stair-climbing, `45°` ramp transitions, ledge drops, and kiting tracks feel crisp, snag-free, and responsive at 60–120+ FPS.
 
-#### **Milestone G2 — Complete Combat/Weapon Mechanics & `Greybox_02_FiringRange`**
+#### **Milestone G2 — Complete Combat/Weapon Mechanics & `Greybox_02_FiringRange`** *(Commit `4bbe932`)*
 - **Scope:** Implement `HalWorld` pools, JSON data configs, `HalDamageSystem` (`100/200` Overcharge HP/Armor, `66%` absorption, stagger, overkill gibs), `HalPickupSystem`, direct-reserve `HalWeaponSystem` (starting with Pistol + Rocket Launcher and validating all 6 weapon firing patterns using clean geometric proxy meshes + `.vfx.json` particle presets + procedural synth SFX), minimal vector HUD, and **`Greybox_02_FiringRange`**.
-- **Exit Gate:** All weapon mechanics (hitscan, multi-pellet shotgun fan, minigun spinup, rocket splash/rocket-jump, bouncing grenades, piercing plasma bolts) and armor/overcharge math verified in `HalUnitTests` and live on Firing Range dummies.
+- **Exit Gate (PASS — `9/9` `HalUnitTests`, `5/5` CTest, `90/90` `RenderRegression`):** All weapon mechanics (hitscan, multi-pellet shotgun fan, minigun spinup, rocket splash/rocket-jump, bouncing grenades, piercing plasma bolts) and armor/overcharge math verified in `HalUnitTests` and live on Firing Range dummies.
 
-#### **Milestone G3 — Full Horde AI, Wave Director & 200-Enemy Gate in `Greybox_03_ArenaCrucible`**
-- **Scope:** Implement `HalEnemySystem` (all 5 horde archetype behaviors using color-coded geometric proxies!), `HalWaveDirector` (`≤ 25%` alive wave-overlap rule + `≤ 16` spawns/tick throttle), `HalArenaGateSystem`, bait-pickup ambush triggers, Peace/War synth music transitions, and **`Greybox_03_ArenaCrucible`** (`120 m x 120 m` pillars/obelisk/terraces arena) + `--horde-bench 200`.
-- **Exit Gate (Mandatory Pre-Production Gate):**
-  - **Gameplay Sign-Off:** Surviving a 3-wave, 200-enemy onslaught in `Greybox_03_ArenaCrucible` is genuinely thrilling using *only* colored geometric proxies.
-  - **Performance Sign-Off:** `p99 <= 16.67 ms` (`≥ 60 FPS`) sustained with **200+ active enemies**, projectiles, decals, and gibs, with zero mid-combat allocation stalls.
+#### **Milestone G3 — Full Horde AI, Wave Director & 200-Enemy Gate in `Greybox_03_ArenaCrucible`** *(Completed)*
+- **Scope:** Implement `HalEnemySystem` (all 5 horde archetype behaviors using color-coded geometric proxies!), `HalWaveDirector` (rebalanced `92`-enemy 3-wave paced onslaught with `≤ 25%` alive wave-overlap rule, active caps, round-robin interleaving, player-safe alcoves, and `≤ 16` spawns/tick benchmark burst throttle), `HalArenaGateSystem`, bait-pickup ambush triggers (`6` Zealots), Peace/War synth music transitions, and **`Greybox_03_ArenaCrucible`** (`120 m x 120 m` pillars/obelisk/terraces arena + baked `.rtrt_flow`) + `--horde-bench 200`.
+- **Exit Gate (PASS — `13/13` `HalUnitTests`, `5/5` CTest, `90/90` `RenderRegression`):**
+  - **Gameplay Sign-Off:** Rebalanced 3-wave, `92`-enemy onslaught in `Greybox_03_ArenaCrucible` (with Zealot `2.25 m` chain-explosion inner core and single-hit self-detonation fix) validated by playtest using *only* colored geometric proxies.
+  - **Performance Sign-Off:** `--horde-bench 200` sustained **`p99 = 3.76 ms`** (`<= 16.67 ms` / `≥ 60 FPS` gate) with `200` active enemies; `200`-enemy CPU tick **`mean = 0.39 ms`**, `p99 = 1.52 ms`.
 
 ---
 

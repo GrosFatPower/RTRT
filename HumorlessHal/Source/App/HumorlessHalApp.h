@@ -8,6 +8,10 @@
 #include "Combat/HalProjectileSystem.h"
 #include "Combat/HalWeaponSystem.h"
 #include "Core/HalConfig.h"
+#include "Encounters/HalArenaGateSystem.h"
+#include "Encounters/HalWaveDirector.h"
+#include "Enemies/HalEnemyConfig.h"
+#include "Enemies/HalEnemySystem.h"
 #include "Player/HalPlayerController.h"
 #include "Player/HalViewWeaponRig.h"
 
@@ -55,6 +59,7 @@ public:
   void SetInitialMapPreset( const std::string & iPreset ) { _MapPreset = iPreset; }
   void SetRebuildGym( bool iRebuild ) noexcept { _RebuildGym = iRebuild; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) noexcept { _SmokeFrameLimit = iMaxFrames; }
+  void SetHordeBenchCount( uint32_t iCount ) noexcept { _HordeBenchCount = iCount; }
 
   int  OnInit( RTRT::Framework::AppContext & ioContext ) override;
   void OnFixedUpdate( RTRT::Framework::AppContext & ioContext, float iFixedDt ) override;
@@ -82,21 +87,26 @@ private:
 
   std::string _InitialWorldPath;
   std::string _CurrentWorldPath;
-  std::string _MapPreset       = "gym"; // "gym" | "range"
+  std::string _MapPreset       = "gym"; // "gym" | "range" | "crucible"
   bool        _RebuildGym      = false;
   uint32_t    _SmokeFrameLimit = 0u;
+  uint32_t    _HordeBenchCount = 0u;
   uint32_t    _PresentedFrames = 0u;
   float       _LastDeltaTime   = 1.0f / 60.0f;
 
   // Gameplay config & combat simulation
   HalMovementConfig                _Config;
   HalCombatDatabase                _CombatDb;
+  HalEnemyDatabase                 _EnemyDb;
   HalPlayerController              _PlayerController;
   HalViewWeaponRig                 _ViewWeapons;
   HalDamageSystem                  _DamageSys;
   HalWeaponSystem                  _WeaponSys;
   HalProjectileSystem              _ProjectileSys;
   HalPickupSystem                  _PickupSys;
+  HalEnemySystem                   _EnemySys;
+  HalArenaGateSystem               _GateSys;
+  HalWaveDirector                  _WaveDirector;
   HalCombatFeedbackBuffer          _Feedback;
   RTRT::Core::EntityHandle         _PlayerEntity;
 
@@ -147,12 +157,19 @@ private:
   float _EditorCamYawRad       = 0.0f;
   float _EditorCamPitchRad     = -0.35f;
 
-  // HUD feedback timers
-  float       _HitmarkerTimer    = 0.0f;
-  bool        _HitmarkerKill     = false;
-  float       _DamageFlashAlpha  = 0.0f;
-  std::string _PickupToastText;
-  float       _PickupToastTimer  = 0.0f;
+  // HUD feedback timers & encounter telemetry
+  float               _HitmarkerTimer    = 0.0f;
+  bool                _HitmarkerKill     = false;
+  float               _DamageFlashAlpha  = 0.0f;
+  float               _DamageChevronAng  = 0.0f;
+  bool                _HasDamageChevron  = false;
+  std::string         _PickupToastText;
+  float               _PickupToastTimer  = 0.0f;
+  uint32_t            _TotalKills        = 0u;
+  uint32_t            _TotalScore        = 0u;
+  uint32_t            _FlowSolveCounter  = 0u;
+  HalMusicState       _ActiveMusicState  = HalMusicState::Peace;
+  std::vector<float>  _BenchFrameMs;
 
   // Active station callout & timed figure-8 kiting track state
   std::string _ActiveStationTitle;

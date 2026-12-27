@@ -61,7 +61,8 @@ public:
                               float iSelfDamageScale,
                               RTRT::Core::EntityHandle iInstigator,
                               const HalMovementConfig & iMoveConfig,
-                              HalCombatFeedbackBuffer * ioFeedback ) const;
+                              HalCombatFeedbackBuffer * ioFeedback,
+                              float iInnerFullDamageRadius = 0.0f ) const;
 
   void TickVitalityAndDummies( float iFixedDt,
                                RTRT::World::EntityWorld & ioWorld,

@@ -115,14 +115,19 @@ void HalProjectileSystem::FixedTick( float iFixedDt,
       if ( ioPhysics.SweepSphere(pos, dir, stepDist, proj->_Radius, hit, RTRT::Physics::kCollisionMaskCombatQuery, ignore) )
       {
         bool hitAliveVital = false;
+        bool sameTeamHit   = false;
         if ( hit._Entity.IsValid() && ioWorld.IsAlive(hit._Entity) )
         {
           if ( auto * vit = ioWorld.GetComponent<HalVitalityComponent>(hit._Entity) )
+          {
             hitAliveVital = !vit->_Dead;
+            sameTeamHit   = ( vit->_Team == proj->_Team );
+          }
         }
 
-        // Ignore dead dummy hitboxes cleanly
-        if ( hit._Entity.IsValid() && ioWorld.HasComponent<HalVitalityComponent>(hit._Entity) && !hitAliveVital )
+        // Ignore dead hitboxes or friendly-fire enemy projectiles cleanly
+        if ( ( hit._Entity.IsValid() && ioWorld.HasComponent<HalVitalityComponent>(hit._Entity) && !hitAliveVital ) ||
+             ( ( proj->_Team == HalTeam::Enemy ) && sameTeamHit ) )
         {
           pos += dir * stepDist;
           proj->_LastPiercedEntity = hit._Entity;

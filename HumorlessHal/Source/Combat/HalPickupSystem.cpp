@@ -140,6 +140,8 @@ void HalPickupSystem::FixedTick( float iFixedDt,
     {
       ioFeedback->PushSfx2D("sfx_pickup", 0.72f, 1.0f);
       ioFeedback->_LastPickupToast = def->_DisplayName;
+      if ( !pk->_BaitTriggerId.empty() )
+        ioFeedback->_TriggeredBaitId = pk->_BaitTriggerId;
     }
 
     if ( pk->_RespawnSeconds > 0.0f )
