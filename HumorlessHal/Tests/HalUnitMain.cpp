@@ -552,13 +552,15 @@ bool TestArmorOverchargeAndGibMath()
   Hal::HalPickupSystem pkSys;
   const auto medEnt = world.CreateEntity("Medkit");
   world.GetTransform(medEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
-  world.AddComponent<Hal::HalPickupComponent>(medEnt, Hal::HalPickupComponent{ "medkit", 0.0f });
+  auto & medPk = world.AddComponent<Hal::HalPickupComponent>(medEnt);
+  medPk._PickupId = "medkit";
   pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
   ok &= Check(std::fabs(vit._Health - 100.0f) < 1e-3f, "Medkit caps cleanly at 100 HP");
 
   const auto ankhEnt = world.CreateEntity("Ankh");
   world.GetTransform(ankhEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
-  world.AddComponent<Hal::HalPickupComponent>(ankhEnt, Hal::HalPickupComponent{ "ankh_heart", 0.0f });
+  auto & ankhPk = world.AddComponent<Hal::HalPickupComponent>(ankhEnt);
+  ankhPk._PickupId = "ankh_heart";
   pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
   ok &= Check(std::fabs(vit._Health - 200.0f) < 1e-3f, "Ankh Heart overcharges to 200 HP");
 
