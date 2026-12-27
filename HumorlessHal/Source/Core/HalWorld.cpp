@@ -52,8 +52,68 @@ void RegisterHalComponentPools( RTRT::World::EntityWorld & ioWorld )
   };
   ioWorld.RegisterComponentPool<HalKitingCheckpointComponent>("HalKitingCheckpoint", std::move(cpHooks));
 
-  // Runtime-only player state pool (excluded from .world.json serialization)
+  RTRT::World::ComponentHooks<HalVitalityComponent> vitHooks;
+  vitHooks._Serialize = []( const HalVitalityComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteFloat("health", iComp._Health);
+    ioWriter.WriteFloat("maxHealth", iComp._MaxHealth);
+    ioWriter.WriteFloat("overchargeMaxHealth", iComp._OverchargeMaxHealth);
+    ioWriter.WriteFloat("armor", iComp._Armor);
+    ioWriter.WriteFloat("maxArmor", iComp._MaxArmor);
+    ioWriter.WriteFloat("overchargeMaxArmor", iComp._OverchargeMaxArmor);
+    ioWriter.WriteFloat("armorAbsorption", iComp._ArmorAbsorption);
+    ioWriter.WriteUInt32("team", static_cast<uint32_t>(iComp._Team));
+    ioWriter.WriteFloat("staggerThreshold", iComp._StaggerThreshold);
+    ioWriter.WriteFloat("overkillGibRatio", iComp._OverkillGibRatio);
+  };
+  vitHooks._Deserialize = []( HalVitalityComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._Health              = iReader.ReadFloat("health", 100.0f);
+    oComp._MaxHealth           = iReader.ReadFloat("maxHealth", 100.0f);
+    oComp._OverchargeMaxHealth = iReader.ReadFloat("overchargeMaxHealth", 200.0f);
+    oComp._Armor               = iReader.ReadFloat("armor", 0.0f);
+    oComp._MaxArmor            = iReader.ReadFloat("maxArmor", 100.0f);
+    oComp._OverchargeMaxArmor  = iReader.ReadFloat("overchargeMaxArmor", 200.0f);
+    oComp._ArmorAbsorption     = iReader.ReadFloat("armorAbsorption", 0.66f);
+    oComp._Team                = static_cast<HalTeam>(iReader.ReadUInt32("team", 0u));
+    oComp._StaggerThreshold    = iReader.ReadFloat("staggerThreshold", 65.0f);
+    oComp._OverkillGibRatio    = iReader.ReadFloat("overkillGibRatio", 0.35f);
+  };
+  ioWorld.RegisterComponentPool<HalVitalityComponent>("HalVitality", std::move(vitHooks));
+
+  RTRT::World::ComponentHooks<HalPickupComponent> pickupHooks;
+  pickupHooks._Serialize = []( const HalPickupComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteString("pickupId", iComp._PickupId);
+    ioWriter.WriteFloat("respawnSeconds", iComp._RespawnSeconds);
+    ioWriter.WriteString("baitTriggerId", iComp._BaitTriggerId);
+  };
+  pickupHooks._Deserialize = []( HalPickupComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._PickupId       = iReader.ReadString("pickupId", "vitality_pill");
+    oComp._RespawnSeconds = iReader.ReadFloat("respawnSeconds", 0.0f);
+    oComp._BaitTriggerId  = iReader.ReadString("baitTriggerId", "");
+    oComp._Available      = true;
+  };
+  ioWorld.RegisterComponentPool<HalPickupComponent>("HalPickup", std::move(pickupHooks));
+
+  RTRT::World::ComponentHooks<HalTargetDummyComponent> dummyHooks;
+  dummyHooks._Serialize = []( const HalTargetDummyComponent & iComp, RTRT::World::JsonArchiveWriter & ioWriter ) {
+    ioWriter.WriteString("label", iComp._Label);
+    ioWriter.WriteFloat("laneDistanceM", iComp._LaneDistanceM);
+    ioWriter.WriteFloat("respawnDelaySec", iComp._RespawnDelaySec);
+    ioWriter.WriteFloat("baseHealth", iComp._BaseHealth);
+    ioWriter.WriteFloat("baseArmor", iComp._BaseArmor);
+  };
+  dummyHooks._Deserialize = []( HalTargetDummyComponent & oComp, const RTRT::World::JsonArchiveReader & iReader ) {
+    oComp._Label           = iReader.ReadString("label", "Dummy");
+    oComp._LaneDistanceM   = iReader.ReadFloat("laneDistanceM", 0.0f);
+    oComp._RespawnDelaySec = iReader.ReadFloat("respawnDelaySec", 2.5f);
+    oComp._BaseHealth      = iReader.ReadFloat("baseHealth", 100.0f);
+    oComp._BaseArmor       = iReader.ReadFloat("baseArmor", 0.0f);
+  };
+  ioWorld.RegisterComponentPool<HalTargetDummyComponent>("HalTargetDummy", std::move(dummyHooks));
+
+  // Runtime-only pools (excluded from .world.json serialization)
   ioWorld.RegisterComponentPool<HalPlayerComponent>("HalPlayer");
+  ioWorld.RegisterComponentPool<HalWeaponInventoryComponent>("HalWeaponInventory");
+  ioWorld.RegisterComponentPool<HalProjectileComponent>("HalProjectile");
 }
 
 // ----------------------------------------------------------------------------

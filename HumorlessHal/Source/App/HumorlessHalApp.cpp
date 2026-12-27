@@ -2,6 +2,7 @@
 #include "Core/HalTypes.h"
 #include "Core/HalWorld.h"
 #include "Editor/HalEditorInspectors.h"
+#include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
@@ -54,7 +55,7 @@ HumorlessHalApp::HumorlessHalApp() = default;
 HumorlessHalApp::~HumorlessHalApp() = default;
 
 // ----------------------------------------------------------------------------
-// Input & Procedural Audio Setup
+// Input, Procedural Audio & VFX Preset Setup
 // ----------------------------------------------------------------------------
 void HumorlessHalApp::SetupDefaultInputBindings()
 {
@@ -84,63 +85,144 @@ void HumorlessHalApp::SetupDefaultInputBindings()
 
   _Input.BindAction("Walk", InputBinding{ InputDeviceType::Keyboard, GLFW_KEY_LEFT_SHIFT, 1.0f, 0.5f });
 
-  _Input.BindAction("TestRocketJump", InputBinding{ InputDeviceType::MouseButton, GLFW_MOUSE_BUTTON_RIGHT, 1.0f, 0.5f });
-  _Input.BindAction("TestRocketJump", InputBinding{ InputDeviceType::Keyboard, GLFW_KEY_Q, 1.0f, 0.5f });
-  _Input.BindAction("TestRocketJump", InputBinding{ InputDeviceType::GamepadButton, GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER, 1.0f, 0.5f });
+  _Input.BindAction("Fire", InputBinding{ InputDeviceType::MouseButton, GLFW_MOUSE_BUTTON_LEFT, 1.0f, 0.5f });
+  _Input.BindAction("Fire", InputBinding{ InputDeviceType::GamepadAxis, GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER, 1.0f, 0.35f });
 
+  _Input.BindAction("QuickSwitch", InputBinding{ InputDeviceType::Keyboard, GLFW_KEY_Q, 1.0f, 0.5f });
+  _Input.BindAction("TestRocketJump", InputBinding{ InputDeviceType::MouseButton, GLFW_MOUSE_BUTTON_RIGHT, 1.0f, 0.5f });
   _Input.BindAction("Respawn", InputBinding{ InputDeviceType::Keyboard, GLFW_KEY_R, 1.0f, 0.5f });
 }
 
 void HumorlessHalApp::RegisterProceduralAudio()
 {
-  RTRT::ProceduralSoundDesc jumpSfx;
-  jumpSfx._Waveform       = RTRT::WaveformType::Triangle;
-  jumpSfx._StartFrequency = 180.0f;
-  jumpSfx._EndFrequency   = 420.0f;
-  jumpSfx._Duration       = 0.11f;
-  jumpSfx._AttackTime     = 0.005f;
-  jumpSfx._ReleaseTime    = 0.06f;
-  jumpSfx._Volume         = 0.35f;
-  _Audio.RegisterProceduralSound("sfx_jump", jumpSfx, RTRT::AudioBus::Sfx);
+  auto reg = [&]( const char * iId, RTRT::WaveformType iWave, float iF0, float iF1, float iDur, float iNoise, float iVol ) {
+    RTRT::ProceduralSoundDesc d;
+    d._Waveform       = iWave;
+    d._StartFrequency = iF0;
+    d._EndFrequency   = iF1;
+    d._Duration       = iDur;
+    d._AttackTime     = 0.004f;
+    d._ReleaseTime    = iDur * 0.65f;
+    d._NoiseMix       = iNoise;
+    d._Volume         = iVol;
+    _Audio.RegisterProceduralSound(iId, d, RTRT::AudioBus::Sfx);
+  };
 
-  RTRT::ProceduralSoundDesc landSfx;
-  landSfx._Waveform       = RTRT::WaveformType::Noise;
-  landSfx._StartFrequency = 140.0f;
-  landSfx._EndFrequency   = 65.0f;
-  landSfx._Duration       = 0.10f;
-  landSfx._NoiseMix       = 0.65f;
-  landSfx._Volume         = 0.32f;
-  _Audio.RegisterProceduralSound("sfx_land", landSfx, RTRT::AudioBus::Sfx);
+  reg("sfx_jump",           RTRT::WaveformType::Triangle, 180.0f, 420.0f, 0.11f, 0.00f, 0.35f);
+  reg("sfx_land",           RTRT::WaveformType::Noise,    140.0f,  65.0f, 0.10f, 0.65f, 0.32f);
+  reg("sfx_rocket_jump",    RTRT::WaveformType::Sawtooth, 160.0f,  38.0f, 0.28f, 0.75f, 0.50f);
+  reg("sfx_checkpoint",     RTRT::WaveformType::Sine,     587.3f, 880.0f, 0.14f, 0.00f, 0.38f);
 
-  RTRT::ProceduralSoundDesc rocketSfx;
-  rocketSfx._Waveform       = RTRT::WaveformType::Sawtooth;
-  rocketSfx._StartFrequency = 160.0f;
-  rocketSfx._EndFrequency   = 38.0f;
-  rocketSfx._NoiseMix       = 0.75f;
-  rocketSfx._Duration       = 0.28f;
-  rocketSfx._AttackTime     = 0.004f;
-  rocketSfx._ReleaseTime    = 0.20f;
-  rocketSfx._Volume         = 0.50f;
-  _Audio.RegisterProceduralSound("sfx_rocket_jump", rocketSfx, RTRT::AudioBus::Sfx);
+  reg("sfx_pistol",         RTRT::WaveformType::Sawtooth, 320.0f,  75.0f, 0.09f, 0.45f, 0.42f);
+  reg("sfx_shotgun",        RTRT::WaveformType::Noise,    190.0f,  42.0f, 0.22f, 0.85f, 0.65f);
+  reg("sfx_minigun",        RTRT::WaveformType::Square,   260.0f,  95.0f, 0.055f,0.40f, 0.32f);
+  reg("sfx_rocket",         RTRT::WaveformType::Sawtooth, 180.0f,  52.0f, 0.30f, 0.68f, 0.58f);
+  reg("sfx_grenade",        RTRT::WaveformType::Triangle, 210.0f,  70.0f, 0.16f, 0.35f, 0.50f);
+  reg("sfx_grenade_bounce", RTRT::WaveformType::Triangle, 360.0f, 190.0f, 0.07f, 0.10f, 0.35f);
+  reg("sfx_laser",          RTRT::WaveformType::Sine,     980.0f, 240.0f, 0.08f, 0.05f, 0.36f);
+  reg("sfx_explosion",      RTRT::WaveformType::Noise,    120.0f,  28.0f, 0.42f, 0.90f, 0.75f);
+  reg("sfx_gib",            RTRT::WaveformType::Noise,    240.0f,  55.0f, 0.20f, 0.75f, 0.55f);
+  reg("sfx_pickup",         RTRT::WaveformType::Sine,     440.0f, 880.0f, 0.12f, 0.00f, 0.40f);
+  reg("sfx_hit",            RTRT::WaveformType::Square,   760.0f, 520.0f, 0.045f,0.00f, 0.28f);
+  reg("sfx_kill",           RTRT::WaveformType::Triangle, 520.0f, 1040.0f,0.10f, 0.00f, 0.42f);
+  reg("sfx_swap",           RTRT::WaveformType::Triangle, 260.0f, 360.0f, 0.06f, 0.15f, 0.25f);
+}
 
-  RTRT::ProceduralSoundDesc cpSfx;
-  cpSfx._Waveform       = RTRT::WaveformType::Sine;
-  cpSfx._StartFrequency = 587.33f;
-  cpSfx._EndFrequency   = 880.0f;
-  cpSfx._Duration       = 0.14f;
-  cpSfx._AttackTime     = 0.005f;
-  cpSfx._ReleaseTime    = 0.08f;
-  cpSfx._Volume         = 0.38f;
-  _Audio.RegisterProceduralSound("sfx_checkpoint", cpSfx, RTRT::AudioBus::Sfx);
+void HumorlessHalApp::LoadVfxPresets()
+{
+  const char * files[4] = {
+    "Assets/Vfx/MuzzleFlash.vfx.json",
+    "Assets/Vfx/ImpactSparks.vfx.json",
+    "Assets/Vfx/Explosion.vfx.json",
+    "Assets/Vfx/GibBurst.vfx.json"
+  };
+
+  const RTRT::Core::MeshHandle gibMesh =
+    RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(_Assets, Vec3(0.22f, 0.22f, 0.22f));
+
+  for ( const char * rel : files )
+  {
+    RTRT::Render::ParticlePresetDesc preset;
+    std::string err;
+    if ( RTRT::Render::ParticlePresetDesc::LoadFromFile(ResolveHalPath(rel), preset, &err) )
+    {
+      if ( preset._Name == "GibBurst" )
+        preset._MeshHandle = gibMesh;
+      _Particles.RegisterPreset(preset);
+    }
+    else
+    {
+      std::cerr << "HumorlessHalApp: VFX preset load warning (" << rel << "): " << err << std::endl;
+    }
+  }
+}
+
+void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
+{
+  for ( const HalSfxEvent & ev : _Feedback._Sfx )
+  {
+    if ( ev._Is3D )
+      _Audio.PlaySound3D(ev._SoundId, ev._WorldPos, ev._Volume, ev._Pitch, 2.5f, 80.0f);
+    else
+      _Audio.PlaySound2D(ev._SoundId, ev._Volume, ev._Pitch);
+  }
+
+  for ( const HalVfxEvent & ev : _Feedback._Vfx )
+    _Particles.SpawnBurstByName(ev._PresetName, ev._Origin, ev._Direction, ev._Count, &_Assets);
+
+  if ( _Decals.IsInitialized() )
+  {
+    for ( const HalDecalEvent & ev : _Feedback._Decals )
+    {
+      RTRT::Render::DecalDesc dd;
+      dd._Center      = ev._Center;
+      dd._Normal      = ev._Normal;
+      dd._HalfExtents = Vec3(ev._Radius, ev._Radius, 0.25f);
+      dd._AlbedoColor = ev._Color;
+      dd._Opacity     = ev._Opacity;
+      dd._LifetimeSeconds = 20.0f;
+      dd._FadeOutSeconds  = 4.0f;
+      _Decals.SpawnDecal(dd);
+    }
+  }
+
+  if ( _Feedback._KillConfirmed || _Feedback._GibConfirmed )
+  {
+    _HitmarkerTimer = 0.14f;
+    _HitmarkerKill  = true;
+    _Audio.PlaySound2D("sfx_kill", 0.50f, _Feedback._GibConfirmed ? 0.90f : 1.05f);
+  }
+  else if ( _Feedback._HitConfirmed )
+  {
+    _HitmarkerTimer = 0.08f;
+    _HitmarkerKill  = false;
+    _Audio.PlaySound2D("sfx_hit", 0.42f, 1.0f);
+  }
+
+  if ( _Feedback._PlayerDamageTaken > 0.0f )
+    _DamageFlashAlpha = std::min(0.65f, _DamageFlashAlpha + _Feedback._PlayerDamageTaken * 0.015f);
+
+  if ( !_Feedback._LastPickupToast.empty() )
+  {
+    _PickupToastText  = _Feedback._LastPickupToast;
+    _PickupToastTimer = 2.0f;
+  }
+
+  _Feedback.ClearFrameEvents();
+  _Feedback.TickTracers(iFixedDt);
 }
 
 // ----------------------------------------------------------------------------
-// World Loading & Physics Spawn
+// World Loading, Map Switching & Physics Spawn
 // ----------------------------------------------------------------------------
 bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
 {
+  std::string defaultRel = ( _MapPreset == "range" )
+    ? "Assets/Greybox/Greybox_02_FiringRange.world.json"
+    : "Assets/Greybox/Greybox_01_MovementGym.world.json";
+
   const std::string resolvedPath = iPath.empty()
-    ? ResolveHalPath("Assets/Greybox/Greybox_01_MovementGym.world.json")
+    ? ResolveHalPath(defaultRel)
     : ResolveHalPath(iPath);
   _CurrentWorldPath = resolvedPath;
 
@@ -149,18 +231,31 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
 
   if ( _RebuildGym || ( iPath.empty() && !fileExists ) )
   {
-    if ( !SaveMovementGymAsset(resolvedPath) )
+    const bool saved = ( _MapPreset == "range" )
+      ? SaveFiringRangeAsset(resolvedPath)
+      : SaveMovementGymAsset(resolvedPath);
+    if ( !saved )
       std::cerr << "HumorlessHalApp: Warning — failed to save " << resolvedPath << std::endl;
   }
 
+  _ViewWeapons.Clear(_World);
   _World.Clear();
   _Assets.Clear();
   RegisterHalComponentPools(_World);
+  LoadVfxPresets();
+
+  if ( _Decals.IsInitialized() )
+    _Decals.Clear();
+  _Particles.ClearParticles();
+  _Feedback._Tracers.clear();
 
   if ( !RTRT::World::Serializer::LoadWorld(resolvedPath, _World, _Assets) )
   {
-    std::cerr << "HumorlessHalApp: Failed to load '" << resolvedPath << "', building Movement Gym in memory." << std::endl;
-    if ( !BuildMovementGymWorld(_World, _Assets) )
+    std::cerr << "HumorlessHalApp: Failed to load '" << resolvedPath << "', building map in memory." << std::endl;
+    const bool built = ( _MapPreset == "range" )
+      ? BuildFiringRangeWorld(_World, _Assets)
+      : BuildMovementGymWorld(_World, _Assets);
+    if ( !built )
       return false;
   }
 
@@ -183,6 +278,14 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   return true;
 }
 
+void HumorlessHalApp::SwitchMapPreset( const std::string & iPreset )
+{
+  _MapPreset        = iPreset;
+  _InitialWorldPath.clear();
+  _RebuildGym       = false;
+  LoadOrBuildWorld("");
+}
+
 void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
 {
   _Physics.Shutdown();
@@ -203,6 +306,22 @@ void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
 
   _PlayerEntity = RTRT::Core::EntityHandle::Invalid();
   _PlayerController.SpawnPlayer(spawnPos, spawnYawDeg, _Config, _World, _Physics, _PlayerEntity);
+
+  // Attach Vitality (100/200 overcharge) & Weapon Inventory to Hal
+  HalVitalityComponent & vit = _World.AddComponent<HalVitalityComponent>(_PlayerEntity);
+  vit = HalVitalityComponent{};
+  vit._Health = 100.0f;
+  vit._Armor  = ( _MapPreset == "range" ) ? 50.0f : 0.0f;
+  vit._Team   = HalTeam::Player;
+
+  HalWeaponInventoryComponent & inv = _World.AddComponent<HalWeaponInventoryComponent>(_PlayerEntity);
+  inv = HalWeaponInventoryComponent{};
+  if ( _MapPreset == "range" )
+    _WeaponSys.GrantAllWeaponsAndAmmo(inv, _CombatDb);
+  else
+    _WeaponSys.GrantWeaponWithAmmo(inv, HalWeaponId::RocketLauncher, 30, _CombatDb);
+
+  _ViewWeapons.EnsureCreated(_World, _Assets);
 }
 
 void HumorlessHalApp::RespawnAtDefaultSpawn()
@@ -218,6 +337,15 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
       spawnYawDeg = sp->_SpawnYawDeg;
   }
   _PlayerController.RespawnPlayer(spawnPos, spawnYawDeg, _Config, _World, _Physics, _PlayerEntity);
+
+  if ( auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
+  {
+    vit->_Health = 100.0f;
+    vit->_Armor  = ( _MapPreset == "range" ) ? 50.0f : 0.0f;
+    vit->_Dead   = false;
+    vit->_Gibbed = false;
+  }
+
   _NextCheckpointIdx = 0u;
   _LapActive         = false;
   _CurrentLapSec     = 0.0f;
@@ -239,8 +367,9 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   std::string err;
 
   ioContext.ReportInitProgress(0.10f, "Loading Humorless Hal configuration...");
-  const std::string cfgPath = ResolveHalPath("Config/GameplayConfig.json");
-  HalMovementConfig::LoadFromJsonFile(cfgPath, _Config);
+  HalMovementConfig::LoadFromJsonFile(ResolveHalPath("Config/GameplayConfig.json"), _Config);
+  _CombatDb.LoadWeaponsJson(ResolveHalPath("Config/Weapons.json"));
+  _CombatDb.LoadPickupsJson(ResolveHalPath("Config/Pickups.json"));
 
   ioContext.ReportInitProgress(0.20f, "Initializing Vulkan GPU scene & deferred pipeline...");
   if ( !_GpuScene.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err) )
@@ -265,6 +394,12 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
     std::string partErr;
     if ( !_Particles.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, RTRT::Render::ParticleSystem::kDefaultMaxParticles, &partErr) )
       std::cerr << "HumorlessHalApp: ParticleSystem::Initialize warning: " << partErr << std::endl;
+  }
+
+  {
+    std::string decErr;
+    if ( !_Decals.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, RTRT::Render::DecalSystem::kDefaultMaxDecals, &decErr) )
+      std::cerr << "HumorlessHalApp: DecalSystem::Initialize warning: " << decErr << std::endl;
   }
 
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
@@ -293,7 +428,7 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   _EditorWorkspace.SceneEd().BindFlowField(&_FlowField);
   _EditorWorkspace._ShowDockspace = false;
 
-  ioContext.ReportInitProgress(0.85f, "Building Greybox_01_MovementGym...");
+  ioContext.ReportInitProgress(0.85f, "Loading Greybox test map...");
   if ( !LoadOrBuildWorld(_InitialWorldPath) )
     return 1;
 
@@ -314,6 +449,7 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
   _SelectionOutline.Shutdown();
   _DebugDraw.Shutdown();
 #endif
+  _Decals.Shutdown();
   _Particles.Shutdown();
   _SkyAtmosphere.Shutdown();
   _Deferred.Shutdown();
@@ -362,7 +498,6 @@ void HumorlessHalApp::PollInputOnce( RTRT::Framework::AppContext & ioContext, fl
       _PendingLookPitchRad -= mouseDelta.y * kDegToRad;
     }
 
-    // Gamepad right-stick look
     if ( _Gamepad.IsConnected() )
     {
       const Vec2 rawStick(
@@ -389,17 +524,15 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   {
     _PendingLookYawRad   = 0.0f;
     _PendingLookPitchRad = 0.0f;
+    _PendingWeaponSlot   = -1;
+    _PendingWeaponCycle  = 0;
     return;
   }
 
   _World.SnapshotPreviousTransforms();
 
-  if ( const auto * p = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
-  {
-    if ( _Input.IsActionPressed("Respawn") )
-      RespawnAtDefaultSpawn();
-    (void)p;
-  }
+  if ( _Input.IsActionPressed("Respawn") )
+    RespawnAtDefaultSpawn();
 
   HalMoveInput move;
   move._MoveForward           = _Input.GetAxis("MoveForward");
@@ -410,7 +543,7 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   move._JumpHeld              = _Input.IsActionDown("Jump");
   move._CrouchHeld            = _Input.IsActionDown("Crouch");
   move._WalkHeld              = _Input.IsActionDown("Walk");
-  move._TestRocketJumpPressed = _Input.ConsumeBufferedActionPress("TestRocketJump");
+  move._TestRocketJumpPressed = ( _MapPreset == "gym" ) && _Input.ConsumeBufferedActionPress("TestRocketJump");
 
   _PendingLookYawRad   = 0.0f;
   _PendingLookPitchRad = 0.0f;
@@ -420,24 +553,43 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   bool rocketJumped = false;
   _PlayerController.FixedTick(iFixedDt, move, _Config, _World, _Physics, _PlayerEntity, &jumped, &landed, &rocketJumped);
 
+  if ( jumped )       _Audio.PlaySound2D("sfx_jump", 0.70f, 1.0f);
+  if ( landed )       _Audio.PlaySound2D("sfx_land", 0.65f, 1.0f);
+  if ( rocketJumped ) _Audio.PlaySound2D("sfx_rocket_jump", 0.85f, 1.0f);
+
+  // Combat & Arsenal systems
   if ( const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
   {
     const Vec3 eyePos = _PlayerController.GetEyePosition(*player);
     const Vec3 fwd    = _PlayerController.GetLookForward(*player);
+    const Vec3 right  = _PlayerController.GetLookRight(*player);
     const Vec3 up     = _PlayerController.GetLookUp(*player);
     _Audio.UpdateListener(eyePos, fwd, up, player->_Velocity);
+
+    HalWeaponInput wepIn;
+    wepIn._FireHeld           = _CursorCaptured && _Input.IsActionDown("Fire");
+    wepIn._FirePressed        = _CursorCaptured && _Input.IsActionPressed("Fire");
+    wepIn._SelectSlot         = _PendingWeaponSlot;
+    wepIn._CycleDelta         = _PendingWeaponCycle;
+    wepIn._QuickSwitchPressed = _Input.IsActionPressed("QuickSwitch");
+
+    _PendingWeaponSlot  = -1;
+    _PendingWeaponCycle = 0;
+
+    _WeaponSys.FixedTick(
+      iFixedDt, wepIn, _CombatDb, _DamageSys, _PlayerEntity,
+      eyePos, fwd, right, up, _World, _Assets, _Physics, &_Feedback);
   }
 
-  if ( jumped )
-    _Audio.PlaySound2D("sfx_jump", 0.7f, 1.0f);
-  if ( landed )
-    _Audio.PlaySound2D("sfx_land", 0.65f, 1.0f);
-  if ( rocketJumped )
-    _Audio.PlaySound2D("sfx_rocket_jump", 0.85f, 1.0f);
-
+  _ProjectileSys.FixedTick(iFixedDt, _Config, _DamageSys, _World, _Physics, &_Feedback);
+  _DamageSys.TickVitalityAndDummies(iFixedDt, _World, &_Physics);
+  _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, &_Feedback);
   UpdateKitingTrackAndStations(iFixedDt);
 
+  FlushCombatFeedback(iFixedDt);
+
   _Physics.Step(iFixedDt, 1);
+  _Decals.Update(iFixedDt);
   _Particles.Step(iFixedDt);
   _Audio.Update(iFixedDt);
 }
@@ -451,7 +603,6 @@ void HumorlessHalApp::UpdateKitingTrackAndStations( float iFixedDt )
   if ( _LapActive )
     _CurrentLapSec += iFixedDt;
 
-  // Active Gym Station detection
   _ActiveStationTitle.clear();
   _ActiveStationHint.clear();
   if ( const auto * stations = _World.TryGetPool<HalGymStationComponent>() )
@@ -477,7 +628,6 @@ void HumorlessHalApp::UpdateKitingTrackAndStations( float iFixedDt )
     }
   }
 
-  // Ordered figure-8 checkpoint progression
   if ( _TotalCheckpoints == 0u )
     return;
 
@@ -523,7 +673,6 @@ void HumorlessHalApp::UpdateCheckpointVisuals()
   if ( !cps || cps->Empty() )
     return;
 
-  // Keep authored GreyboxBrushComponent::_GridColor untouched so map saves stay clean.
   const RTRT::Core::MaterialHandle matNext =
     RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(_Assets, Vec3(1.00f, 0.82f, 0.15f), 0.5f, 1.0f);
   const RTRT::Core::MaterialHandle matPassed =
@@ -604,9 +753,25 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   _LastDeltaTime = std::max(1e-4f, iDeltaTime);
   PollInputOnce(ioContext, _LastDeltaTime);
 
+  _HitmarkerTimer   = std::max(0.0f, _HitmarkerTimer - _LastDeltaTime);
+  _DamageFlashAlpha = std::max(0.0f, _DamageFlashAlpha - _LastDeltaTime * 1.8f);
+  _PickupToastTimer = std::max(0.0f, _PickupToastTimer - _LastDeltaTime);
+
   const ImGuiIO & io = ImGui::GetIO();
   if ( !io.WantTextInput )
   {
+    // Weapon slot keys [1..6] & scroll wheel during active play
+    if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) )
+    {
+      for ( int k = 0; k < 6; ++k )
+      {
+        if ( ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + k), false) )
+          _PendingWeaponSlot = k;
+      }
+      if ( !io.WantCaptureMouse && ( std::fabs(io.MouseWheel) > 0.1f ) )
+        _PendingWeaponCycle = ( io.MouseWheel > 0.0f ) ? -1 : 1;
+    }
+
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
     if ( ImGui::IsKeyPressed(ImGuiKey_F1, false) )
     {
@@ -645,7 +810,6 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     }
   }
 
-  // Detect PIE enter/exit transitions to re-sync physics and cursor capture
   const bool pieNow = _EditorWorkspace.History().IsPlaying();
   if ( pieNow != _PrevPiePlaying )
   {
@@ -658,6 +822,24 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   UpdateEditorFreeCamera(ioContext, _LastDeltaTime);
 
+  // Sync 1st-person view weapon silhouettes
+  if ( const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
+  {
+    if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+    {
+      const bool showViewWep = ( !_EditorMode || pieNow );
+      _ViewWeapons.Update(
+        _LastDeltaTime, showViewWep, *inv,
+        _PlayerController.GetEyePosition(*player),
+        _PlayerController.GetLookForward(*player),
+        _PlayerController.GetLookRight(*player),
+        _PlayerController.GetLookUp(*player),
+        player->_LastHorizontalSpeed,
+        player->_Grounded,
+        _World);
+    }
+  }
+
   _World.UpdateTransformHierarchy();
 
   RTRT::Render::FramePacket pkt;
@@ -668,6 +850,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   counters._VisibleInstances = _Deferred.GetLastVisibleInstanceCount();
   counters._CulledInstances  = _Deferred.GetLastCulledInstanceCount();
   counters._ActiveParticles  = _Particles.ActiveParticleCount();
+  counters._ActiveDecals     = _Decals.ActiveDecalCount();
   const RTRT::AudioStats aStats = _Audio.GetStats();
   counters._ActiveVoices = aStats._ActiveVoices;
   counters._StolenVoices = aStats._StolenVoicesTotal;
@@ -682,9 +865,9 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 }
 
 // ----------------------------------------------------------------------------
-// UI & Vector Movement HUD
+// UI & Vector Combat HUD (GDD Section 9.1)
 // ----------------------------------------------------------------------------
-void HumorlessHalApp::DrawMovementHud( const RTRT::Framework::AppContext & iContext )
+void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContext, const Mat4x4 & iViewProj )
 {
   const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity);
   if ( !player )
@@ -695,11 +878,21 @@ void HumorlessHalApp::DrawMovementHud( const RTRT::Framework::AppContext & iCont
   const float h = static_cast<float>(std::max(1, iContext._Height));
   const ImVec2 center(w * 0.5f, h * 0.5f);
 
-  // Clean center crosshair
+  // Subtle red screen-edge damage flash
+  if ( _DamageFlashAlpha > 0.01f )
+  {
+    const ImU32 flashCol = IM_COL32(220, 28, 22, static_cast<int>(_DamageFlashAlpha * 165.0f));
+    dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, 26.0f), flashCol);
+    dl->AddRectFilled(ImVec2(0.0f, h - 26.0f), ImVec2(w, h), flashCol);
+    dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(26.0f, h), flashCol);
+    dl->AddRectFilled(ImVec2(w - 26.0f, 0.0f), ImVec2(w, h), flashCol);
+  }
+
+  // Center crosshair + hitmarker X-ticks
   if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) )
   {
-    const ImU32 crossCol = IM_COL32(255, 255, 255, 215);
-    const ImU32 shadowCol = IM_COL32(0, 0, 0, 140);
+    const ImU32 crossCol = IM_COL32(255, 255, 255, 220);
+    const ImU32 shadowCol = IM_COL32(0, 0, 0, 145);
     dl->AddLine(ImVec2(center.x - 9.0f, center.y), ImVec2(center.x - 3.0f, center.y), shadowCol, 3.0f);
     dl->AddLine(ImVec2(center.x + 3.0f, center.y), ImVec2(center.x + 9.0f, center.y), shadowCol, 3.0f);
     dl->AddLine(ImVec2(center.x, center.y - 9.0f), ImVec2(center.x, center.y - 3.0f), shadowCol, 3.0f);
@@ -709,69 +902,186 @@ void HumorlessHalApp::DrawMovementHud( const RTRT::Framework::AppContext & iCont
     dl->AddLine(ImVec2(center.x, center.y - 8.0f), ImVec2(center.x, center.y - 3.0f), crossCol, 1.5f);
     dl->AddLine(ImVec2(center.x, center.y + 3.0f), ImVec2(center.x, center.y + 8.0f), crossCol, 1.5f);
     dl->AddCircleFilled(center, 1.8f, IM_COL32(43, 196, 217, 255));
+
+    if ( _HitmarkerTimer > 0.0f )
+    {
+      const ImU32 hmCol = _HitmarkerKill ? IM_COL32(255, 70, 50, 255) : IM_COL32(255, 240, 120, 255);
+      const float r0 = 5.0f;
+      const float r1 = _HitmarkerKill ? 14.0f : 11.0f;
+      dl->AddLine(ImVec2(center.x - r1, center.y - r1), ImVec2(center.x - r0, center.y - r0), hmCol, 2.2f);
+      dl->AddLine(ImVec2(center.x + r0, center.y - r0), ImVec2(center.x + r1, center.y - r1), hmCol, 2.2f);
+      dl->AddLine(ImVec2(center.x - r1, center.y + r1), ImVec2(center.x - r0, center.y + r0), hmCol, 2.2f);
+      dl->AddLine(ImVec2(center.x + r0, center.y + r0), ImVec2(center.x + r1, center.y + r1), hmCol, 2.2f);
+    }
   }
 
-  // Bottom-left Movement Telemetry card
-  const ImVec2 cardMin(20.0f, h - 134.0f);
-  const ImVec2 cardMax(320.0f, h - 20.0f);
-  dl->AddRectFilled(cardMin, cardMax, IM_COL32(16, 20, 28, 195), 6.0f);
-  dl->AddRect(cardMin, cardMax, IM_COL32(43, 196, 217, 170), 6.0f, 0, 1.25f);
-
-  const char * stateLabel = "GROUND";
-  ImU32 stateColor = IM_COL32(60, 220, 130, 255);
-  if ( player->_SlidingSteepSlope )
+  // Projected 3D Target Dummy readouts (HP / AR / DPS / STAGGER / GIBBED)
+  if ( const auto * dummies = _World.TryGetPool<HalTargetDummyComponent>() )
   {
-    stateLabel = "STEEP SLOPE";
-    stateColor = IM_COL32(255, 110, 75, 255);
-  }
-  else if ( !player->_Grounded )
-  {
-    stateLabel = "AIRBORNE";
-    stateColor = IM_COL32(255, 196, 64, 255);
-  }
-  else if ( player->_Crouched )
-  {
-    stateLabel = "CROUCHED";
-    stateColor = IM_COL32(80, 205, 240, 255);
+    const auto & handles = dummies->Handles();
+    const auto & data    = dummies->Data();
+    for ( size_t i = 0u; i < handles.size(); ++i )
+    {
+      const RTRT::Core::EntityHandle ent = handles[i];
+      const auto * tr  = _World.GetTransform(ent);
+      const auto * vit = _World.GetComponent<HalVitalityComponent>(ent);
+      if ( !tr || !vit )
+        continue;
+
+      const Vec3 worldTop = Vec3(tr->_WorldMatrix[3]) + Vec3(0.0f, 1.45f, 0.0f);
+      if ( glm::length(worldTop - player->_Position) > 68.0f )
+        continue;
+
+      const Vec4 clip = iViewProj * Vec4(worldTop, 1.0f);
+      if ( clip.w <= 0.1f )
+        continue;
+      const Vec3 ndc = Vec3(clip) / clip.w;
+      if ( ( ndc.x < -1.0f ) || ( ndc.x > 1.0f ) || ( ndc.y < -1.0f ) || ( ndc.y > 1.0f ) )
+        continue;
+
+      const float sx = ( ndc.x * 0.5f + 0.5f ) * w;
+      const float sy = ( ndc.y * 0.5f + 0.5f ) * h; // Vulkan proj already Y-flipped!
+
+      char labelBuf[96];
+      if ( vit->_Dead )
+        std::snprintf(labelBuf, sizeof(labelBuf), "%s [%.1fs]", data[i]._LastHitGibbed ? "GIBBED!" : "DEAD", data[i]._RespawnTimer);
+      else if ( vit->_Armor > 0.0f )
+        std::snprintf(labelBuf, sizeof(labelBuf), "HP %.0f | AR %.0f", vit->_Health, vit->_Armor);
+      else
+        std::snprintf(labelBuf, sizeof(labelBuf), "HP %.0f", vit->_Health);
+
+      const ImVec2 ts = ImGui::CalcTextSize(labelBuf);
+      dl->AddRectFilled(ImVec2(sx - ts.x * 0.5f - 5.0f, sy - 10.0f), ImVec2(sx + ts.x * 0.5f + 5.0f, sy + 10.0f), IM_COL32(12, 16, 22, 185), 4.0f);
+      dl->AddText(ImVec2(sx - ts.x * 0.5f, sy - ts.y * 0.5f),
+                  vit->_Dead ? IM_COL32(255, 110, 80, 255) : IM_COL32(240, 244, 250, 255),
+                  labelBuf);
+
+      if ( ( data[i]._DisplayDps > 1.0f ) || ( vit->_StaggerTimer > 0.0f ) )
+      {
+        char subBuf[64];
+        if ( vit->_StaggerTimer > 0.0f )
+          std::snprintf(subBuf, sizeof(subBuf), "STAGGER  DPS %.0f", data[i]._DisplayDps);
+        else
+          std::snprintf(subBuf, sizeof(subBuf), "DPS %.0f (LAST %.0f)", data[i]._DisplayDps, data[i]._LastHitDamage);
+        const ImVec2 sts = ImGui::CalcTextSize(subBuf);
+        dl->AddText(ImVec2(sx - sts.x * 0.5f, sy + 12.0f), IM_COL32(255, 212, 85, 255), subBuf);
+      }
+    }
   }
 
-  char speedBuf[64];
-  std::snprintf(speedBuf, sizeof(speedBuf), "SPEED  %5.2f m/s", player->_LastHorizontalSpeed);
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 10.0f), IM_COL32(240, 244, 250, 255), speedBuf);
-  dl->AddText(ImVec2(cardMax.x - 102.0f, cardMin.y + 10.0f), stateColor, stateLabel);
+  // Bottom-Left: Health / Armor (100/200 Overcharge) + Speed telemetry
+  const ImVec2 cardMin(20.0f, h - 122.0f);
+  const ImVec2 cardMax(310.0f, h - 20.0f);
+  dl->AddRectFilled(cardMin, cardMax, IM_COL32(16, 20, 28, 200), 6.0f);
+  dl->AddRect(cardMin, cardMax, IM_COL32(43, 196, 217, 175), 6.0f, 0, 1.25f);
 
-  // Speed bar scaled against 10.5 m/s target
+  float hpVal = 100.0f, arVal = 0.0f;
+  if ( const auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
+  {
+    hpVal = std::max(0.0f, vit->_Health);
+    arVal = std::max(0.0f, vit->_Armor);
+  }
+
+  const ImU32 hpCol = ( hpVal > 100.0f ) ? IM_COL32(60, 230, 255, 255)
+    : ( ( hpVal <= 25.0f ) ? IM_COL32(255, 70, 60, 255) : IM_COL32(95, 240, 145, 255) );
+  const ImU32 arCol = ( arVal > 100.0f ) ? IM_COL32(255, 215, 75, 255) : IM_COL32(85, 190, 255, 255);
+
+  ImFont * font      = ImGui::GetFont();
+  const float baseSz = ImGui::GetFontSize();
+
+  char hpBuf[32], arBuf[32];
+  std::snprintf(hpBuf, sizeof(hpBuf), "+%.0f HP", hpVal);
+  std::snprintf(arBuf, sizeof(arBuf), "%.0f AR", arVal);
+  dl->AddText(font, baseSz * 1.25f, ImVec2(cardMin.x + 14.0f, cardMin.y + 10.0f), hpCol, hpBuf);
+  dl->AddText(font, baseSz * 1.25f, ImVec2(cardMin.x + 148.0f, cardMin.y + 10.0f), arCol, arBuf);
+
+  char spdBuf[96];
+  std::snprintf(spdBuf, sizeof(spdBuf), "SPD %4.1f m/s | APEX %.2f m | DROP %.1f m",
+                player->_LastHorizontalSpeed, player->_LastJumpApexGain, player->_LastDropHeight);
+  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 44.0f), IM_COL32(198, 208, 222, 255), spdBuf);
+
   const float barFrac = std::clamp(player->_LastHorizontalSpeed / std::max(1.0f, _Config._MaxGroundSpeed), 0.0f, 1.35f);
-  const ImVec2 barMin(cardMin.x + 14.0f, cardMin.y + 32.0f);
-  const ImVec2 barMax(cardMax.x - 14.0f, cardMin.y + 42.0f);
+  const ImVec2 barMin(cardMin.x + 14.0f, cardMin.y + 66.0f);
+  const ImVec2 barMax(cardMax.x - 14.0f, cardMin.y + 74.0f);
   dl->AddRectFilled(barMin, barMax, IM_COL32(34, 42, 56, 220), 3.0f);
-  const float fillW = ( barMax.x - barMin.x ) * std::min(1.0f, barFrac);
-  dl->AddRectFilled(barMin, ImVec2(barMin.x + fillW, barMax.y), IM_COL32(43, 196, 217, 255), 3.0f);
+  dl->AddRectFilled(barMin, ImVec2(barMin.x + ( barMax.x - barMin.x ) * std::min(1.0f, barFrac), barMax.y), IM_COL32(43, 196, 217, 255), 3.0f);
 
-  char line2[96];
-  std::snprintf(line2, sizeof(line2), "APEX: %.2f m   POS: (%.1f, %.1f, %.1f)",
-                player->_LastJumpApexGain, player->_Position.x, player->_Position.y, player->_Position.z);
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 54.0f), IM_COL32(198, 206, 220, 255), line2);
+  char fpsBuf[64];
+  std::snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f | FOV %.0f | %s",
+                1.0f / std::max(1e-4f, _LastDeltaTime), _Config._DefaultFovDeg,
+                ( _MapPreset == "range" ) ? "FIRING RANGE" : "MOVEMENT GYM");
+  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 80.0f), IM_COL32(150, 165, 185, 255), fpsBuf);
 
-  char line3[96];
-  std::snprintf(line3, sizeof(line3), "DROP: %.1f m (MAX %.1f m)  FALL DMG: 0",
-                player->_LastDropHeight, player->_MaxDropHeight);
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 74.0f), IM_COL32(198, 206, 220, 255), line3);
+  // Bottom-Right: Active Weapon, Reserve Ammo & 5-Pool Bar Strip
+  if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+  {
+    const HalWeaponDef & def = _CombatDb.GetWeapon(inv->_ActiveWeapon);
+    const std::string & wepName = ( ( def._Id == HalWeaponId::Pistol ) && inv->_DualPistols )
+      ? def._DualDisplayName
+      : def._DisplayName;
 
-  char line4[96];
-  std::snprintf(line4, sizeof(line4), "FOV: %.0f deg   FPS: %.0f",
-                _Config._DefaultFovDeg, 1.0f / std::max(1e-4f, _LastDeltaTime));
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 94.0f), IM_COL32(150, 165, 185, 255), line4);
+    const ImVec2 wMin(w - 360.0f, h - 122.0f);
+    const ImVec2 wMax(w - 20.0f, h - 20.0f);
+    dl->AddRectFilled(wMin, wMax, IM_COL32(16, 20, 28, 200), 6.0f);
+    dl->AddRect(wMin, wMax, IM_COL32(217, 138, 43, 185), 6.0f, 0, 1.25f);
 
-  // Top-center Station Callout & Kiting Lap Status
+    dl->AddText(ImVec2(wMin.x + 14.0f, wMin.y + 10.0f), IM_COL32(245, 196, 95, 255), wepName.c_str());
+
+    char ammoBuf[32];
+    if ( def._AmmoPool == HalAmmoPool::Infinite )
+      std::snprintf(ammoBuf, sizeof(ammoBuf), "INF");
+    else
+      std::snprintf(ammoBuf, sizeof(ammoBuf), "%d", inv->_Ammo[static_cast<size_t>(def._AmmoPool)]);
+    const float ammoSz = baseSz * 1.35f;
+    const ImVec2 as = font->CalcTextSizeA(ammoSz, 10000.0f, 0.0f, ammoBuf);
+    dl->AddText(font, ammoSz, ImVec2(wMax.x - as.x - 16.0f, wMin.y + 8.0f), IM_COL32(250, 250, 252, 255), ammoBuf);
+
+    // 5 finite ammo pool bars
+    for ( int p = 1; p <= 5; ++p )
+    {
+      const HalAmmoPool pool = static_cast<HalAmmoPool>(p);
+      const float x0 = wMin.x + 14.0f + static_cast<float>(p - 1) * 63.0f;
+      const float y0 = wMin.y + 42.0f;
+      const int32_t cur = inv->_Ammo[static_cast<size_t>(p)];
+      const int32_t mx  = std::max(1, _CombatDb.GetAmmoMax(pool));
+      const float frac  = std::clamp(static_cast<float>(cur) / static_cast<float>(mx), 0.0f, 1.0f);
+
+      char pBuf[24];
+      std::snprintf(pBuf, sizeof(pBuf), "%s %d", HalCombatDatabase::AmmoPoolName(pool), cur);
+      dl->AddText(ImVec2(x0, y0), IM_COL32(190, 200, 215, 255), pBuf);
+      dl->AddRectFilled(ImVec2(x0, y0 + 17.0f), ImVec2(x0 + 56.0f, y0 + 22.0f), IM_COL32(38, 46, 60, 220), 2.0f);
+      dl->AddRectFilled(ImVec2(x0, y0 + 17.0f), ImVec2(x0 + 56.0f * frac, y0 + 22.0f),
+                        ( def._AmmoPool == pool ) ? IM_COL32(245, 175, 55, 255) : IM_COL32(90, 185, 220, 220), 2.0f);
+    }
+
+    // Slot strip [1..6]
+    for ( int s = 0; s < 6; ++s )
+    {
+      const HalWeaponId wid = static_cast<HalWeaponId>(s);
+      const bool unlocked = ( inv->_UnlockedMask & WeaponBit(wid) ) != 0u;
+      const bool active   = ( inv->_PendingWeapon == wid );
+      const float sx = wMin.x + 14.0f + static_cast<float>(s) * 53.0f;
+      const float sy = wMin.y + 74.0f;
+      char slotBuf[16];
+      std::snprintf(slotBuf, sizeof(slotBuf), "%d", s + 1);
+      dl->AddRectFilled(ImVec2(sx, sy), ImVec2(sx + 46.0f, sy + 18.0f),
+                        active ? IM_COL32(217, 138, 43, 235) : ( unlocked ? IM_COL32(36, 46, 62, 220) : IM_COL32(22, 26, 34, 150) ), 3.0f);
+      dl->AddText(ImVec2(sx + 19.0f, sy + 1.0f),
+                  unlocked ? IM_COL32(250, 250, 255, 255) : IM_COL32(105, 112, 125, 180), slotBuf);
+    }
+  }
+
+  // Top-center Station Callout, Pickup Toast & Kiting Track
+  float topY = 18.0f;
   if ( !_ActiveStationTitle.empty() )
   {
-    const ImVec2 stMin(center.x - 270.0f, 18.0f);
-    const ImVec2 stMax(center.x + 270.0f, 70.0f);
+    const ImVec2 stMin(center.x - 285.0f, topY);
+    const ImVec2 stMax(center.x + 285.0f, topY + 52.0f);
     dl->AddRectFilled(stMin, stMax, IM_COL32(16, 20, 28, 205), 6.0f);
     dl->AddRect(stMin, stMax, IM_COL32(217, 138, 43, 210), 6.0f, 0, 1.25f);
     dl->AddText(ImVec2(stMin.x + 14.0f, stMin.y + 8.0f), IM_COL32(245, 185, 85, 255), _ActiveStationTitle.c_str());
     dl->AddText(ImVec2(stMin.x + 14.0f, stMin.y + 28.0f), IM_COL32(226, 232, 240, 255), _ActiveStationHint.c_str());
+    topY += 60.0f;
   }
 
   if ( ( _TotalCheckpoints > 0u ) && ( _LapActive || ( _BestLapSec > 0.0f ) ) )
@@ -779,43 +1089,58 @@ void HumorlessHalApp::DrawMovementHud( const RTRT::Framework::AppContext & iCont
     char lapBuf[128];
     std::snprintf(lapBuf, sizeof(lapBuf), "KITE TRACK  CP %u/%u   LAP: %.2fs   BEST: %.2fs",
                   _NextCheckpointIdx, _TotalCheckpoints, _CurrentLapSec, _BestLapSec);
-    const ImVec2 lpMin(center.x - 210.0f, _ActiveStationTitle.empty() ? 18.0f : 78.0f);
-    const ImVec2 lpMax(center.x + 210.0f, lpMin.y + 28.0f);
+    const ImVec2 lpMin(center.x - 210.0f, topY);
+    const ImVec2 lpMax(center.x + 210.0f, topY + 28.0f);
     dl->AddRectFilled(lpMin, lpMax, IM_COL32(16, 28, 22, 205), 6.0f);
     dl->AddRect(lpMin, lpMax, IM_COL32(36, 201, 122, 210), 6.0f, 0, 1.25f);
     dl->AddText(ImVec2(lpMin.x + 14.0f, lpMin.y + 7.0f), IM_COL32(130, 245, 175, 255), lapBuf);
+    topY += 36.0f;
   }
 
-  // Bottom-right keybind strip
-  const ImVec2 kbMin(w - 315.0f, h - 78.0f);
-  const ImVec2 kbMax(w - 20.0f, h - 20.0f);
-  dl->AddRectFilled(kbMin, kbMax, IM_COL32(16, 20, 28, 175), 6.0f);
-  dl->AddText(ImVec2(kbMin.x + 12.0f, kbMin.y + 9.0f), IM_COL32(215, 222, 232, 255), "WASD Move | Space Jump | Ctrl Crouch");
-  dl->AddText(ImVec2(kbMin.x + 12.0f, kbMin.y + 29.0f), IM_COL32(215, 222, 232, 255), "RMB/Q RocketJump | R Respawn | F1 Ed | F3 Stats");
+  if ( ( _PickupToastTimer > 0.0f ) && !_PickupToastText.empty() )
+  {
+    const ImVec2 ts = ImGui::CalcTextSize(_PickupToastText.c_str());
+    const ImVec2 tMin(center.x - ts.x * 0.5f - 14.0f, topY);
+    const ImVec2 tMax(center.x + ts.x * 0.5f + 14.0f, topY + 26.0f);
+    dl->AddRectFilled(tMin, tMax, IM_COL32(20, 34, 42, 210), 5.0f);
+    dl->AddText(ImVec2(tMin.x + 14.0f, tMin.y + 5.0f), IM_COL32(140, 235, 255, 255), _PickupToastText.c_str());
+  }
 }
 
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
   const ImVec2 center(static_cast<float>(ioContext._Width) * 0.5f, static_cast<float>(ioContext._Height) * 0.5f);
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(320.0f, 220.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(340.0f, 290.0f), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
-    ImGui::TextUnformatted("Humorless Hal — Greybox Movement Gym");
+    ImGui::TextUnformatted("Humorless Hal — Phase 1 Greybox");
     ImGui::Separator();
-    if ( ImGui::Button("Resume", ImVec2(-1.0f, 34.0f)) )
+    if ( ImGui::Button("Resume", ImVec2(-1.0f, 32.0f)) )
     {
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
-    if ( ImGui::Button("Respawn at Origin (R)", ImVec2(-1.0f, 34.0f)) )
+    if ( ImGui::Button("Respawn (R)", ImVec2(-1.0f, 32.0f)) )
     {
       RespawnAtDefaultSpawn();
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
+    if ( ImGui::Button("Map: Greybox_01_MovementGym", ImVec2(-1.0f, 30.0f)) )
+    {
+      SwitchMapPreset("gym");
+      _Paused = false;
+      UpdateCursorCapture(ioContext);
+    }
+    if ( ImGui::Button("Map: Greybox_02_FiringRange", ImVec2(-1.0f, 30.0f)) )
+    {
+      SwitchMapPreset("range");
+      _Paused = false;
+      UpdateCursorCapture(ioContext);
+    }
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
-    if ( ImGui::Button("Open Dev Editor (F1)", ImVec2(-1.0f, 34.0f)) )
+    if ( ImGui::Button("Open Dev Editor (F1)", ImVec2(-1.0f, 32.0f)) )
     {
       _Paused = false;
       _EditorMode = true;
@@ -825,7 +1150,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       UpdateCursorCapture(ioContext);
     }
 #endif
-    if ( ImGui::Button("Quit", ImVec2(-1.0f, 34.0f)) )
+    if ( ImGui::Button("Quit", ImVec2(-1.0f, 32.0f)) )
       ioContext._ShouldQuit = true;
   }
   ImGui::End();
@@ -887,7 +1212,7 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
 #endif
 
   if ( !_EditorMode || _EditorWorkspace.History().IsPlaying() )
-    DrawMovementHud(ioContext);
+    DrawCombatHud(ioContext, _LastViewProj);
 
   if ( _Paused )
     DrawPauseMenu(ioContext);
@@ -925,6 +1250,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   Mat4x4 proj = glm::perspectiveRH_ZO(vFovRad, aspect, 0.1f, 300.0f);
   proj[1][1] *= -1.0f; // Vulkan NDC Y-down
   const Mat4x4 viewProj = proj * view;
+  _LastViewProj = viewProj;
 
   RTRT::Render::DeferredCameraData cam;
   cam._ViewProj           = viewProj;
@@ -991,7 +1317,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     nullptr,
     false,
     activeSky,
-    nullptr,
+    _Decals.IsInitialized() ? &_Decals : nullptr,
     &_Particles);
 
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
@@ -1019,10 +1345,17 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     if ( toggles._ShowFlowField )
       _EditorWorkspace.SceneEd().EmitFlowFieldDebug(_DebugDraw);
 
-    if ( _EditorMode || toggles._ShowPhysicsColliders )
-      EmitHalDebugGizmos(_World, _DebugDraw, static_cast<int32_t>(_NextCheckpointIdx), _LapActive);
+    EmitHalDebugGizmos(_World, _DebugDraw, static_cast<int32_t>(_NextCheckpointIdx), _LapActive);
 
-    // Highlight selected non-renderable entities (spawns, stations, lights) in bright orange
+    // Weapon tracer streaks
+    for ( const HalTracerSegment & trSeg : _Feedback._Tracers )
+    {
+      const float alpha = 1.0f - std::clamp(trSeg._Age / std::max(0.01f, trSeg._MaxAge), 0.0f, 1.0f);
+      Vec4 col = trSeg._Color;
+      col.w *= alpha;
+      _DebugDraw.AddLine(trSeg._Start, trSeg._End, col, 2.0f, 0.25f);
+    }
+
     if ( editorActive )
     {
       const auto & selectedList = _EditorWorkspace.SceneEd().GetSelectedEntities();
@@ -1037,10 +1370,6 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
         }
       }
     }
-
-    // Always draw subtle directional arrows on Kiting Track during active play
-    if ( !_EditorMode && !toggles._ShowPhysicsColliders )
-      EmitHalDebugGizmos(_World, _DebugDraw, static_cast<int32_t>(_NextCheckpointIdx), _LapActive);
 
     if ( _DebugDraw.SegmentCount() > 0u )
       _DebugDraw.RecordPass(ioGraph, viewProj, ioContext._SwapchainImage, w, h, _Deferred.GetLastDepthTexture(), true);

@@ -1,0 +1,4101 @@
+{
+  "assets": {
+    "materials": [
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      },
+      {
+        "albedo": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "alphaCutoff": 0.0,
+        "alphaMode": 0,
+        "anisotropic": 0.0,
+        "baseColorTex": "greybox://grid_tex?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000",
+        "clearcoat": 0.0,
+        "clearcoatGloss": 0.0,
+        "emission": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "ior": 1.5,
+        "mediumAnisotropy": 0.0,
+        "mediumColor": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mediumDensity": 0.0,
+        "mediumType": 0,
+        "metallic": 0.0,
+        "name": "greybox://grid_mat?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000",
+        "opacity": 1.0,
+        "reflectance": 0.5,
+        "roughness": 0.7799999713897705,
+        "sheen": 0.0,
+        "sheenTint": 0.0,
+        "specTint": 0.0,
+        "specTrans": 0.0,
+        "subsurface": 0.0
+      }
+    ],
+    "meshes": [
+      {
+        "key": "greybox://box?w=80.0000&h=1.0000&d=90.0000",
+        "name": "greybox://box?w=80.0000&h=1.0000&d=90.0000",
+        "sourcePath": "greybox://box?w=80.0000&h=1.0000&d=90.0000"
+      },
+      {
+        "key": "greybox://box?w=82.0000&h=8.0000&d=1.0000",
+        "name": "greybox://box?w=82.0000&h=8.0000&d=1.0000",
+        "sourcePath": "greybox://box?w=82.0000&h=8.0000&d=1.0000"
+      },
+      {
+        "key": "greybox://box?w=1.0000&h=8.0000&d=90.0000",
+        "name": "greybox://box?w=1.0000&h=8.0000&d=90.0000",
+        "sourcePath": "greybox://box?w=1.0000&h=8.0000&d=90.0000"
+      },
+      {
+        "key": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "name": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "sourcePath": "greybox://box?w=12.0000&h=0.0200&d=0.2800"
+      },
+      {
+        "key": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "name": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "sourcePath": "greybox://box?w=0.9500&h=1.8500&d=0.7000"
+      },
+      {
+        "key": "greybox://box?w=7.0000&h=4.0000&d=1.0000",
+        "name": "greybox://box?w=7.0000&h=4.0000&d=1.0000",
+        "sourcePath": "greybox://box?w=7.0000&h=4.0000&d=1.0000"
+      },
+      {
+        "key": "greybox://box?w=8.5000&h=4.4000&d=0.8000",
+        "name": "greybox://box?w=8.5000&h=4.4000&d=0.8000",
+        "sourcePath": "greybox://box?w=8.5000&h=4.4000&d=0.8000"
+      },
+      {
+        "key": "greybox://box?w=1.2000&h=12.0000&d=12.0000",
+        "name": "greybox://box?w=1.2000&h=12.0000&d=12.0000",
+        "sourcePath": "greybox://box?w=1.2000&h=12.0000&d=12.0000"
+      },
+      {
+        "key": "greybox://box?w=2.8000&h=0.4000&d=4.0000",
+        "name": "greybox://box?w=2.8000&h=0.4000&d=4.0000",
+        "sourcePath": "greybox://box?w=2.8000&h=0.4000&d=4.0000"
+      },
+      {
+        "key": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "name": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "sourcePath": "greybox://box?w=1.1000&h=0.5000&d=1.1000"
+      },
+      {
+        "key": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "name": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "sourcePath": "greybox://box?w=0.5500&h=0.5500&d=0.5500"
+      }
+    ],
+    "textures": [
+      {
+        "key": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "name": "greybox://grid_tex?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "name": "greybox://grid_tex?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "name": "greybox://grid_tex?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "name": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "name": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "sourcePath": "greybox://grid_tex?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000"
+      },
+      {
+        "key": "greybox://grid_tex?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000",
+        "name": "greybox://grid_tex?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000",
+        "sourcePath": "greybox://grid_tex?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "flags": 0,
+      "guid": 1,
+      "name": "DesertSky",
+      "parentGuid": 0,
+      "skyAtmosphere": {
+        "aerialPerspectiveMaxKm": 32.0,
+        "aerialPerspectiveScale": 1.0,
+        "atmosphereHeightKm": 100.0,
+        "cameraAltitudeOffsetKm": 0.05000000074505806,
+        "dayCycleSpeed": 0.0,
+        "directSunAzimuthDeg": 140.0,
+        "directSunElevationDeg": 46.0,
+        "driveSunLight": true,
+        "groundAlbedo": [
+          0.18000000715255737,
+          0.1599999964237213,
+          0.14000000059604645
+        ],
+        "latitudeDeg": 35.0,
+        "mieAbsorption": [
+          0.0004400000034365803,
+          0.0004400000034365803,
+          0.0004400000034365803
+        ],
+        "mieAnisotropy": 0.800000011920929,
+        "mieScaleHeightKm": 1.2000000476837158,
+        "mieScattering": [
+          0.003996000159531832,
+          0.003996000159531832,
+          0.003996000159531832
+        ],
+        "mode": 1,
+        "multiScatteringFactor": 1.0,
+        "ozoneAbsorption": [
+          0.0006500000017695129,
+          0.0018810000037774444,
+          8.499999967170879e-05
+        ],
+        "ozoneCenterAltitudeKm": 25.0,
+        "ozoneWidthKm": 15.0,
+        "planetRadiusKm": 6360.0,
+        "rayleighScaleHeightKm": 8.0,
+        "rayleighScattering": [
+          0.005801999941468239,
+          0.013558000326156616,
+          0.03310000151395798
+        ],
+        "skyLuminanceFactor": 1.0,
+        "sunAngularRadiusDeg": 0.5450000166893005,
+        "sunAzimuthDeg": 135.0,
+        "sunIlluminance": 20.0,
+        "sunTint": [
+          1.0,
+          0.9800000190734863,
+          0.949999988079071
+        ],
+        "timeOfDayHours": 10.5,
+        "useDirectSunAngles": true,
+        "worldUnitScaleKm": 0.0010000000474974513
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPlayerSpawn": {
+          "isDefault": true,
+          "spawnYawDeg": 0.0
+        }
+      },
+      "flags": 0,
+      "guid": 2,
+      "name": "PlayerSpawn_Default",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.05000000074505806,
+          18.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            40.0,
+            0.5,
+            45.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            80.0,
+            1.0,
+            90.0
+          ],
+          "gridColor": [
+            0.32899999618530273,
+            0.3449999988079071,
+            0.37599998712539673
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 3,
+      "name": "Range_Floor",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.329&g=0.345&b=0.376&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=80.0000&h=1.0000&d=90.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          -0.5,
+          -5.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            41.0,
+            4.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            82.0,
+            8.0,
+            1.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 4,
+      "name": "Wall_Back",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=82.0000&h=8.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          4.0,
+          -50.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            41.0,
+            4.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            82.0,
+            8.0,
+            1.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 5,
+      "name": "Wall_Rear",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=82.0000&h=8.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          4.0,
+          40.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            4.0,
+            45.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            8.0,
+            90.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 6,
+      "name": "Wall_West",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=8.0000&d=90.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -40.5,
+          4.0,
+          -5.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.5,
+            4.0,
+            45.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.0,
+            8.0,
+            90.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 7,
+      "name": "Wall_East",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.0000&h=8.0000&d=90.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          40.5,
+          4.0,
+          -5.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            0.009999999776482582,
+            0.14000000059604645
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            0.019999999552965164,
+            0.2800000011920929
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 8,
+      "name": "LaneBar_5m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.009999999776482582,
+          13.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 80.0,
+          "label": "5m Unarmored",
+          "laneDistanceM": 5.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 80.0,
+          "maxArmor": 100.0,
+          "maxHealth": 80.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 9,
+      "name": "Dummy_Unarmored_5m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          0.925000011920929,
+          12.199999809265137
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 100.0,
+          "baseHealth": 100.0,
+          "label": "5m Armored",
+          "laneDistanceM": 5.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 100.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 100.0,
+          "maxArmor": 100.0,
+          "maxHealth": 100.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 10,
+      "name": "Dummy_Armored_5m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          3.0,
+          0.925000011920929,
+          12.199999809265137
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            0.009999999776482582,
+            0.14000000059604645
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            0.019999999552965164,
+            0.2800000011920929
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 11,
+      "name": "LaneBar_15m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.009999999776482582,
+          3.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 80.0,
+          "label": "15m Unarmored",
+          "laneDistanceM": 15.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 80.0,
+          "maxArmor": 100.0,
+          "maxHealth": 80.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 12,
+      "name": "Dummy_Unarmored_15m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          0.925000011920929,
+          2.200000047683716
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 100.0,
+          "baseHealth": 100.0,
+          "label": "15m Armored",
+          "laneDistanceM": 15.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 100.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 100.0,
+          "maxArmor": 100.0,
+          "maxHealth": 100.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 13,
+      "name": "Dummy_Armored_15m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          3.0,
+          0.925000011920929,
+          2.200000047683716
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            0.009999999776482582,
+            0.14000000059604645
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            0.019999999552965164,
+            0.2800000011920929
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 14,
+      "name": "LaneBar_30m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.009999999776482582,
+          -12.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 80.0,
+          "label": "30m Unarmored",
+          "laneDistanceM": 30.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 80.0,
+          "maxArmor": 100.0,
+          "maxHealth": 80.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 15,
+      "name": "Dummy_Unarmored_30m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          0.925000011920929,
+          -12.800000190734863
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 100.0,
+          "baseHealth": 100.0,
+          "label": "30m Armored",
+          "laneDistanceM": 30.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 100.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 100.0,
+          "maxArmor": 100.0,
+          "maxHealth": 100.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 16,
+      "name": "Dummy_Armored_30m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          3.0,
+          0.925000011920929,
+          -12.800000190734863
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            6.0,
+            0.009999999776482582,
+            0.14000000059604645
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            12.0,
+            0.019999999552965164,
+            0.2800000011920929
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 17,
+      "name": "LaneBar_60m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=12.0000&h=0.0200&d=0.2800",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          0.0,
+          0.009999999776482582,
+          -42.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 80.0,
+          "label": "60m Unarmored",
+          "laneDistanceM": 60.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 80.0,
+          "maxArmor": 100.0,
+          "maxHealth": 80.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 18,
+      "name": "Dummy_Unarmored_60m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.920&g=0.880&b=0.780&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          0.925000011920929,
+          -42.79999923706055
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 100.0,
+          "baseHealth": 100.0,
+          "label": "60m Armored",
+          "laneDistanceM": 60.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 100.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 100.0,
+          "maxArmor": 100.0,
+          "maxHealth": 100.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 19,
+      "name": "Dummy_Armored_60m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.760&g=0.240&b=0.180&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          3.0,
+          0.925000011920929,
+          -42.79999923706055
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalGymStation": {
+          "hint": "Keys [1..6] switch weapons (0.18s swap, zero reloads). Test Unarmored vs 66% Armored dummies.",
+          "stationId": "lanes",
+          "title": "FIRING RANGE: BALLISTIC LANES (5m / 15m / 30m / 60m)",
+          "triggerRadius": 7.0
+        }
+      },
+      "flags": 0,
+      "guid": 20,
+      "name": "Station_lanes",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          0.0,
+          0.5,
+          18.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 55.0,
+          "label": "Cluster (Gib)",
+          "laneDistanceM": 22.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 55.0,
+          "maxArmor": 100.0,
+          "maxHealth": 55.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 21,
+      "name": "Cluster_Center",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -14.0,
+          0.925000011920929,
+          -4.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 55.0,
+          "label": "Cluster (Gib)",
+          "laneDistanceM": 24.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 55.0,
+          "maxArmor": 100.0,
+          "maxHealth": 55.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 22,
+      "name": "Cluster_NW",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -16.200000762939453,
+          0.925000011920929,
+          -5.800000190734863
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 55.0,
+          "label": "Cluster (Gib)",
+          "laneDistanceM": 24.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 55.0,
+          "maxArmor": 100.0,
+          "maxHealth": 55.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 23,
+      "name": "Cluster_NE",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -11.800000190734863,
+          0.925000011920929,
+          -5.800000190734863
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 55.0,
+          "label": "Cluster (Gib)",
+          "laneDistanceM": 20.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 55.0,
+          "maxArmor": 100.0,
+          "maxHealth": 55.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 24,
+      "name": "Cluster_SW",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -16.200000762939453,
+          0.925000011920929,
+          -2.200000047683716
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 55.0,
+          "label": "Cluster (Gib)",
+          "laneDistanceM": 20.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 55.0,
+          "maxArmor": 100.0,
+          "maxHealth": 55.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 25,
+      "name": "Cluster_SE",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -11.800000190734863,
+          0.925000011920929,
+          -2.200000047683716
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 60.0,
+          "label": "Pierce #1",
+          "laneDistanceM": 12.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 60.0,
+          "maxArmor": 100.0,
+          "maxHealth": 60.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 26,
+      "name": "Pierce_Front",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -14.0,
+          0.925000011920929,
+          6.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 60.0,
+          "label": "Pierce #2",
+          "laneDistanceM": 15.5,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 60.0,
+          "maxArmor": 100.0,
+          "maxHealth": 60.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 27,
+      "name": "Pierce_Back",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -14.0,
+          0.925000011920929,
+          2.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalGymStation": {
+          "hint": "[4] Rocket / [5] Grenade gibs the 5-dummy cluster. [6] Laser Repeater pierces both cyan dummies.",
+          "stationId": "cluster_bay",
+          "title": "GIB CLUSTER & LASER PIERCE BAY",
+          "triggerRadius": 6.5
+        }
+      },
+      "flags": 0,
+      "guid": 28,
+      "name": "Station_cluster_bay",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          -14.0,
+          0.5,
+          11.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            3.5,
+            2.0,
+            0.5
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            7.0,
+            4.0,
+            1.0
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 29,
+      "name": "Bank_CoverWall",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=7.0000&h=4.0000&d=1.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          18.0,
+          2.0,
+          2.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            4.25,
+            2.200000047683716,
+            0.4000000059604645
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            8.5,
+            4.400000095367432,
+            0.800000011920929
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 30,
+      "name": "Bank_Ricochet45",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=8.5000&h=4.4000&d=0.8000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          25.5,
+          2.200000047683716,
+          -3.5
+        ],
+        "rot": [
+          0.0,
+          0.3826834559440613,
+          0.0,
+          0.9238795042037964
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalTargetDummy": {
+          "baseArmor": 0.0,
+          "baseHealth": 80.0,
+          "label": "Bank-Shot Target",
+          "laneDistanceM": 21.0,
+          "respawnDelaySec": 2.5
+        },
+        "HalVitality": {
+          "armor": 0.0,
+          "armorAbsorption": 0.6600000262260437,
+          "health": 80.0,
+          "maxArmor": 100.0,
+          "maxHealth": 80.0,
+          "overchargeMaxArmor": 200.0,
+          "overchargeMaxHealth": 200.0,
+          "overkillGibRatio": 0.3499999940395355,
+          "staggerThreshold": 65.0,
+          "team": 3
+        },
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.4749999940395355,
+            0.925000011920929,
+            0.3499999940395355
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 2,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 1,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        }
+      },
+      "flags": 0,
+      "guid": 31,
+      "name": "Bank_DummyHidden",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.950&g=0.420&b=0.160&sub=0.500&maj=1.000",
+        "meshKey": "greybox://box?w=0.9500&h=1.8500&d=0.7000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          17.799999237060547,
+          0.925000011920929,
+          -3.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalGymStation": {
+          "hint": "[5] Bounce Grenade off the angled cyan 45 deg wall to detonate behind the cover wall!",
+          "stationId": "bank_bay",
+          "title": "BOUNCE GRENADE BANK-SHOT BAY",
+          "triggerRadius": 6.5
+        }
+      },
+      "flags": 0,
+      "guid": 32,
+      "name": "Station_bank_bay",
+      "parentGuid": 0,
+      "transform": {
+        "pos": [
+          19.0,
+          0.5,
+          8.5
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.6000000238418579,
+            6.0,
+            6.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.2000000476837158,
+            12.0,
+            12.0
+          ],
+          "gridColor": [
+            0.16899999976158142,
+            0.7689999938011169,
+            0.8510000109672546
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 33,
+      "name": "RJ_Wall",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.169&g=0.769&b=0.851&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.2000&h=12.0000&d=12.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -30.0,
+          6.0,
+          14.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.399999976158142,
+            0.20000000298023224,
+            2.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.799999952316284,
+            0.4000000059604645,
+            4.0
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 34,
+      "name": "RJ_Ledge_3m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.8000&h=0.4000&d=4.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -28.0,
+          2.799999952316284,
+          11.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            1.399999976158142,
+            0.20000000298023224,
+            2.0
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            2.799999952316284,
+            0.4000000059604645,
+            4.0
+          ],
+          "gridColor": [
+            0.8510000109672546,
+            0.5410000085830688,
+            0.16899999976158142
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 35,
+      "name": "RJ_Ledge_5m",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.851&g=0.541&b=0.169&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=2.8000&h=0.4000&d=4.0000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -28.0,
+          4.800000190734863,
+          17.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 36,
+      "name": "Pad_Restock_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -8.0,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "firing_range_restock",
+          "respawnSeconds": 2.0
+        }
+      },
+      "flags": 0,
+      "guid": 37,
+      "name": "Pad_Restock",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.980&g=0.620&b=0.150&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -8.0,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 38,
+      "name": "Pad_Dual_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -5.5,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "dual_pistol_upgrade",
+          "respawnSeconds": 4.0
+        }
+      },
+      "flags": 0,
+      "guid": 39,
+      "name": "Pad_Dual",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=1.000&g=0.880&b=0.250&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -5.5,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 40,
+      "name": "Pad_Pill_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "vitality_pill",
+          "respawnSeconds": 2.0
+        }
+      },
+      "flags": 0,
+      "guid": 41,
+      "name": "Pad_Pill",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.180&g=0.920&b=0.480&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -3.0,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 42,
+      "name": "Pad_Shard_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -0.5,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "scarab_shard",
+          "respawnSeconds": 2.0
+        }
+      },
+      "flags": 0,
+      "guid": 43,
+      "name": "Pad_Shard",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.220&g=0.780&b=0.980&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          -0.5,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 44,
+      "name": "Pad_Medkit_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          2.0,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "medkit",
+          "respawnSeconds": 2.5
+        }
+      },
+      "flags": 0,
+      "guid": 45,
+      "name": "Pad_Medkit",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.140&g=0.780&b=0.350&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          2.0,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 46,
+      "name": "Pad_LightVest_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          4.5,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "light_vest",
+          "respawnSeconds": 2.5
+        }
+      },
+      "flags": 0,
+      "guid": 47,
+      "name": "Pad_LightVest",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.200&g=0.650&b=0.950&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          4.5,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 48,
+      "name": "Pad_AnkhOC_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          7.0,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "ankh_heart",
+          "respawnSeconds": 4.0
+        }
+      },
+      "flags": 0,
+      "guid": 49,
+      "name": "Pad_AnkhOC",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=1.000&g=0.320&b=0.450&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          7.0,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "collider": {
+          "friction": 0.5,
+          "halfExtents": [
+            0.550000011920929,
+            0.25,
+            0.550000011920929
+          ],
+          "halfHeight": 0.5,
+          "isTrigger": false,
+          "layer": 0,
+          "localOffset": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "motionType": 0,
+          "radius": 0.5,
+          "restitution": 0.0,
+          "shapeType": 0
+        },
+        "greyboxBrush": {
+          "archOpeningHeight": 1.7999999523162842,
+          "archOpeningWidth": 1.399999976158142,
+          "autoCollider": true,
+          "dimensions": [
+            1.100000023841858,
+            0.5,
+            1.100000023841858
+          ],
+          "gridColor": [
+            0.4779999852180481,
+            0.49399998784065247,
+            0.5220000147819519
+          ],
+          "majorGridMeters": 5.0,
+          "shape": 0,
+          "sides": 24,
+          "stepCount": 8,
+          "subGridMeters": 1.0
+        }
+      },
+      "flags": 0,
+      "guid": 50,
+      "name": "Pad_TitanOC_Base",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=0.478&g=0.494&b=0.522&sub=1.000&maj=5.000",
+        "meshKey": "greybox://box?w=1.1000&h=0.5000&d=1.1000",
+        "rayTraceMask": 255,
+        "receivesDecals": true,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          9.5,
+          0.25,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "customComponents": {
+        "HalPickup": {
+          "baitTriggerId": "",
+          "pickupId": "titan_carapace",
+          "respawnSeconds": 4.0
+        }
+      },
+      "flags": 0,
+      "guid": 51,
+      "name": "Pad_TitanOC",
+      "parentGuid": 0,
+      "renderable": {
+        "castShadow": true,
+        "layerMask": 4294967295,
+        "materialKey": "greybox://grid_mat?r=1.000&g=0.800&b=0.220&sub=0.250&maj=1.000",
+        "meshKey": "greybox://box?w=0.5500&h=0.5500&d=0.5500",
+        "rayTraceMask": 255,
+        "receivesDecals": false,
+        "visible": true
+      },
+      "transform": {
+        "pos": [
+          9.5,
+          1.0499999523162842,
+          23.0
+        ],
+        "rot": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "kind": "world",
+  "version": 1
+}

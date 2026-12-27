@@ -1,8 +1,15 @@
 #ifndef _Hal_HumorlessHalApp_
 #define _Hal_HumorlessHalApp_
 
+#include "Combat/HalCombatConfig.h"
+#include "Combat/HalCombatEvents.h"
+#include "Combat/HalDamageSystem.h"
+#include "Combat/HalPickupSystem.h"
+#include "Combat/HalProjectileSystem.h"
+#include "Combat/HalWeaponSystem.h"
 #include "Core/HalConfig.h"
 #include "Player/HalPlayerController.h"
+#include "Player/HalViewWeaponRig.h"
 
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/Registry.h>
@@ -13,6 +20,7 @@
 #include <RTRT/Framework/Input/InputActionMap.h>
 #include <RTRT/Physics/PhysicsWorld.h>
 #include <RTRT/Render/DebugDrawPass.h>
+#include <RTRT/Render/DecalSystem.h>
 #include <RTRT/Render/DeferredPipeline.h>
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/GpuScene.h>
@@ -33,9 +41,9 @@ namespace Hal
 // ----------------------------------------------------------------------------
 // HumorlessHalApp
 // Standalone Humorless Hal application built on RTRT::Framework::AppHost.
-// Phase 1 G1 boots directly into Greybox_01_MovementGym with Serious-style
-// movement, procedural audio feedback, vector movement HUD, and toggleable
-// F1 Dev Editor (Greybox palette, Undo/Redo, PIE, FlowField, Telemetry).
+// Phase 1 G2 supports both Greybox_01_MovementGym (--map gym) and
+// Greybox_02_FiringRange (--map range) with all 6 weapons, 66% armor/overcharge,
+// overkill gibs, decals, .vfx.json particles, synth SFX, and vector combat HUD.
 // ----------------------------------------------------------------------------
 class HumorlessHalApp final : public RTRT::Framework::IApplication
 {
@@ -44,6 +52,7 @@ public:
   ~HumorlessHalApp() override;
 
   void SetInitialWorldPath( const std::string & iPath ) { _InitialWorldPath = iPath; }
+  void SetInitialMapPreset( const std::string & iPreset ) { _MapPreset = iPreset; }
   void SetRebuildGym( bool iRebuild ) noexcept { _RebuildGym = iRebuild; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) noexcept { _SmokeFrameLimit = iMaxFrames; }
 
@@ -57,7 +66,10 @@ public:
 private:
   void SetupDefaultInputBindings();
   void RegisterProceduralAudio();
+  void LoadVfxPresets();
+  void FlushCombatFeedback( float iFixedDt );
   bool LoadOrBuildWorld( const std::string & iPath );
+  void SwitchMapPreset( const std::string & iPreset );
   void SyncPhysicsAndSpawnPlayer();
   void RespawnAtDefaultSpawn();
   void UpdateCursorCapture( RTRT::Framework::AppContext & ioContext );
@@ -65,19 +77,27 @@ private:
   void UpdateKitingTrackAndStations( float iFixedDt );
   void UpdateCheckpointVisuals();
   void UpdateEditorFreeCamera( RTRT::Framework::AppContext & ioContext, float iDeltaTime );
-  void DrawMovementHud( const RTRT::Framework::AppContext & iContext );
+  void DrawCombatHud( const RTRT::Framework::AppContext & iContext, const Mat4x4 & iViewProj );
   void DrawPauseMenu( RTRT::Framework::AppContext & ioContext );
 
   std::string _InitialWorldPath;
   std::string _CurrentWorldPath;
+  std::string _MapPreset       = "gym"; // "gym" | "range"
   bool        _RebuildGym      = false;
   uint32_t    _SmokeFrameLimit = 0u;
   uint32_t    _PresentedFrames = 0u;
   float       _LastDeltaTime   = 1.0f / 60.0f;
 
-  // Gameplay config & simulation
+  // Gameplay config & combat simulation
   HalMovementConfig                _Config;
+  HalCombatDatabase                _CombatDb;
   HalPlayerController              _PlayerController;
+  HalViewWeaponRig                 _ViewWeapons;
+  HalDamageSystem                  _DamageSys;
+  HalWeaponSystem                  _WeaponSys;
+  HalProjectileSystem              _ProjectileSys;
+  HalPickupSystem                  _PickupSys;
+  HalCombatFeedbackBuffer          _Feedback;
   RTRT::Core::EntityHandle         _PlayerEntity;
 
   // Engine world, assets, physics, navigation & rendering
@@ -91,6 +111,7 @@ private:
   RTRT::Render::DeferredPipeline   _Deferred;
   RTRT::Render::SkyAtmosphere      _SkyAtmosphere;
   RTRT::Render::ParticleSystem     _Particles;
+  RTRT::Render::DecalSystem        _Decals;
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
   RTRT::Render::DebugDrawPass            _DebugDraw;
   RTRT::Render::SelectionOutlinePass     _SelectionOutline;
@@ -113,15 +134,25 @@ private:
   bool _PrevPiePlaying         = false;
   bool _PrevViewProjValid      = false;
   Mat4x4 _PrevViewProj         = Mat4x4(1.0f);
+  Mat4x4 _LastViewProj         = Mat4x4(1.0f);
 
-  // Per-frame cached look delta consumed by OnFixedUpdate
-  float _PendingLookYawRad     = 0.0f;
-  float _PendingLookPitchRad   = 0.0f;
+  // Per-frame cached input consumed by OnFixedUpdate
+  float   _PendingLookYawRad     = 0.0f;
+  float   _PendingLookPitchRad   = 0.0f;
+  int32_t _PendingWeaponSlot     = -1;
+  int32_t _PendingWeaponCycle    = 0;
 
-  // Editor free camera (active when _EditorMode && !_EditorWorkspace.History().IsPlaying())
+  // Editor free camera
   Vec3  _EditorCamPos          = Vec3(0.0f, 12.0f, 22.0f);
   float _EditorCamYawRad       = 0.0f;
   float _EditorCamPitchRad     = -0.35f;
+
+  // HUD feedback timers
+  float       _HitmarkerTimer    = 0.0f;
+  bool        _HitmarkerKill     = false;
+  float       _DamageFlashAlpha  = 0.0f;
+  std::string _PickupToastText;
+  float       _PickupToastTimer  = 0.0f;
 
   // Active station callout & timed figure-8 kiting track state
   std::string _ActiveStationTitle;

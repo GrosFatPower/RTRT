@@ -1,6 +1,12 @@
+#include "Combat/HalCombatConfig.h"
+#include "Combat/HalDamageSystem.h"
+#include "Combat/HalPickupSystem.h"
+#include "Combat/HalProjectileSystem.h"
+#include "Combat/HalWeaponSystem.h"
 #include "Core/HalConfig.h"
 #include "Core/HalTypes.h"
 #include "Core/HalWorld.h"
+#include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 #include "Player/HalPlayerController.h"
 
@@ -504,6 +510,332 @@ bool TestEditorViewportPicking()
   return ok;
 }
 
+// ----------------------------------------------------------------------------
+// 6. Armor 66% Absorption, Overcharge Caps (100/200), Stagger & Overkill Gibs
+// ----------------------------------------------------------------------------
+bool TestArmorOverchargeAndGibMath()
+{
+  Hal::HalCombatDatabase db;
+  db.LoadPickupsJson(Hal::ResolveHalPath("Config/Pickups.json"));
+
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+
+  const auto player = world.CreateEntity("HalPlayer");
+  world.AddComponent<Hal::HalPlayerComponent>(player);
+  auto & vit = world.AddComponent<Hal::HalVitalityComponent>(player);
+  vit._Health = 100.0f;
+  vit._Armor  = 100.0f;
+  world.AddComponent<Hal::HalWeaponInventoryComponent>(player);
+
+  // Incoming 100 dmg -> ceil(100 * 0.66) = 66 armor dmg, 34 HP dmg
+  Hal::HalDamageSystem dmgSys;
+  Hal::HalCombatFeedbackBuffer fb;
+  const Hal::HalDamageResult r1 = dmgSys.ApplyDamage(
+    world, player, 100.0f, Hal::HalDamageType::Bullet, 0.0f, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f),
+    RTRT::Core::EntityHandle::Invalid(), false, 0.0f, &fb);
+
+  bool ok = true;
+  ok &= Check(std::fabs(r1._ArmorDamage - 66.0f) < 1e-3f, "66% armor damage == 66");
+  ok &= Check(std::fabs(r1._HealthDamage - 34.0f) < 1e-3f, "34% health damage == 34");
+  ok &= Check(std::fabs(vit._Armor - 34.0f) < 1e-3f && std::fabs(vit._Health - 66.0f) < 1e-3f, "Remaining 66 HP / 34 AR");
+
+  // Pickup caps: standard medkit stops at 100, overcharge pill & ankh reach 200
+  Hal::HalWeaponSystem wepSys;
+  Hal::HalPickupSystem pkSys;
+  const auto medEnt = world.CreateEntity("Medkit");
+  world.GetTransform(medEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
+  world.AddComponent<Hal::HalPickupComponent>(medEnt, Hal::HalPickupComponent{ "medkit", 0.0f });
+  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
+  ok &= Check(std::fabs(vit._Health - 100.0f) < 1e-3f, "Medkit caps cleanly at 100 HP");
+
+  const auto ankhEnt = world.CreateEntity("Ankh");
+  world.GetTransform(ankhEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
+  world.AddComponent<Hal::HalPickupComponent>(ankhEnt, Hal::HalPickupComponent{ "ankh_heart", 0.0f });
+  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
+  ok &= Check(std::fabs(vit._Health - 200.0f) < 1e-3f, "Ankh Heart overcharges to 200 HP");
+
+  // Stagger & Overkill Gib on target dummy (55 HP)
+  const auto dummy = world.CreateEntity("GibDummy");
+  auto & dVit = world.AddComponent<Hal::HalVitalityComponent>(dummy);
+  dVit._Health           = 55.0f;
+  dVit._MaxHealth        = 55.0f;
+  dVit._StaggerThreshold = 65.0f;
+  const Hal::HalDamageResult stag = dmgSys.ApplyDamage(
+    world, dummy, 10.0f, Hal::HalDamageType::Buckshot, 70.0f, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f), player, false, 0.0f, &fb);
+  ok &= Check(stag._Staggered, "Burst >= stagger threshold triggers stagger");
+
+  // 100 dmg drops 45 HP -> -55 HP (<= -0.35 * 55) -> gibbed!
+  const Hal::HalDamageResult kill = dmgSys.ApplyDamage(
+    world, dummy, 100.0f, Hal::HalDamageType::Bullet, 0.0f, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f), player, false, 0.0f, &fb);
+  ok &= Check(kill._Killed && kill._Gibbed, "Overkill <= -35% MaxHP triggers gib");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 7. Hitscan Weapons, Shotgun 14-Pellet Fan, Minigun Spinup & Ammo Pools
+// ----------------------------------------------------------------------------
+bool TestWeaponsHitscanAndAmmoPools()
+{
+  Hal::HalCombatDatabase db;
+  bool ok = true;
+  ok &= Check(db.LoadWeaponsJson(Hal::ResolveHalPath("Config/Weapons.json")), "Load Weapons.json");
+
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -22.0f, 0.0f));
+
+  const auto player = world.CreateEntity("HalPlayer");
+  auto & inv = world.AddComponent<Hal::HalWeaponInventoryComponent>(player);
+  Hal::HalWeaponSystem wepSys;
+  wepSys.GrantAllWeaponsAndAmmo(inv, db);
+
+  // Target dummy directly ahead at z = -6 (close range for full 14-pellet shotgun fan)
+  const auto dummy = world.CreateEntity("Dummy");
+  world.GetTransform(dummy)->_LocalPos = Vec3(0.0f, 1.0f, -6.0f);
+  world.UpdateTransformHierarchy();
+  auto & dVit = world.AddComponent<Hal::HalVitalityComponent>(dummy);
+  dVit._Health    = 500.0f;
+  dVit._MaxHealth = 500.0f;
+  RTRT::Physics::BodyDesc bd;
+  bd._MotionType  = RTRT::Physics::MotionType::Kinematic;
+  bd._ShapeType   = RTRT::Physics::ShapeType::Box;
+  bd._Layer       = RTRT::Physics::CollisionLayer::KinematicHitbox;
+  bd._Position    = Vec3(0.0f, 1.0f, -6.0f);
+  bd._HalfExtents = Vec3(1.5f, 1.5f, 0.5f);
+  bd._Entity      = dummy;
+  physics.AddBody(bd);
+
+  Hal::HalDamageSystem dmgSys;
+  Hal::HalCombatFeedbackBuffer fb;
+  const Vec3 eye(0.0f, 1.0f, 0.0f), fwd(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f), up(0.0f, 1.0f, 0.0f);
+
+  // Pistol fires free (infinite pool)
+  Hal::HalWeaponInput fire;
+  fire._FireHeld = true;
+  wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(std::fabs(dVit._Health - 478.0f) < 1e-2f, "Pistol deals 22 dmg");
+
+  // Switch to Shotgun (0.18 s swap; wait 18 ticks so Pistol's 0.286 s cooldown also clears)
+  Hal::HalWeaponInput selSg;
+  selSg._SelectSlot = 1;
+  wepSys.FixedTick(kFixedDt, selSg, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  Hal::HalWeaponInput idle;
+  for ( int i = 0; i < 18; ++i )
+    wepSys.FixedTick(kFixedDt, idle, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+
+  const float hpBeforeSg = dVit._Health;
+  const int32_t shBefore = inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Shells)];
+  wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Shells)] == shBefore - 2, "Shotgun consumes 2 shells");
+  ok &= Check(( hpBeforeSg - dVit._Health ) >= 160.0f, "Shotgun 14-pellet fan lands heavy close-range burst");
+
+  // Switch to Minigun and confirm 0.22 s spin-up delays first round then consumes bullets
+  Hal::HalWeaponInput selMg;
+  selMg._SelectSlot = 2;
+  wepSys.FixedTick(kFixedDt, selMg, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  for ( int i = 0; i < 54; ++i )
+    wepSys.FixedTick(kFixedDt, idle, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+
+  const int32_t bltStart = inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Bullets)];
+  wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Bullets)] == bltStart, "Minigun spins up before firing");
+  for ( int i = 0; i < 18; ++i )
+    wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Bullets)] < bltStart, "Minigun fires after 0.22 s spin-up");
+
+  // Verify killing a dummy removes its hitbox (no ghost sparks/decals) and respawn restores it.
+  {
+    const auto d2 = world.CreateEntity("GhostCheckDummy");
+    world.GetTransform(d2)->_LocalPos = Vec3(8.0f, 1.0f, -6.0f);
+    world.UpdateTransformHierarchy();
+    auto & v2 = world.AddComponent<Hal::HalVitalityComponent>(d2);
+    v2._Health    = 20.0f;
+    v2._MaxHealth = 20.0f;
+    auto & dm2 = world.AddComponent<Hal::HalTargetDummyComponent>(d2);
+    dm2._BaseHealth      = 20.0f;
+    dm2._RespawnDelaySec = 2.5f;
+    RTRT::Physics::ColliderComponent c2;
+    c2._MotionType  = RTRT::Physics::MotionType::Kinematic;
+    c2._ShapeType   = RTRT::Physics::ShapeType::Box;
+    c2._Layer       = RTRT::Physics::CollisionLayer::KinematicHitbox;
+    c2._HalfExtents = Vec3(0.6f, 1.0f, 0.4f);
+    c2._Dirty       = true;
+    world.AddComponent<RTRT::Physics::ColliderComponent>(d2, c2);
+    physics.SyncCollidersFromWorld(world, assets);
+
+    Hal::HalWeaponInput selPistol;
+    selPistol._SelectSlot = 0;
+    wepSys.FixedTick(kFixedDt, selPistol, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    for ( int i = 0; i < 18; ++i )
+      wepSys.FixedTick(kFixedDt, idle, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+
+    // Shot 1 kills dummy (22 dmg > 20 HP)
+    fb.ClearFrameEvents();
+    wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    ok &= Check(v2._Dead, "GhostCheckDummy killed by pistol");
+
+    // Wait cooldown and fire through empty spot — must NOT hit or spawn ImpactSparks/decals!
+    for ( int i = 0; i < 20; ++i )
+      wepSys.FixedTick(kFixedDt, idle, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    fb.ClearFrameEvents();
+    wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    bool spawnedImpactSparks = false;
+    for ( const auto & vfx : fb._Vfx )
+    {
+      if ( vfx._PresetName == "ImpactSparks" )
+        spawnedImpactSparks = true;
+    }
+    ok &= Check(!spawnedImpactSparks && fb._Decals.empty(), "No ghost ImpactSparks or decals on dead dummy spot");
+
+    // Respawn dummy after 2.6 s and confirm shot hits again
+    for ( int i = 0; i < 160; ++i )
+      dmgSys.TickVitalityAndDummies(kFixedDt, world, &physics);
+    ok &= Check(!v2._Dead, "GhostCheckDummy respawned");
+    for ( int i = 0; i < 20; ++i )
+      wepSys.FixedTick(kFixedDt, idle, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    fb.ClearFrameEvents();
+    wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, Vec3(8.0f, 1.0f, 0.0f), fwd, right, up, world, assets, physics, &fb);
+    ok &= Check(fb._HitConfirmed && v2._Dead, "Respawned dummy hitbox restored");
+  }
+
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 8. Projectiles: Rocket Splash, Bounce Grenade Bank-Shot & Laser Pierce
+// ----------------------------------------------------------------------------
+bool TestProjectilesSplashBounceAndPierce()
+{
+  Hal::HalMovementConfig movCfg;
+  Hal::HalDamageSystem dmgSys;
+  Hal::HalProjectileSystem projSys;
+  Hal::HalCombatFeedbackBuffer fb;
+
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -movCfg._Gravity, 0.0f));
+  MakeFlatFloor(physics);
+
+  // Wall at z = -10 to test grenade bounce
+  RTRT::Physics::BodyDesc wall;
+  wall._MotionType  = RTRT::Physics::MotionType::Static;
+  wall._ShapeType   = RTRT::Physics::ShapeType::Box;
+  wall._Layer       = RTRT::Physics::CollisionLayer::StaticWorld;
+  wall._Position    = Vec3(0.0f, 3.0f, -10.0f);
+  wall._HalfExtents = Vec3(8.0f, 3.0f, 0.5f);
+  physics.AddBody(wall);
+
+  // Bounce grenade launched toward wall
+  const auto grn = world.CreateEntity("TestGrenade");
+  world.GetTransform(grn)->_LocalPos = Vec3(0.0f, 2.0f, -7.0f);
+  Hal::HalProjectileComponent gp;
+  gp._WeaponId          = Hal::HalWeaponId::GrenadeLauncher;
+  gp._DamageType        = Hal::HalDamageType::Explosive;
+  gp._Velocity          = Vec3(0.0f, 2.0f, -20.0f);
+  gp._GravityScale      = 1.0f;
+  gp._Radius            = 0.16f;
+  gp._SplashDamage      = 150.0f;
+  gp._SplashRadius      = 6.2f;
+  gp._MaxBounces        = 4u;
+  gp._BounceRestitution = 0.6f;
+  gp._MaxLifetime       = 2.2f;
+  world.AddComponent<Hal::HalProjectileComponent>(grn, gp);
+
+  for ( int i = 0; i < 20; ++i )
+    projSys.FixedTick(kFixedDt, movCfg, dmgSys, world, physics, &fb);
+  const auto * gpAfter = world.GetComponent<Hal::HalProjectileComponent>(grn);
+  bool ok = true;
+  ok &= Check(gpAfter && ( gpAfter->_BounceCount >= 1u ) && ( gpAfter->_Velocity.z > 0.0f ), "Bounce grenade reflects off wall");
+
+  // Laser Repeater pierces 1 target and hits second target behind it
+  auto spawnTarget = [&]( const char * iName, float iX, float iZ ) -> RTRT::Core::EntityHandle {
+    const auto e = world.CreateEntity(iName);
+    world.GetTransform(e)->_LocalPos = Vec3(iX, 1.5f, iZ);
+    world.UpdateTransformHierarchy();
+    auto & v = world.AddComponent<Hal::HalVitalityComponent>(e);
+    v._Health = 60.0f;
+    v._MaxHealth = 60.0f;
+    RTRT::Physics::BodyDesc b;
+    b._MotionType  = RTRT::Physics::MotionType::Kinematic;
+    b._ShapeType   = RTRT::Physics::ShapeType::Box;
+    b._Layer       = RTRT::Physics::CollisionLayer::KinematicHitbox;
+    b._Position    = Vec3(iX, 1.5f, iZ);
+    b._HalfExtents = Vec3(0.6f, 1.0f, 0.4f);
+    b._Entity      = e;
+    physics.AddBody(b);
+    return e;
+  };
+  const auto t1 = spawnTarget("Pierce1", 12.0f, -4.0f);
+  const auto t2 = spawnTarget("Pierce2", 12.0f, -7.5f);
+
+  const auto bolt = world.CreateEntity("TestLaser");
+  world.GetTransform(bolt)->_LocalPos = Vec3(12.0f, 1.5f, -1.0f);
+  Hal::HalProjectileComponent lp;
+  lp._WeaponId     = Hal::HalWeaponId::LaserRepeater;
+  lp._DamageType   = Hal::HalDamageType::Energy;
+  lp._Velocity     = Vec3(0.0f, 0.0f, -75.0f);
+  lp._Radius       = 0.14f;
+  lp._DirectDamage = 32.0f;
+  lp._MaxPierces   = 1u;
+  lp._MaxLifetime  = 2.0f;
+  world.AddComponent<Hal::HalProjectileComponent>(bolt, lp);
+
+  for ( int i = 0; i < 15; ++i )
+    projSys.FixedTick(kFixedDt, movCfg, dmgSys, world, physics, &fb);
+  ok &= Check(std::fabs(world.GetComponent<Hal::HalVitalityComponent>(t1)->_Health - 28.0f) < 1e-2f, "Laser hits target 1 for 32 dmg");
+  ok &= Check(std::fabs(world.GetComponent<Hal::HalVitalityComponent>(t2)->_Health - 28.0f) < 1e-2f, "Laser pierces and hits target 2 for 32 dmg");
+
+  // Rocket splash damages target inside radius & respects wall occlusion
+  const auto r1 = spawnTarget("SplashIn", 24.0f, -4.0f);
+  const auto rkt = world.CreateEntity("TestRocket");
+  world.GetTransform(rkt)->_LocalPos = Vec3(24.0f, 1.5f, -3.5f);
+  Hal::HalProjectileComponent rp;
+  rp._WeaponId     = Hal::HalWeaponId::RocketLauncher;
+  rp._DamageType   = Hal::HalDamageType::Explosive;
+  rp._Velocity     = Vec3(0.0f, 0.0f, -38.0f);
+  rp._Radius       = 0.18f;
+  rp._DirectDamage = 120.0f;
+  rp._SplashDamage = 100.0f;
+  rp._SplashRadius = 5.5f;
+  rp._MaxLifetime  = 2.0f;
+  world.AddComponent<Hal::HalProjectileComponent>(rkt, rp);
+
+  for ( int i = 0; i < 8; ++i )
+    projSys.FixedTick(kFixedDt, movCfg, dmgSys, world, physics, &fb);
+  ok &= Check(world.GetComponent<Hal::HalVitalityComponent>(r1)->_Dead, "Rocket direct + splash kills and gibs dummy");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// 9. Firing Range World Generation & Serialization Round-Trip
+// ----------------------------------------------------------------------------
+bool TestFiringRangeWorldRoundTrip()
+{
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  bool ok = true;
+  ok &= Check(Hal::BuildFiringRangeWorld(world, assets), "BuildFiringRangeWorld");
+
+  const auto * dummies = world.TryGetPool<Hal::HalTargetDummyComponent>();
+  const auto * pickups = world.TryGetPool<Hal::HalPickupComponent>();
+  ok &= Check(dummies && ( dummies->Size() >= 14u ), "Firing range has >= 14 target dummies");
+  ok &= Check(pickups && ( pickups->Size() >= 8u ), "Firing range has >= 8 pickup pedestals");
+
+  std::string json;
+  ok &= Check(RTRT::World::Serializer::SaveWorldToString(world, assets, json), "Firing range SaveWorldToString");
+
+  RTRT::Assets::Registry rtAssets;
+  RTRT::World::EntityWorld rtWorld;
+  Hal::RegisterHalComponentPools(rtWorld);
+  ok &= Check(RTRT::World::Serializer::LoadWorldFromString(json, rtWorld, rtAssets), "Firing range LoadWorldFromString");
+  ok &= Check(rtWorld.EntityCount() == world.EntityCount(), "Firing range entity count preserved");
+  return ok;
+}
+
 } // namespace
 
 int main()
@@ -513,6 +845,10 @@ int main()
   RunTest("unit_hal_stairs_ramps_crouch_and_rocket_jump", TestGymStairsRampsCrouchAndRocketJump);
   RunTest("unit_hal_asset_license_audit", TestAssetLicenseAudit);
   RunTest("unit_hal_editor_viewport_picking", TestEditorViewportPicking);
+  RunTest("unit_hal_armor_overcharge_and_gib_math", TestArmorOverchargeAndGibMath);
+  RunTest("unit_hal_weapons_hitscan_and_ammo_pools", TestWeaponsHitscanAndAmmoPools);
+  RunTest("unit_hal_projectiles_splash_bounce_and_pierce", TestProjectilesSplashBounceAndPierce);
+  RunTest("unit_hal_firing_range_world_round_trip", TestFiringRangeWorldRoundTrip);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;

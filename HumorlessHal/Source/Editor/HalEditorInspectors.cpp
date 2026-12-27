@@ -85,6 +85,56 @@ void RegisterHalSceneEditorInspectors( RTRT::Framework::SceneEditor & ioEditor )
       changed |= ImGui::DragFloat("Radius", &cp->_Radius, 0.1f, 0.5f, 12.0f);
       return changed;
     });
+
+  ioEditor.RegisterCustomInspector(
+    "HalVitality",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * vit = ioWorld.GetComponent<HalVitalityComponent>(iEntity);
+      if ( !vit )
+        return false;
+
+      bool changed = false;
+      changed |= ImGui::DragFloat("Health", &vit->_Health, 1.0f, 0.0f, vit->_OverchargeMaxHealth);
+      changed |= ImGui::DragFloat("Max Health", &vit->_MaxHealth, 1.0f, 1.0f, 1000.0f);
+      changed |= ImGui::DragFloat("Armor", &vit->_Armor, 1.0f, 0.0f, vit->_OverchargeMaxArmor);
+      changed |= ImGui::SliderFloat("Armor Absorption", &vit->_ArmorAbsorption, 0.0f, 1.0f);
+      changed |= ImGui::DragFloat("Stagger Threshold", &vit->_StaggerThreshold, 1.0f, 1.0f, 500.0f);
+      return changed;
+    });
+
+  ioEditor.RegisterCustomInspector(
+    "HalPickup",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * pk = ioWorld.GetComponent<HalPickupComponent>(iEntity);
+      if ( !pk )
+        return false;
+
+      bool changed = false;
+      char idBuf[128] = {};
+      std::snprintf(idBuf, sizeof(idBuf), "%s", pk->_PickupId.c_str());
+      if ( ImGui::InputText("Pickup ID", idBuf, sizeof(idBuf)) )
+      {
+        pk->_PickupId = idBuf;
+        changed = true;
+      }
+      changed |= ImGui::DragFloat("Respawn Sec", &pk->_RespawnSeconds, 0.25f, 0.0f, 60.0f);
+      return changed;
+    });
+
+  ioEditor.RegisterCustomInspector(
+    "HalTargetDummy",
+    []( RTRT::Core::EntityHandle iEntity, RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ) -> bool {
+      auto * dm = ioWorld.GetComponent<HalTargetDummyComponent>(iEntity);
+      if ( !dm )
+        return false;
+
+      bool changed = false;
+      changed |= ImGui::DragFloat("Base Health", &dm->_BaseHealth, 1.0f, 1.0f, 2000.0f);
+      changed |= ImGui::DragFloat("Base Armor", &dm->_BaseArmor, 1.0f, 0.0f, 500.0f);
+      changed |= ImGui::DragFloat("Respawn Delay", &dm->_RespawnDelaySec, 0.25f, 0.25f, 30.0f);
+      ImGui::TextDisabled("Live DPS: %.1f | Last Hit: %.1f", dm->_DisplayDps, dm->_LastHitDamage);
+      return changed;
+    });
 #else
   (void)ioEditor;
 #endif
