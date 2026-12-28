@@ -629,23 +629,51 @@ int SoftwareRasterizer::ReloadScene()
 
   for ( int instID = 0; instID < static_cast<int>(meshInstances.size()); ++instID )
   {
+    if ( meshInstances[instID]._Visible )
+      _CachedVisibleMeshInstanceCount++;
+    CompileInstanceGeometry(instID, _VertexBuffer, _VertexSources, _Triangles, _InstanceRanges[instID]);
+  }
+
+  _Stats._VisibleInstances = _CachedVisibleMeshInstanceCount;
+  _Stats._InputTriangles = _Triangles.size();
+  _Stats._TransformedVertices = _VertexBuffer.size();
+  _TriangleVisible.assign(_Triangles.size(), 1);
+
+  this -> UpdateMipMaps();
+  return 0;
+}
+
+// ----------------------------------------------------------------------------
+// CompileInstanceGeometry
+// ----------------------------------------------------------------------------
+void SoftwareRasterizer::CompileInstanceGeometry( int iInstID,
+                                                  std::vector<rd::Vertex> & ioVertexBuffer,
+                                                  std::vector<RasterSourceVertex> & ioVertexSources,
+                                                  std::vector<rd::Triangle> & ioTriangles,
+                                                  CompiledInstanceRange & oRange )
+{
+  const std::vector<MeshInstance> & meshInstances = _Scene.GetMeshInstances();
+  const std::vector<Mesh*>        & meshes        = _Scene.GetMeshes();
+
+  {
+    const int instID = iInstID;
     const MeshInstance & meshInst = meshInstances[instID];
-    CompiledInstanceRange & instanceRange = _InstanceRanges[instID];
+    CompiledInstanceRange & instanceRange = oRange;
     instanceRange._MeshID = meshInst._MeshID;
     instanceRange._MaterialID = meshInst._MaterialID;
     instanceRange._Visible = meshInst._Visible;
     instanceRange._Transform = meshInst._Transform;
-    instanceRange._VertexStart = static_cast<int>(_VertexBuffer.size());
-    instanceRange._TriangleStart = static_cast<int>(_Triangles.size());
-    if ( meshInst._Visible )
-      _CachedVisibleMeshInstanceCount++;
+    instanceRange._VertexStart = static_cast<int>(ioVertexBuffer.size());
+    instanceRange._TriangleStart = static_cast<int>(ioTriangles.size());
+    instanceRange._VertexCount = 0;
+    instanceRange._TriangleCount = 0;
 
     if ( ( meshInst._MeshID < 0 ) || ( meshInst._MeshID >= static_cast<int>(meshes.size()) ) )
-      continue;
+      return;
 
     Mesh * curMesh = meshes[meshInst._MeshID];
     if ( !curMesh || !curMesh -> GetNbFaces() )
-      continue;
+      return;
 
     const std::vector<Vec3>  & curVertices = curMesh -> GetVertices();
     const std::vector<Vec3>  & curNormals  = curMesh -> GetNormals();
@@ -699,37 +727,95 @@ int SoftwareRasterizer::ReloadScene()
 
       for ( int j = 0; j < 3; ++j )
       {
-        const int nextIdx = static_cast<int>(_VertexBuffer.size());
+        const int nextIdx = static_cast<int>(ioVertexBuffer.size());
         auto [it, inserted] = VertexIDs.emplace(Vert[j], nextIdx);
         if ( inserted )
         {
-          _VertexBuffer.push_back(Vert[j]);
+          ioVertexBuffer.push_back(Vert[j]);
 
           RasterSourceVertex sourceVertex;
           sourceVertex._MeshInstanceID = instID;
           sourceVertex._MeshID = meshInst._MeshID;
           sourceVertex._VertexID = Index[j].x;
           sourceVertex._NormalID = Index[j].y;
-          _VertexSources.push_back(sourceVertex);
+          ioVertexSources.push_back(sourceVertex);
         }
 
         tri._Indices[j] = it -> second;
       }
 
-      _Triangles.push_back(tri);
+      ioTriangles.push_back(tri);
     }
 
-    instanceRange._VertexCount = static_cast<int>(_VertexBuffer.size()) - instanceRange._VertexStart;
-    instanceRange._TriangleCount = static_cast<int>(_Triangles.size()) - instanceRange._TriangleStart;
+    instanceRange._VertexCount = static_cast<int>(ioVertexBuffer.size()) - instanceRange._VertexStart;
+    instanceRange._TriangleCount = static_cast<int>(ioTriangles.size()) - instanceRange._TriangleStart;
     UpdateInstanceBounds(instanceRange);
   }
+}
 
-  _Stats._VisibleInstances = _CachedVisibleMeshInstanceCount;
+// ----------------------------------------------------------------------------
+// RecompileSwappedInstanceMeshes
+// Splices freshly compiled geometry for instances whose mesh changed (LOD
+// switch, per-entity skinned copies) while reusing every other slice as-is.
+// ----------------------------------------------------------------------------
+int SoftwareRasterizer::RecompileSwappedInstanceMeshes()
+{
+  const std::vector<MeshInstance> & meshInstances = _Scene.GetMeshInstances();
+
+  bool anySwap = false;
+  for ( int instID = 0; instID < static_cast<int>(_InstanceRanges.size()); ++instID )
+  {
+    if ( _InstanceRanges[instID]._MeshID != meshInstances[instID]._MeshID )
+    {
+      anySwap = true;
+      break;
+    }
+  }
+  if ( !anySwap )
+    return 0;
+
+  std::vector<rd::Vertex>         newVertexBuffer;
+  std::vector<RasterSourceVertex> newVertexSources;
+  std::vector<rd::Triangle>       newTriangles;
+  newVertexBuffer.reserve(_VertexBuffer.size());
+  newVertexSources.reserve(_VertexSources.size());
+  newTriangles.reserve(_Triangles.size());
+
+  for ( int instID = 0; instID < static_cast<int>(_InstanceRanges.size()); ++instID )
+  {
+    CompiledInstanceRange & range = _InstanceRanges[instID];
+    if ( range._MeshID != meshInstances[instID]._MeshID )
+    {
+      CompileInstanceGeometry(instID, newVertexBuffer, newVertexSources, newTriangles, range);
+      continue;
+    }
+
+    const int newVtxStart = static_cast<int>(newVertexBuffer.size());
+    const int newTriStart = static_cast<int>(newTriangles.size());
+    const int vtxShift    = newVtxStart - range._VertexStart;
+
+    newVertexBuffer.insert(newVertexBuffer.end(), _VertexBuffer.begin() + range._VertexStart, _VertexBuffer.begin() + range._VertexStart + range._VertexCount);
+    newVertexSources.insert(newVertexSources.end(), _VertexSources.begin() + range._VertexStart, _VertexSources.begin() + range._VertexStart + range._VertexCount);
+    for ( int i = range._TriangleStart; i < range._TriangleStart + range._TriangleCount; ++i )
+    {
+      rd::Triangle tri = _Triangles[i];
+      tri._Indices[0] += vtxShift;
+      tri._Indices[1] += vtxShift;
+      tri._Indices[2] += vtxShift;
+      newTriangles.push_back(tri);
+    }
+
+    range._VertexStart   = newVtxStart;
+    range._TriangleStart = newTriStart;
+  }
+
+  _VertexBuffer.swap(newVertexBuffer);
+  _VertexSources.swap(newVertexSources);
+  _Triangles.swap(newTriangles);
+
   _Stats._InputTriangles = _Triangles.size();
   _Stats._TransformedVertices = _VertexBuffer.size();
   _TriangleVisible.assign(_Triangles.size(), 1);
-
-  this -> UpdateMipMaps();
   return 0;
 }
 
@@ -754,8 +840,6 @@ bool SoftwareRasterizer::CanRefreshSceneInstanceTransforms() const
   {
     const MeshInstance & meshInst = meshInstances[instID];
     const CompiledInstanceRange & instanceRange = _InstanceRanges[instID];
-    if ( meshInst._MeshID != instanceRange._MeshID )
-      return false;
     if ( ( meshInst._MeshID < 0 ) || ( meshInst._MeshID >= static_cast<int>(meshes.size()) ) )
       return false;
     Mesh * curMesh = meshes[meshInst._MeshID];
@@ -771,6 +855,8 @@ bool SoftwareRasterizer::CanRefreshSceneInstanceTransforms() const
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RefreshSceneInstanceTransforms()
 {
+  RecompileSwappedInstanceMeshes();
+
   const std::vector<MeshInstance> & meshInstances = _Scene.GetMeshInstances();
   const std::vector<Mesh*>        & meshes        = _Scene.GetMeshes();
 
@@ -851,6 +937,7 @@ int SoftwareRasterizer::RefreshSceneInstanceTransforms()
 // ----------------------------------------------------------------------------
 int SoftwareRasterizer::RefreshAllSceneInstanceTransforms()
 {
+  RecompileSwappedInstanceMeshes();
   const std::vector<MeshInstance> & meshInstances = _Scene.GetMeshInstances();
   const std::vector<Mesh*> & meshes = _Scene.GetMeshes();
   _Stats._ChangedInstances = _CachedVisibleMeshInstanceCount;

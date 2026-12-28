@@ -107,6 +107,7 @@ public:
 protected:
 
   struct CompiledInstanceRange;
+  struct RasterSourceVertex;
 
   int UpdateRenderResolution();
   int ResizeRenderTarget();
@@ -122,6 +123,12 @@ protected:
   int RefreshSceneInstanceTransforms();
   int RefreshAllSceneInstanceTransforms();
   bool CanRefreshSceneInstanceTransforms() const;
+  int RecompileSwappedInstanceMeshes();
+  void CompileInstanceGeometry( int iInstID,
+                                std::vector<RasterData::Vertex> & ioVertexBuffer,
+                                std::vector<RasterSourceVertex> & ioVertexSources,
+                                std::vector<RasterData::Triangle> & ioTriangles,
+                                CompiledInstanceRange & oRange );
   int ReloadEnvMap();
 
   int UpdateTextures();
