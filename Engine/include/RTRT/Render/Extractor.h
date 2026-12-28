@@ -56,6 +56,8 @@ private:
   std::unordered_map<Core::MaterialHandle, int> _MatToLegacyId;
   std::unordered_map<Core::MeshHandle, int>     _MeshToLegacyId;
   std::unordered_map<Core::EntityHandle, int>   _EntityToLegacyInstId;
+  std::unordered_map<Core::EntityHandle, int>   _SkinnedEntityToLegacyMeshId; // per-entity posed mesh copies
+  std::unordered_map<Core::EntityHandle, Core::MeshHandle> _SkinnedEntityLegacyMeshSrc;
 };
 
 } // namespace RTRT::Render

@@ -1262,6 +1262,11 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
         ? Render::SkinnedAccelMode::ExactPosedBlas
         : Render::SkinnedAccelMode::FastBindPoseProxy;
 
+    // PathTracer has no raster pass: primary visibility comes from the BLAS, so a
+    // bind-pose proxy would freeze silhouettes while posed normals still shade.
+    if ( _ActivePipeline == ActivePipeline::PathTracer )
+      desiredMode = Render::SkinnedAccelMode::ExactPosedBlas;
+
     if ( desiredMode != _Accel.GetSkinnedAccelMode() )
     {
       _Accel.SetSkinnedAccelMode(desiredMode);

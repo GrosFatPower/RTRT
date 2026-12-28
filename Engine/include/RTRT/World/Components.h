@@ -115,6 +115,7 @@ struct SkinInstanceComponent
   std::vector<Mat4x4>             _JointMatrices;
   std::vector<Vec3>               _PosedVertices;
   std::vector<Vec3>               _PosedNormals;
+  Core::MeshHandle                _PosedMesh;   // mesh (active LOD) the CPU posed buffers were evaluated from
   bool                            _SkinningDirty        = true;
   bool                            _CpuVerticesDirty     = true;
   bool                            _SkipGpuSkinThisFrame = false;

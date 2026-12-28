@@ -128,6 +128,8 @@ void Extractor::ResetLegacyMapping()
   _MatToLegacyId.clear();
   _MeshToLegacyId.clear();
   _EntityToLegacyInstId.clear();
+  _SkinnedEntityToLegacyMeshId.clear();
+  _SkinnedEntityLegacyMeshSrc.clear();
   _HasSyncedWorldLights = false;
 }
 
@@ -303,16 +305,50 @@ void Extractor::SyncToLegacyScene( const FramePacket & iPacket,
         instancesDirty = true;
       }
       _EntityToLegacyInstId.erase(it);
+      _SkinnedEntityToLegacyMeshId.erase(removedEntity);
+      _SkinnedEntityLegacyMeshSrc.erase(removedEntity);
     }
   }
 
   // Upsert updated instances.
   for ( const InstanceDelta & delta : iPacket._UpdatedInstances )
   {
-    const int legacyMeshId = ResolveOrUploadLegacyMesh(delta._Mesh, iAssets, ioLegacyScene);
+    int       legacyMeshId = ResolveOrUploadLegacyMesh(delta._Mesh, iAssets, ioLegacyScene);
     const int legacyMatId  = ResolveOrUploadLegacyMaterial(delta._Material, iAssets, ioLegacyScene);
     if ( legacyMeshId < 0 )
       continue;
+
+    // Skinned instances each own a private legacy mesh so clones sharing one
+    // asset mesh do not overwrite each other's posed vertices.
+    if ( delta._HasSkinnedPose )
+    {
+      auto skIt = _SkinnedEntityToLegacyMeshId.find(delta._Entity);
+      if ( ( skIt != _SkinnedEntityToLegacyMeshId.end() ) && ( _SkinnedEntityLegacyMeshSrc[delta._Entity] == delta._Mesh ) )
+        legacyMeshId = skIt->second;
+      else if ( const Assets::Mesh * src = iAssets.GetMesh(delta._Mesh) )
+      {
+        _SkinnedEntityLegacyMeshSrc[delta._Entity] = delta._Mesh;
+        const std::string meshName = "__SkinnedMesh_" + std::to_string(delta._Entity.ToU64()) + "_" + std::to_string(delta._Mesh.ToU64());
+        RTRT::Mesh * privMesh = new RTRT::Mesh(meshName, src->_Vertices, src->_Normals, src->_UVs, src->_Indices);
+        const int privId = ioLegacyScene.AddMesh(privMesh);
+        if ( privId >= 0 )
+        {
+          _SkinnedEntityToLegacyMeshId[delta._Entity] = privId;
+          legacyMeshId  = privId;
+          meshDataDirty = true;
+        }
+        else
+        {
+          delete privMesh;
+          const int existing = ioLegacyScene.FindMeshID(meshName);
+          if ( existing >= 0 )
+          {
+            _SkinnedEntityToLegacyMeshId[delta._Entity] = existing;
+            legacyMeshId = existing;
+          }
+        }
+      }
+    }
 
     if ( delta._HasSkinnedPose )
     {

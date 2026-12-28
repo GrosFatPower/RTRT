@@ -1295,7 +1295,15 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
     if ( !renderable || !renderable->_Mesh.IsValid() )
       continue;
 
-    const Assets::Mesh * mesh = iAssets.GetMesh(renderable->_Mesh);
+    // Pose the active LOD mesh so CPU consumers get matching vertex counts.
+    Core::MeshHandle posedMeshH = renderable->_Mesh;
+    if ( const LodGroupComponent * lod = GetComponent<LodGroupComponent>(entity) )
+    {
+      if ( ( lod->_LevelCount > 0u ) && ( lod->_ActiveLevel < lod->_LevelCount ) && lod->_Meshes[lod->_ActiveLevel].IsValid() )
+        posedMeshH = lod->_Meshes[lod->_ActiveLevel];
+    }
+
+    const Assets::Mesh * mesh = iAssets.GetMesh(posedMeshH);
     if ( !mesh || !mesh->HasSkinning() )
       continue;
 
@@ -1303,6 +1311,7 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
     const bool needCpuEval = jointsChanged
       || skin._SkinningDirty
       || skin._CpuVerticesDirty
+      || ( skin._PosedMesh != posedMeshH )
       || ( skin._PosedVertices.size() != vtxCount );
     if ( !needCpuEval )
       continue;
@@ -1348,6 +1357,7 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
       }
     }
 
+    skin._PosedMesh        = posedMeshH;
     skin._SkinningDirty    = false;
     skin._CpuVerticesDirty = false;
     _DirtyRenderables.insert(entity);
