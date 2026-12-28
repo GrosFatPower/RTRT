@@ -60,6 +60,139 @@
       "author": "Humorless Hal Project",
       "license": "CC0-1.0",
       "provenance": "Procedural RTRT ParticlePresetDesc JSON"
+    },
+    {
+      "path": "Audio/Sfx/sfx_pistol.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation xArUEG6SWmA5vXDof9wK (Take 1): Crisp punchy heavy handgun crack"
+    },
+    {
+      "path": "Audio/Sfx/sfx_shotgun.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation PCkSvqSjTdbzXJH3XRcz (Take 1): Booming double-barrel blast with meaty low end"
+    },
+    {
+      "path": "Audio/Sfx/sfx_minigun.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 5uyflwvdok4Bg3UhsR0G (Take 1): Tight high-RPM metallic bark"
+    },
+    {
+      "path": "Audio/Sfx/sfx_rocket.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation uyjTzDpFM0ac9LgS4OyE (Rework Take 4): Realistic military AT rocket launcher backblast, propellant ignition bang & roaring exhaust whoosh"
+    },
+    {
+      "path": "Audio/Sfx/sfx_explosion.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 6OIgsOUx9TTgzTh7JtXA (Take 1): Punchy arcade boom with brief sandy debris tail"
+    },
+    {
+      "path": "Audio/Sfx/sfx_gib.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation G7Qi06qXDvBkGDFsn7kS (Take 1): Satisfying crunchy shatter/pop on explosive overkill"
+    },
+    {
+      "path": "Audio/Sfx/sfx_hit.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation NIOnjGoRXRQbcwpubnUc (Take 1): Subtle crisp hitmarker tick"
+    },
+    {
+      "path": "Audio/Sfx/sfx_kill.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation hfeCA5gKbVxcUbTNVGel (Rework Take 1): Neutral tactical muted low-mid thump and dry mechanical click (no chime)"
+    },
+    {
+      "path": "Audio/Sfx/sfx_swap.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation BG4UfHbA9s5QueGPgqmR (Take 3): Snappy mechanical steel click/clack"
+    },
+    {
+      "path": "Audio/Sfx/sfx_zealot_scream.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 0zWK87DQne866e6rMwU5 (Take 1): Original escalating unstable solar-core siren/turbine overload"
+    },
+    {
+      "path": "Audio/Sfx/sfx_minotaur_roar.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation PB4akf9l3MrGXcmnWS7A (Take 1): Deep bull roar layered with resonant bronze war-horn"
+    },
+    {
+      "path": "Audio/Sfx/sfx_enemy_fire.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation DaUIVsG51vPu8c9vFLoe (Take 1): Bright emerald plasma cast / whoosh zap"
+    },
+    {
+      "path": "Audio/Sfx/sfx_gate_slam.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation vqL5lu2IVI0byUm1Ur5Q (Take 3): Heavy sliding sandstone block lock-in rumble + thud"
+    },
+    {
+      "path": "Audio/Sfx/sfx_victory_sting.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation ULWZuwTxFlvtyKo7oucH (Take 1): Crisp heroic brass/synth fanfare chord"
+    },
+    {
+      "path": "Audio/Sfx/sfx_jump.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 5Sra6ib7NvtaRvgRh5Kp (Take 1): Crisp light gear/hop push-off"
+    },
+    {
+      "path": "Audio/Sfx/sfx_land.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation mjDGADDnvBuCAHlaceJS (Take 1): Heavy boot thud on stone/sand"
+    },
+    {
+      "path": "Audio/Sfx/sfx_rocket_jump.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation kE3lFUMtrBwQbayIuFOh (Take 1): Punchy upward blast boost whoosh"
+    },
+    {
+      "path": "Audio/Sfx/sfx_pickup.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation jTmyikxvhh6PAYSMZQvN (Take 1): Clean uplifting chime / ammo clack"
+    },
+    {
+      "path": "Audio/Sfx/sfx_checkpoint.mp3",
+      "author": "ElevenLabs Sound Effects v3 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (eleven_text_to_sound_v3)",
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation JV9liAO3EUwXhYmkmlV7 (Take 1): Clear harmonic chime for checkpoint/kiting gates"
     }
   ]
 }
