@@ -355,6 +355,7 @@ void EntityWorld::Clear()
   _DirtyRenderables.clear();
   _RemovedRenderables.clear();
   _PendingAnimEvents.clear();
+  _LastAnimLodStats = AnimationLodStats{};
   _LightsDirty = hadLights;
 }
 
@@ -945,6 +946,10 @@ void EntityWorld::EvaluateAnimatorPose( Core::EntityHandle iEntity,
 
 void EntityWorld::UpdateAnimations( float iDeltaTime, const Assets::Registry & iAssets )
 {
+  _LastAnimLodStats = AnimationLodStats{};
+  for ( SkinInstanceComponent & skin : _SkinInstances.Data() )
+    skin._SkipGpuSkinThisFrame = false;
+
   const auto & handles = _Animators.Handles();
   auto       & animators = _Animators.Data();
 
@@ -958,6 +963,12 @@ void EntityWorld::UpdateAnimations( float iDeltaTime, const Assets::Registry & i
     const Assets::AnimationClip * clip = iAssets.GetAnimClip(animator._Clip);
     if ( !clip )
       continue;
+
+    ++_LastAnimLodStats._ActiveAnimators;
+    ++_LastAnimLodStats._Tier60HzCount;
+    ++_LastAnimLodStats._EvaluatedThisFrame;
+    animator._LastEvalPeriod = 1u;
+    animator._LastInFrustum  = true;
 
     const Assets::AnimationClip * prevClip = animator.IsCrossfading() ? iAssets.GetAnimClip(animator._PrevClip) : nullptr;
     if ( prevClip && ( prevClip->_Duration > 0.0f ) )
@@ -986,6 +997,7 @@ void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
                                        const AnimationLodSettings & iSettings )
 {
   ++_AnimLodFrameCounter;
+  _LastAnimLodStats = AnimationLodStats{};
   const float dFullSq = iSettings._FullRateMaxDist * iSettings._FullRateMaxDist;
   const float dHalfSq = iSettings._HalfRateMaxDist * iSettings._HalfRateMaxDist;
 
@@ -1002,6 +1014,8 @@ void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
     const Assets::AnimationClip * clip = iAssets.GetAnimClip(animator._Clip);
     if ( !clip )
       continue;
+
+    ++_LastAnimLodStats._ActiveAnimators;
 
     const Assets::AnimationClip * prevClip = animator.IsCrossfading() ? iAssets.GetAnimClip(animator._PrevClip) : nullptr;
     if ( prevClip && ( prevClip->_Duration > 0.0f ) )
@@ -1048,13 +1062,29 @@ void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
     else if ( distSq > dFullSq )
       evalPeriod = 2u; // 30 Hz
 
+    animator._LastEvalPeriod = static_cast<uint8_t>(evalPeriod);
+    animator._LastInFrustum  = inFrustum;
+    if ( !inFrustum )
+      ++_LastAnimLodStats._OffFrustumCount;
+    if ( evalPeriod == 1u )
+      ++_LastAnimLodStats._Tier60HzCount;
+    else if ( evalPeriod == 2u )
+      ++_LastAnimLodStats._Tier30HzCount;
+    else
+      ++_LastAnimLodStats._Tier15HzCount;
+
     if ( SkinInstanceComponent * skin = _SkinInstances.TryGet(entity) )
+    {
       skin->_SkipGpuSkinThisFrame = ( !inFrustum && iSettings._SkipOffFrustumGpuSkinning && !justFinished );
+      if ( skin->_SkipGpuSkinThisFrame )
+        ++_LastAnimLodStats._SkippedGpuSkinCount;
+    }
 
     const bool scheduledThisFrame = ( ( ( _AnimLodFrameCounter + entity._Index ) % evalPeriod ) == 0u );
     if ( scheduledThisFrame || justFinished || ( animator._LastPoseEvalFrame == 0u ) )
     {
       animator._LastPoseEvalFrame = _AnimLodFrameCounter;
+      ++_LastAnimLodStats._EvaluatedThisFrame;
       const float blendAlpha = ( prevClip && ( animator._BlendDuration > 1e-5f ) )
         ? std::clamp(animator._BlendElapsed / animator._BlendDuration, 0.0f, 1.0f)
         : 1.0f;
@@ -1329,15 +1359,20 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
 // Evaluates distance-based LOD transitions with +/- hysteresis band and marks
 // renderables dirty strictly when _ActiveLevel or _DistanceCulled changes.
 // ----------------------------------------------------------------------------
-void EntityWorld::UpdateLodGroups( const Vec3 & iViewerPos, float iHysteresisRatio )
+void EntityWorld::UpdateLodGroups( const Vec3 & iViewerPos,
+                                   float iHysteresisRatio,
+                                   float iDistanceScale,
+                                   int32_t iGlobalForcedLevel,
+                                   bool iEnableDistanceCulling )
 {
   Core::SparseSet<LodGroupComponent, Core::EntityTag> * pool = TryGetPool<LodGroupComponent>();
   if ( !pool || pool->Empty() )
     return;
 
-  const float hyst = std::clamp(iHysteresisRatio, 0.0f, 0.45f);
-  const auto & handles = pool->Handles();
-  auto & data          = pool->Data();
+  const float hyst      = std::clamp(iHysteresisRatio, 0.0f, 0.45f);
+  const float distScale = std::max(0.01f, iDistanceScale);
+  const auto & handles  = pool->Handles();
+  auto & data           = pool->Data();
 
   for ( size_t idx = 0u; idx < handles.size(); ++idx )
   {
@@ -1350,19 +1385,20 @@ void EntityWorld::UpdateLodGroups( const Vec3 & iViewerPos, float iHysteresisRat
     uint32_t nextLevel = std::min(lod._ActiveLevel, levelCount - 1u);
     bool nextCulled = lod._DistanceCulled;
 
-    if ( lod._ForcedLevel >= 0 )
+    const int32_t effectiveForced = ( iGlobalForcedLevel >= 0 ) ? iGlobalForcedLevel : lod._ForcedLevel;
+    if ( effectiveForced >= 0 )
     {
-      nextLevel  = std::min(static_cast<uint32_t>(lod._ForcedLevel), levelCount - 1u);
+      nextLevel  = std::min(static_cast<uint32_t>(effectiveForced), levelCount - 1u);
       nextCulled = false;
     }
     else
     {
       const TransformComponent * tr = GetTransform(entity);
       const Vec3 worldPos = tr ? Vec3(tr->_WorldMatrix[3]) : Vec3(0.0f);
-      const float dist = glm::length(worldPos - iViewerPos);
+      const float dist = glm::length(worldPos - iViewerPos) * distScale;
 
       // Distance culling with hysteresis band around _MaxDrawDistance
-      if ( lod._MaxDrawDistance > 0.0f )
+      if ( iEnableDistanceCulling && ( lod._MaxDrawDistance > 0.0f ) )
       {
         const float cullOutDist = lod._MaxDrawDistance * ( nextCulled ? ( 1.0f - hyst ) : ( 1.0f + hyst ) );
         nextCulled = ( dist > cullOutDist );

@@ -213,7 +213,12 @@ public:
                             const Vec3 & iViewerPos,
                             const Mat4x4 * iViewProj = nullptr,
                             const AnimationLodSettings & iSettings = {} );
-  void UpdateLodGroups( const Vec3 & iViewerPos, float iHysteresisRatio = 0.10f );
+  void UpdateLodGroups( const Vec3 & iViewerPos,
+                        float iHysteresisRatio = 0.10f,
+                        float iDistanceScale = 1.0f,
+                        int32_t iGlobalForcedLevel = -1,
+                        bool iEnableDistanceCulling = true );
+  const AnimationLodStats & GetLastAnimLodStats() const noexcept { return _LastAnimLodStats; }
   void UpdateTransformHierarchy();
   void UpdateTransformHierarchyInterpolated( float iAlpha );
   void UpdateSkinning( const Assets::Registry & iAssets, bool iComputeCpuVertices = true );
@@ -278,6 +283,7 @@ private:
   std::unordered_set<Core::EntityHandle>  _DirtyRenderables;
   std::vector<Core::EntityHandle>         _RemovedRenderables;
   std::vector<AnimEventOccurrence>        _PendingAnimEvents;
+  AnimationLodStats                       _LastAnimLodStats;
   uint32_t                                _AnimLodFrameCounter = 0u;
   bool                                    _LightsDirty         = false;
 };

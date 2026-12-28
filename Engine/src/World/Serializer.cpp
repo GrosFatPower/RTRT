@@ -1015,4 +1015,44 @@ Core::EntityHandle Serializer::InstantiatePrefab( const std::string & iFilePath,
   return DeserializeEntities(doc, ioWorld, ioAssets, true, iParent);
 }
 
+// ----------------------------------------------------------------------------
+// SavePrefabToString / InstantiatePrefabFromString
+// ----------------------------------------------------------------------------
+bool Serializer::SavePrefabToString( Core::EntityHandle iRootEntity,
+                                     const EntityWorld & iWorld,
+                                     const Assets::Registry & iAssets,
+                                     std::string & oJsonString )
+{
+  if ( !iWorld.IsAlive(iRootEntity) )
+    return false;
+
+  std::vector<Core::EntityHandle> subtree;
+  CollectSubtreeEntities(iRootEntity, iWorld, subtree);
+  const Json doc = SerializeEntityList(subtree, iWorld, iAssets, true, iRootEntity);
+  oJsonString = doc.dump();
+  return !oJsonString.empty();
+}
+
+Core::EntityHandle Serializer::InstantiatePrefabFromString( const std::string & iJsonString,
+                                                            EntityWorld & ioWorld,
+                                                            Assets::Registry & ioAssets,
+                                                            Core::EntityHandle iParent )
+{
+  if ( iJsonString.empty() )
+    return Core::EntityHandle::Invalid();
+
+  Json doc;
+  try
+  {
+    doc = Json::parse(iJsonString);
+  }
+  catch ( const std::exception & e )
+  {
+    std::cerr << "World::Serializer : In-memory prefab JSON parse error: " << e.what() << std::endl;
+    return Core::EntityHandle::Invalid();
+  }
+
+  return DeserializeEntities(doc, ioWorld, ioAssets, true, iParent);
+}
+
 } // namespace RTRT::World

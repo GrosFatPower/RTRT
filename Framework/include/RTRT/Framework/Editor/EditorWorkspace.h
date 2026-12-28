@@ -5,6 +5,7 @@
 #include <RTRT/Framework/Editor/AnimationEditorPanel.h>
 #include <RTRT/Framework/Editor/DebugTelemetryUI.h>
 #include <RTRT/Framework/Editor/EditorCommandHistory.h>
+#include <RTRT/Framework/Editor/LodEditorPanel.h>
 #include <RTRT/Framework/Editor/ParticleEditorPanel.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/World/EntityWorld.h>
@@ -43,16 +44,19 @@ public:
   EditorCommandHistory &  History() noexcept { return _History; }
   ParticleEditorPanel &   ParticleEd() noexcept { return _ParticleEditor; }
   AnimationEditorPanel &  AnimEd() noexcept { return _AnimationEditor; }
+  LodEditorPanel &        LodEd() noexcept { return _LodEditor; }
   DebugTelemetryUI &      Telemetry() noexcept { return _Telemetry; }
 
   const SceneEditor &          SceneEd() const noexcept { return _SceneEditor; }
   const EditorCommandHistory & History() const noexcept { return _History; }
+  const LodEditorPanel &       LodEd() const noexcept { return _LodEditor; }
   const DebugTelemetryUI &     Telemetry() const noexcept { return _Telemetry; }
 
   bool _ShowDockspace     = true;
   bool _ShowSceneEditor   = false;
   bool _ShowParticleEd    = false;
   bool _ShowAnimationEd   = false;
+  bool _ShowLodEd         = false;
   bool _ShowTelemetry     = false;
 
 private:
@@ -60,6 +64,7 @@ private:
   EditorCommandHistory _History;
   ParticleEditorPanel  _ParticleEditor;
   AnimationEditorPanel _AnimationEditor;
+  LodEditorPanel       _LodEditor;
   DebugTelemetryUI     _Telemetry;
 };
 

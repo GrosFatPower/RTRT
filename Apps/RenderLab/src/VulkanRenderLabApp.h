@@ -6,6 +6,7 @@
 #include <RTRT/Framework/Editor/EditorPanels.h>
 #include <RTRT/Framework/Editor/EditorWorkspace.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
+#include <RTRT/Render/DebugDrawPass.h>
 #include <RTRT/Render/DeferredPipeline.h>
 #include <RTRT/Render/DlssUpscaler.h>
 #include <RTRT/Render/Extractor.h>
@@ -116,6 +117,7 @@ private:
   Render::DeferredPipeline      _Deferred;
   Render::PathTracerPipeline    _PathTracer;
   Render::SelectionOutlinePass  _SelectionOutline;
+  Render::DebugDrawPass         _DebugDraw;
   Render::ParticleSystem        _Particles;
   Render::DlssUpscaler          _Dlss;
   Render::SkyAtmosphere         _SkyAtmosphere;

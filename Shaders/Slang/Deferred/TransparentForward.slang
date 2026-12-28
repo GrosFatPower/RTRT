@@ -185,8 +185,9 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
   {
     float4 texColor = GetBindlessTexture(mat._BaseColorTexIdx).Sample(defSamp, iIn._Uv);
-    albedo    *= SrgbToLinear(texColor.rgb);
-    baseAlpha *= saturate(texColor.a);
+    albedo *= SrgbToLinear(texColor.rgb);
+    if ( mat._AlphaMode != 0u )
+      baseAlpha *= saturate(texColor.a);
   }
 
   if ( ( baseAlpha <= 1e-3f ) && ( specTrans <= 1e-3f ) )

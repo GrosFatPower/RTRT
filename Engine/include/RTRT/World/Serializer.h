@@ -43,6 +43,17 @@ public:
                                                EntityWorld & ioWorld,
                                                Assets::Registry & ioAssets,
                                                Core::EntityHandle iParent = Core::EntityHandle::Invalid() );
+
+  static bool SavePrefabToString( Core::EntityHandle iRootEntity,
+                                  const EntityWorld & iWorld,
+                                  const Assets::Registry & iAssets,
+                                  std::string & oJsonString );
+
+  static Core::EntityHandle InstantiatePrefabFromString(
+    const std::string & iJsonString,
+    EntityWorld & ioWorld,
+    Assets::Registry & ioAssets,
+    Core::EntityHandle iParent = Core::EntityHandle::Invalid() );
 };
 
 } // namespace RTRT::World

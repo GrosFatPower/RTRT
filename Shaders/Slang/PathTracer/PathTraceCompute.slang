@@ -259,7 +259,7 @@ float TraceShadowTransmittance<T : IRayTracer>( T iTracer, PathTracerParamsGpu i
       return 0.0f;
 
     float alpha = saturate(mat._Opacity);
-    if ( mat._BaseColorTexIdx != 0xFFFFFFFFu )
+    if ( ( mat._AlphaMode != 0u ) && ( mat._BaseColorTexIdx != 0xFFFFFFFFu ) )
     {
       HitSurface surf = EvaluateHitSurface(hit, iP._Vertices, iP._Indices, iP._Instances);
       alpha *= saturate(GetBindlessTexture(mat._BaseColorTexIdx)
@@ -452,7 +452,8 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
         float4 tc = GetBindlessTexture(mat._BaseColorTexIdx)
           .SampleLevel(defSamp, surf._Uv, 0.0f);
         albedo *= SrgbToLinear(tc.rgb);
-        alpha  *= saturate(tc.a);
+        if ( mat._AlphaMode != 0u )
+          alpha *= saturate(tc.a);
       }
 
       // Alpha-masked cutout pass-through (does not consume a bounce or overwrite primary AOVs)

@@ -1,5 +1,7 @@
 #include "Unit/VulkanPathTracerTests.h"
 
+#include "PathUtils.h"
+#include "RTRT/Assets/Loader.h"
 #include "RTRT/Assets/Registry.h"
 #include "RTRT/Gpu/Device.h"
 #include "RTRT/Gpu/SlangCompiler.h"
@@ -196,6 +198,179 @@ bool TestVulkanPathTracerDualRtParity()
     {
       std::cerr << "Unit test failed: PathTracer HW RT vs Compute BVH MAE too high: " << mae << std::endl;
       return false;
+    }
+  }
+
+  // Regression: glTF OPAQUE materials with packed non-opacity PNG alpha (an-animated-cat)
+  // must NOT be treated as transparent pass-through by PathTracer.
+  {
+    const std::string catPath = PathUtils::GetAssetPath("an-animated-cat/scene.gltf");
+    Assets::Registry catAssets;
+    World::EntityWorld catWorld;
+    Render::Extractor catExtractor;
+    RenderSettings catLoadSettings;
+    if ( !Assets::Loader::LoadScene(catPath, catWorld, catAssets, catLoadSettings) )
+    {
+      std::cerr << "Unit test failed: could not load " << catPath << std::endl;
+      return false;
+    }
+
+    catWorld.UpdateTransformHierarchy();
+    catWorld.UpdateSkinning(catAssets, true);
+
+    Vec3 bMin( std::numeric_limits<float>::max());
+    Vec3 bMax(-std::numeric_limits<float>::max());
+    bool hasBounds = false;
+    for ( Core::EntityHandle e : catWorld.Renderables().Handles() )
+    {
+      const World::RenderableComponent * r = catWorld.GetRenderable(e);
+      const World::TransformComponent  * t = catWorld.GetTransform(e);
+      if ( !r || !t || !r->_Visible )
+        continue;
+      const Assets::Mesh * m = catAssets.GetMesh(r->_Mesh);
+      if ( !m || m->_Vertices.empty() )
+        continue;
+
+      const World::SkinInstanceComponent * skin = catWorld.GetSkinInstance(e);
+      const std::vector<Vec3> & verts = ( skin && !skin->_PosedVertices.empty() ) ? skin->_PosedVertices : m->_Vertices;
+      for ( const Vec3 & v : verts )
+      {
+        const Vec3 wp = Vec3(t->_WorldMatrix * Vec4(v, 1.0f));
+        bMin = glm::min(bMin, wp);
+        bMax = glm::max(bMax, wp);
+        hasBounds = true;
+      }
+    }
+    if ( !hasBounds )
+    {
+      std::cerr << "Unit test failed: an-animated-cat has no visible mesh bounds." << std::endl;
+      return false;
+    }
+
+    const Vec3 center = 0.5f * (bMin + bMax);
+    const float radius = std::max(0.5f, glm::length(bMax - bMin) * 0.5f);
+    const Vec3 eye = center + Vec3(radius * 1.4f, radius * 0.35f, radius * 1.8f);
+    const Vec3 fwd = glm::normalize(center - eye);
+    const Vec3 right = glm::normalize(glm::cross(fwd, Vec3(0.0f, 1.0f, 0.0f)));
+    const Vec3 up = glm::normalize(glm::cross(right, fwd));
+
+    const Core::EntityHandle lightEnt = catWorld.CreateEntity("CatKeyLight");
+    catWorld.GetTransform(lightEnt)->_LocalPos = eye + right * radius + up * radius;
+    catWorld.MarkTransformDirty(lightEnt);
+    World::LightComponent lc;
+    lc._Type      = LightType::SphereLight;
+    lc._Emission  = Vec3(1.0f, 0.98f, 0.95f);
+    lc._Intensity = radius * radius * 12.0f;
+    lc._Radius    = std::max(0.1f, radius * 0.1f);
+    catWorld.AddLight(lightEnt, lc);
+
+    catWorld.UpdateTransformHierarchy();
+    catWorld.SnapshotPreviousTransforms();
+
+    gpuScene.ClearScene();
+    Render::FramePacket catPkt;
+    catExtractor.Extract(catWorld, catAssets, catPkt);
+    if ( !gpuScene.SyncFromFramePacket(catPkt, catAssets, &catWorld) )
+    {
+      std::cerr << "Unit test failed: SyncFromFramePacket failed for an-animated-cat." << std::endl;
+      return false;
+    }
+    if ( gpuScene.GetActiveSkinJobCount() > 0u )
+      gpuScene.ExecutePendingSkinningImmediate();
+    accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
+    if ( !accel.Build(gpuScene) )
+    {
+      std::cerr << "Unit test failed: GpuAccelStruct::Build failed for an-animated-cat." << std::endl;
+      return false;
+    }
+
+    const Vec3 bgColor(0.02f, 0.03f, 0.05f);
+    Render::PathTracerCameraData catCam;
+    catCam._CameraPos       = eye;
+    catCam._CameraForward   = fwd;
+    catCam._CameraRight     = right;
+    catCam._CameraUp        = up;
+    catCam._FovYDegrees     = 60.0f;
+    catCam._BackgroundColor = bgColor;
+    catCam._EnableSkybox    = false;
+
+    constexpr uint32_t kCatW = 64u;
+    constexpr uint32_t kCatH = 64u;
+    Render::PathTracerSettings catComputeSettings;
+    catComputeSettings._Backend         = Render::RayTraceBackend::ComputeBvh;
+    catComputeSettings._MaxBounces      = 2u;
+    catComputeSettings._SamplesPerFrame = 2u;
+
+    auto countHitPixels = [&]( const std::vector<float> & iHdr, double & oMeanLum ) -> uint32_t {
+      uint32_t hits = 0u;
+      double lumSum = 0.0;
+      for ( uint32_t i = 0u; i < kCatW * kCatH; ++i )
+      {
+        const float r = iHdr[i * 4u + 0u];
+        const float g = iHdr[i * 4u + 1u];
+        const float b = iHdr[i * 4u + 2u];
+        lumSum += (r + g + b) / 3.0;
+        const float diff = std::abs(r - bgColor.x) + std::abs(g - bgColor.y) + std::abs(b - bgColor.z);
+        if ( diff > 0.03f )
+          ++hits;
+      }
+      oMeanLum = lumSum / static_cast<double>(kCatW * kCatH);
+      return hits;
+    };
+
+    std::vector<float> catComputeHdr;
+    if ( !pt.RenderToCpuImage(gpuScene, accel, catCam, catComputeSettings, kCatW, kCatH, 4u, catComputeHdr) )
+    {
+      std::cerr << "Unit test failed: ComputeBvh PathTracer render failed for an-animated-cat." << std::endl;
+      return false;
+    }
+
+    double compMeanLum = 0.0;
+    const uint32_t compHits = countHitPixels(catComputeHdr, compMeanLum);
+    const uint32_t minExpectedHits = ( kCatW * kCatH ) / 10u; // > 10% covers opaque body Mesh 0
+    if ( compHits <= minExpectedHits )
+    {
+      std::cerr << "Unit test failed: an-animated-cat ComputeBvh PathTracer hit too few pixels ("
+                << compHits << " / " << (kCatW * kCatH) << ", expected > " << minExpectedHits << ")." << std::endl;
+      return false;
+    }
+
+    if ( pt.HasHardwareRayQueryPipeline() && accel.HasHwTlas() )
+    {
+      Render::PathTracerSettings catHwSettings = catComputeSettings;
+      catHwSettings._Backend = Render::RayTraceBackend::HardwareRayQuery;
+      std::vector<float> catHwHdr;
+      if ( !pt.RenderToCpuImage(gpuScene, accel, catCam, catHwSettings, kCatW, kCatH, 4u, catHwHdr) )
+      {
+        std::cerr << "Unit test failed: HardwareRayQuery PathTracer render failed for an-animated-cat." << std::endl;
+        return false;
+      }
+
+      double hwMeanLum = 0.0;
+      const uint32_t hwHits = countHitPixels(catHwHdr, hwMeanLum);
+      if ( hwHits <= minExpectedHits )
+      {
+        std::cerr << "Unit test failed: an-animated-cat HW RT PathTracer hit too few pixels ("
+                  << hwHits << " / " << (kCatW * kCatH) << ", expected > " << minExpectedHits << ")." << std::endl;
+        return false;
+      }
+
+      const uint32_t hitDiff = ( compHits > hwHits ) ? ( compHits - hwHits ) : ( hwHits - compHits );
+      const double lumDiff = std::abs(compMeanLum - hwMeanLum);
+      std::cout << "PathTracer an-animated-cat Dual-RT: computeHits=" << compHits
+                << " hwHits=" << hwHits << " compMeanLum=" << compMeanLum
+                << " hwMeanLum=" << hwMeanLum << std::endl;
+      if ( ( hitDiff > ( kCatW * kCatH ) / 50u ) || ( lumDiff > 0.05 ) )
+      {
+        std::cerr << "Unit test failed: an-animated-cat Dual-RT mismatch (hitDiff=" << hitDiff
+                  << ", lumDiff=" << lumDiff << ")." << std::endl;
+        return false;
+      }
+    }
+    else
+    {
+      std::cout << "PathTracer an-animated-cat ComputeBvh: hits=" << compHits
+                << " meanLum=" << compMeanLum << std::endl;
     }
   }
 

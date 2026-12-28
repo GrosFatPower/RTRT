@@ -1,10 +1,12 @@
 #include "Phase0E3Tests.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/Loader.h>
 #include <RTRT/Assets/MeshSimplifier.h>
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/Audio/AudioSourceComponent.h>
 #include <RTRT/Framework/Editor/EditorCommandHistory.h>
+#include <RTRT/Framework/Editor/LodEditorPanel.h>
 #include <RTRT/Framework/Input/InputActionMap.h>
 #include <RTRT/Gpu/Device.h>
 #include <RTRT/Render/Extractor.h>
@@ -14,6 +16,7 @@
 #include <RTRT/World/Serializer.h>
 
 #include "AudioEngine.h"
+#include "PathUtils.h"
 
 #include <cmath>
 #include <iostream>
@@ -298,6 +301,99 @@ bool TestMeshSimplifierAndLodGroupHysteresis()
 
     gpuScene.Shutdown();
     device.Shutdown();
+  }
+
+  // 5. Non-destructive global UpdateLodGroups parameters (distance scale, forced override, culling toggle)
+  {
+    world.GetComponent<World::LodGroupComponent>(enemy)->_ForcedLevel = -1;
+    world.UpdateLodGroups(Vec3(6.0f, 0.0f, 0.0f), 0.10f, 1.0f, -1, true);
+    if ( !CheckE3(world.GetComponent<World::LodGroupComponent>(enemy)->_ActiveLevel == 0u, "6m at 1.0x scale should be LOD0") )
+      return false;
+
+    world.UpdateLodGroups(Vec3(6.0f, 0.0f, 0.0f), 0.10f, 2.5f, -1, true);
+    if ( !CheckE3(world.GetComponent<World::LodGroupComponent>(enemy)->_ActiveLevel == 1u, "6m at 2.5x scale (15m) should be LOD1") )
+      return false;
+    if ( !CheckE3(std::fabs(world.GetComponent<World::LodGroupComponent>(enemy)->_MaxDistances[0] - 10.0f) < 1e-4f, "Global distance scale must not mutate authored _MaxDistances") )
+      return false;
+
+    world.UpdateLodGroups(Vec3(6.0f, 0.0f, 0.0f), 0.10f, 1.0f, 2, true);
+    if ( !CheckE3(world.GetComponent<World::LodGroupComponent>(enemy)->_ActiveLevel == 2u, "Global forced LOD2 override failed") )
+      return false;
+    if ( !CheckE3(world.GetComponent<World::LodGroupComponent>(enemy)->_ForcedLevel == -1, "Global forced override must not mutate entity _ForcedLevel") )
+      return false;
+
+    world.UpdateLodGroups(Vec3(60.0f, 0.0f, 0.0f), 0.10f, 1.0f, -1, false);
+    if ( !CheckE3(!world.GetComponent<World::LodGroupComponent>(enemy)->_DistanceCulled, "Disabling global distance culling must prevent culling at 60m") )
+      return false;
+  }
+
+  // 6. LodEditorPanel end-to-end on animated glTF (QEM batch gen, telemetry, transient N x M grid, anim LOD stats, save exclusion)
+  {
+    const std::string catPath = PathUtils::GetAssetPath("an-animated-cat/scene.gltf");
+    World::EntityWorld catWorld;
+    Assets::Registry catAssets;
+    RenderSettings catSettings;
+    if ( !CheckE3(Assets::Loader::LoadScene(catPath, catWorld, catAssets, catSettings), "Failed to load an-animated-cat/scene.gltf for LOD Manager test") )
+      return false;
+
+    const uint32_t initialEntityCount = catWorld.EntityCount();
+
+    Framework::LodEditorPanel lodPanel;
+    lodPanel.Authoring()._Target     = Framework::LodGenerationTarget::EntireScene;
+    lodPanel.Authoring()._LevelCount = 3u;
+    const uint32_t generated = lodPanel.GenerateQemLodChains(catWorld, catAssets, Core::EntityHandle::Invalid());
+    if ( !CheckE3(generated >= 3u, "Expected QEM LOD chains on >= 3 cat submeshes") )
+      return false;
+
+    catWorld.UpdateLodGroups(Vec3(0.0f), 0.10f, 1.0f, 2, true);
+    const Framework::LodTelemetrySnapshot tele = Framework::LodEditorPanel::ComputeTelemetry(catWorld, catAssets);
+    if ( !CheckE3(tele._LodEntityCount == generated, "Telemetry _LodEntityCount mismatch") )
+      return false;
+    if ( !CheckE3(tele._ActiveTriangles < tele._BaseTriangles, "Forced LOD2 must reduce active triangles below LOD0 base") )
+      return false;
+
+    lodPanel.GridSettings()._Columns = 2;
+    lodPanel.GridSettings()._Rows    = 2;
+    const uint32_t clones = lodPanel.SpawnTestGrid(
+      catWorld,
+      catAssets,
+      Core::EntityHandle::Invalid(),
+      Vec3(0.0f, 10.0f, 40.0f),
+      Vec3(0.0f, 0.0f, -1.0f));
+    if ( !CheckE3(clones == 4u, "Expected 2x2 grid to spawn 4 transient clones") )
+      return false;
+    if ( !CheckE3(catWorld.Animators().Size() == 5u, "Expected 5 total animators (1 original + 4 clones)") )
+      return false;
+    if ( !CheckE3(catWorld.SkinInstances().Size() == 15u, "Expected 15 skin instances (3 submeshes x 5 cats)") )
+      return false;
+
+    catWorld.UpdateAnimationsLod(1.0f / 60.0f, catAssets, Vec3(0.0f, 10.0f, 40.0f), nullptr);
+    if ( !CheckE3(catWorld.GetLastAnimLodStats()._ActiveAnimators == 5u, "AnimationLodStats must report 5 active animators") )
+      return false;
+
+    // Switching back to full-rate UpdateAnimations must clear any skipped GPU skinning flags
+    catWorld.UpdateAnimations(1.0f / 60.0f, catAssets);
+    if ( !CheckE3(catWorld.GetLastAnimLodStats()._SkippedGpuSkinCount == 0u, "UpdateAnimations must report 0 skipped GPU skin jobs") )
+      return false;
+
+    // World save must exclude EntityFlag_Transient clones while keeping LodGroups on original cat
+    std::string savedJson;
+    World::EntityWorld checkWorld;
+    if ( !CheckE3(World::Serializer::SaveWorldToString(catWorld, catAssets, savedJson), "SaveWorldToString with clones failed") )
+      return false;
+    if ( !CheckE3(World::Serializer::LoadWorldFromString(savedJson, checkWorld, catAssets), "LoadWorldFromString after clone exclusion failed") )
+      return false;
+    if ( !CheckE3(checkWorld.Animators().Size() == 1u, "Saved world must exclude transient grid clone animators") )
+      return false;
+    if ( !CheckE3(checkWorld.EntityCount() == initialEntityCount, "Saved world must match original entity count") )
+      return false;
+    const auto * checkLodPool = checkWorld.TryGetPool<World::LodGroupComponent>();
+    if ( !CheckE3(checkLodPool && ( checkLodPool->Size() == generated ), "Saved world must preserve authored LodGroupComponents") )
+      return false;
+
+    lodPanel.ClearSpawnedClones(catWorld);
+    if ( !CheckE3(( catWorld.EntityCount() == initialEntityCount ) && ( lodPanel.SpawnedCloneCount() == 0u ), "ClearSpawnedClones must restore original entity count") )
+      return false;
   }
 
   return true;

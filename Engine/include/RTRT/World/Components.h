@@ -146,6 +146,17 @@ struct AnimationLodSettings
   bool  _SkipOffFrustumGpuSkinning = true;
 };
 
+struct AnimationLodStats
+{
+  uint32_t _ActiveAnimators     = 0u;
+  uint32_t _Tier60HzCount       = 0u;
+  uint32_t _Tier30HzCount       = 0u;
+  uint32_t _Tier15HzCount       = 0u;
+  uint32_t _OffFrustumCount     = 0u;
+  uint32_t _EvaluatedThisFrame  = 0u;
+  uint32_t _SkippedGpuSkinCount = 0u;
+};
+
 struct AnimatorComponent
 {
   Core::AnimClipHandle            _Clip;
@@ -167,6 +178,8 @@ struct AnimatorComponent
 
   // Internal LOD accumulator
   uint32_t                        _LastPoseEvalFrame = 0u;
+  uint8_t                         _LastEvalPeriod    = 1u;
+  bool                            _LastInFrustum     = true;
 
   bool IsCrossfading() const noexcept
   {

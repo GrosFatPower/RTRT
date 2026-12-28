@@ -804,6 +804,13 @@ bool PathTracerPipeline::RecordFrame(
     accesses.push_back(Gpu::PassResourceAccess::ReadTexture(oceanInfo._NormalFoamTex[1], Gpu::ResourceState::ShaderRead));
   }
 
+  if ( iScene.GetVertexBuffer().IsValid() )
+    accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(iScene.GetVertexBuffer(), Gpu::ResourceState::ShaderRead));
+  if ( iScene.GetIndexBuffer().IsValid() )
+    accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(iScene.GetIndexBuffer(), Gpu::ResourceState::ShaderRead));
+
+  iScene.RecordSkinningPasses(ioGraph);
+
   ioGraph.AddComputePass(
     ( backend == RayTraceBackend::HardwareRayQuery ) ? "PathTrace_HwRT" : "PathTrace_ComputeBVH",
     std::move(accesses),

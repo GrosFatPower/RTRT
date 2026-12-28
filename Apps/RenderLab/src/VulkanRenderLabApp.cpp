@@ -120,6 +120,12 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   }
 
   {
+    std::string dbgErr;
+    if ( !_DebugDraw.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, swapchainFmt, &dbgErr) )
+      std::cerr << "VulkanRenderLabApp: DebugDrawPass::Initialize failed: " << dbgErr << std::endl;
+  }
+
+  {
     std::string partErr;
     if ( !_Particles.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, Render::ParticleSystem::kDefaultMaxParticles, &partErr) )
       std::cerr << "VulkanRenderLabApp: ParticleSystem::Initialize failed: " << partErr << std::endl;
@@ -191,6 +197,7 @@ void VulkanRenderLabApp::OnShutdown( Framework::AppContext & ioContext )
   _SoftBlit.Shutdown();
 
   _Dlss.Shutdown();
+  _DebugDraw.Shutdown();
   _SelectionOutline.Shutdown();
   _Particles.Shutdown();
   _SkyAtmosphere.Shutdown();
@@ -261,6 +268,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _Assets.Clear();
   _Extractor.ResetLegacyMapping();
   _EditorWorkspace.SceneEd().SetSelectedEntity(Core::EntityHandle::Invalid());
+  _EditorWorkspace.LodEd().OnSceneLoaded();
   _LmbPickArmed = false;
 
   if ( _SoftRasterizer )
@@ -307,6 +315,9 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
 
   _CurrentScenePath = resolvedPath;
 
+  _World.UpdateTransformHierarchy();
+  _World.UpdateSkinning(_Assets, false);
+
   SyncLoadedCameraAndLights();
 
   _World.UpdateTransformHierarchy();
@@ -317,15 +328,21 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
 
   // Full GpuScene + GpuAccelStruct upload (defer CPU Compute BVH when HW RT is active)
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
-  if ( _GpuScene.GetActiveSkinJobCount() > 0u )
+  const Framework::LodRuntimeSettings & lodCfg = _EditorWorkspace.LodEd().Settings();
+  const uint32_t skinInstCount = _World.SkinInstances().Size();
+  Render::SkinnedAccelMode desiredMode = Render::SkinnedAccelMode::FastBindPoseProxy;
+  if ( skinInstCount > 0u )
   {
+    if ( lodCfg._SkinnedBlasPolicy == Framework::SkinnedBlasPolicy::ExactPosedBlas )
+      desiredMode = Render::SkinnedAccelMode::ExactPosedBlas;
+    else if ( lodCfg._SkinnedBlasPolicy == Framework::SkinnedBlasPolicy::Auto )
+      desiredMode = ( skinInstCount <= lodCfg._AutoCrowdThreshold )
+        ? Render::SkinnedAccelMode::ExactPosedBlas
+        : Render::SkinnedAccelMode::FastBindPoseProxy;
+  }
+  _Accel.SetSkinnedAccelMode(desiredMode);
+  if ( ( _GpuScene.GetActiveSkinJobCount() > 0u ) && ( desiredMode == Render::SkinnedAccelMode::ExactPosedBlas ) )
     _GpuScene.ExecutePendingSkinningImmediate();
-    _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
-  }
-  else
-  {
-    _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::FastBindPoseProxy);
-  }
   _Accel.Build(_GpuScene, nullptr, true);
 
   _NeedFullAccelBuild = false;
@@ -1189,20 +1206,82 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
 
   ProcessCameraInput(ioContext, iDeltaTime);
 
+  const float liveAspect = static_cast<float>(std::max(1, ioContext._Width)) / static_cast<float>(std::max(1, ioContext._Height));
+  const float liveHFovRad = _Camera.GetFOV();
+  const float liveVFovRad = ( liveAspect > 1.0f )
+    ? ( 2.0f * std::atan(std::tan(liveHFovRad * 0.5f) / liveAspect) )
+    : ( 2.0f * std::atan(std::tan(liveHFovRad * 0.5f) * liveAspect) );
+  float liveNear = 0.1f;
+  float liveFar  = 200.0f;
+  _Camera.GetZNearFar(liveNear, liveFar);
+  liveNear = std::max(0.005f, liveNear);
+  liveFar  = std::max(liveNear + 1.0f, liveFar);
+  Mat4x4 liveView(1.0f);
+  _Camera.ComputeLookAtMatrix(liveView);
+  Mat4x4 liveProj(1.0f);
+  if ( _Camera.IsOrthographic() )
+  {
+    const float halfH = _Camera.GetOrthographicHeight() * 0.5f;
+    const float halfW = halfH * liveAspect;
+    liveProj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, liveNear, liveFar);
+  }
+  else
+  {
+    liveProj = glm::perspectiveRH_ZO(liveVFovRad, liveAspect, liveNear, liveFar);
+  }
+  liveProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+  const Mat4x4 liveViewProj = liveProj * liveView;
+
+  const Framework::LodRuntimeSettings & lodCfg = _EditorWorkspace.LodEd().Settings();
+  const Vec3   evalViewerPos = lodCfg._FreezeReferenceCamera ? lodCfg._FrozenViewerPos : _Camera.GetPos();
+  const Mat4x4 evalViewProj  = lodCfg._FreezeReferenceCamera ? lodCfg._FrozenViewProj  : liveViewProj;
+
   _World.SnapshotPreviousTransforms();
-  _World.UpdateAnimations(iDeltaTime, _Assets);
+  if ( lodCfg._EnableAnimationLod )
+    _World.UpdateAnimationsLod(iDeltaTime, _Assets, evalViewerPos, &evalViewProj, lodCfg._AnimLodSettings);
+  else
+    _World.UpdateAnimations(iDeltaTime, _Assets);
   _World.UpdateTransformHierarchy();
-  _World.UpdateLodGroups(_Camera.GetPos());
+  _World.UpdateLodGroups(
+    evalViewerPos,
+    lodCfg._HysteresisRatio,
+    lodCfg._GlobalDistanceScale,
+    lodCfg._GlobalForcedLevel,
+    lodCfg._EnableDistanceCulling);
   _World.UpdateSkinning(_Assets, _SoftScene != nullptr);
 
+  // Resolve Skinned RT BLAS policy (Auto switches to FastBindPoseProxy for large animated crowds)
+  const uint32_t skinInstCount = _World.SkinInstances().Size();
+  if ( skinInstCount > 0u )
+  {
+    Render::SkinnedAccelMode desiredMode = Render::SkinnedAccelMode::FastBindPoseProxy;
+    if ( lodCfg._SkinnedBlasPolicy == Framework::SkinnedBlasPolicy::ExactPosedBlas )
+      desiredMode = Render::SkinnedAccelMode::ExactPosedBlas;
+    else if ( lodCfg._SkinnedBlasPolicy == Framework::SkinnedBlasPolicy::Auto )
+      desiredMode = ( skinInstCount <= lodCfg._AutoCrowdThreshold )
+        ? Render::SkinnedAccelMode::ExactPosedBlas
+        : Render::SkinnedAccelMode::FastBindPoseProxy;
+
+    if ( desiredMode != _Accel.GetSkinnedAccelMode() )
+    {
+      _Accel.SetSkinnedAccelMode(desiredMode);
+      _NeedFullAccelBuild = true;
+    }
+  }
+
+  Framework::TelemetryCounters counters;
   if ( _Particles.IsInitialized() )
   {
     _Particles.EmitFromWorld(_World, &_Assets, iDeltaTime);
     _Particles.Step(iDeltaTime);
-    Framework::TelemetryCounters counters;
     counters._ActiveParticles = _Particles.ActiveParticleCount();
-    _EditorWorkspace.Telemetry().SetCounters(counters);
   }
+  const Framework::LodTelemetrySnapshot lodTele = Framework::LodEditorPanel::ComputeTelemetry(_World, _Assets);
+  for ( uint32_t t = 0u; t < 4u; ++t )
+    counters._LodCounts[t] = lodTele._TierCounts[t];
+  counters._VisibleInstances = ( _ActivePipeline == ActivePipeline::HybridDeferred ) ? _Deferred.GetLastVisibleInstanceCount() : lodTele._LodEntityCount + lodTele._StaticEntityCount;
+  counters._CulledInstances  = ( _ActivePipeline == ActivePipeline::HybridDeferred ) ? _Deferred.GetLastCulledInstanceCount() : lodTele._DistanceCulledCount;
+  _EditorWorkspace.Telemetry().SetCounters(counters);
 
   _EditorWorkspace.Telemetry().RecordFrame(
     _LastDeltaTime * 1000.0f,
@@ -1215,15 +1294,13 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   const bool matChanged  = pkt.HasMaterialOrTextureChanges();
   const bool envChanged  = !pkt._DirtyEnvMaps.empty();
 
-  if ( geomChanged || matChanged || envChanged || pkt._LightsDirty )
+  if ( geomChanged || matChanged || envChanged || pkt._LightsDirty || _NeedFullAccelBuild || _NeedTlasUpdate )
   {
     _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
-    const bool hasActiveSkinJobs = ( _GpuScene.GetActiveSkinJobCount() > 0u );
-    if ( hasActiveSkinJobs )
-    {
+    const bool useExactSkinnedBlas = ( _Accel.GetSkinnedAccelMode() == Render::SkinnedAccelMode::ExactPosedBlas );
+    const bool hasActiveSkinJobs   = ( _GpuScene.GetActiveSkinJobCount() > 0u );
+    if ( hasActiveSkinJobs && useExactSkinnedBlas )
       _GpuScene.ExecutePendingSkinningImmediate();
-      _Accel.SetSkinnedAccelMode(Render::SkinnedAccelMode::ExactPosedBlas);
-    }
 
     if ( !pkt._DirtyMeshes.empty() || _NeedFullAccelBuild )
     {
@@ -1231,7 +1308,7 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
       _NeedFullAccelBuild = false;
       _NeedTlasUpdate     = false;
     }
-    else if ( hasActiveSkinJobs )
+    else if ( hasActiveSkinJobs && useExactSkinnedBlas )
     {
       _Accel.BuildExactSkinnedBlas(_GpuScene);
       _NeedTlasUpdate = false;
@@ -1375,6 +1452,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
         _EditorWorkspace.SceneEd().SetShowGreyboxPalette(showGreybox);
       ImGui::MenuItem("Particle Editor (.vfx.json)", nullptr, &_EditorWorkspace._ShowParticleEd);
       ImGui::MenuItem("Animation Editor (Sockets/Events)", nullptr, &_EditorWorkspace._ShowAnimationEd);
+      ImGui::MenuItem("LOD Manager", nullptr, &_EditorWorkspace._ShowLodEd);
       ImGui::MenuItem("Debug Telemetry (F3)", nullptr, &_EditorWorkspace._ShowTelemetry);
       ImGui::EndMenu();
     }
@@ -1725,6 +1803,56 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     _SoftSceneDirty = true;
     _PathTracer.ResetAccumulation();
     _OidnTriggeredAtCap = false;
+  }
+
+  // Dedicated LOD Manager panel & non-destructive 3D debug overlays (Vulkan Y-down projection)
+  {
+    const float hFovRad = _Camera.GetFOV();
+    const float vFovRad = ( aspect > 1.0f )
+      ? ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) / aspect) )
+      : ( 2.0f * std::atan(std::tan(hFovRad * 0.5f) * aspect) );
+    float zNear = 0.1f;
+    float zFar  = 200.0f;
+    _Camera.GetZNearFar(zNear, zFar);
+    zNear = std::max(0.005f, zNear);
+    zFar  = std::max(zNear + 1.0f, zFar);
+    Mat4x4 vulkanProj(1.0f);
+    if ( _Camera.IsOrthographic() )
+    {
+      const float halfH = _Camera.GetOrthographicHeight() * 0.5f;
+      const float halfW = halfH * aspect;
+      vulkanProj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, zNear, zFar);
+    }
+    else
+    {
+      vulkanProj = glm::perspectiveRH_ZO(vFovRad, aspect, zNear, zFar);
+    }
+    vulkanProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+    const Mat4x4 vulkanViewProj = vulkanProj * view;
+
+    Core::EntityHandle lodSelected = _EditorWorkspace.SceneEd().GetSelectedEntity();
+    if ( _EditorWorkspace.LodEd().Draw(
+           _EditorWorkspace._ShowLodEd,
+           _World,
+           _Assets,
+           lodSelected,
+           _Camera.GetPos(),
+           glm::normalize(_Camera.GetForward()),
+           vulkanViewProj) )
+    {
+      _NeedTlasUpdate     = true;
+      _SoftSceneDirty     = true;
+      _PathTracer.ResetAccumulation();
+      _OidnTriggeredAtCap = false;
+    }
+    if ( lodSelected != _EditorWorkspace.SceneEd().GetSelectedEntity() )
+      _EditorWorkspace.SceneEd().SetSelectedEntity(lodSelected);
+
+    const Framework::LodRuntimeSettings & lodCfg = _EditorWorkspace.LodEd().Settings();
+    const Vec3 evalViewerPos = lodCfg._FreezeReferenceCamera ? lodCfg._FrozenViewerPos : _Camera.GetPos();
+    if ( _DebugDraw.IsInitialized() )
+      _DebugDraw.Clear();
+    _EditorWorkspace.LodEd().EmitDebugOverlays(_World, _Assets, _DebugDraw, evalViewerPos, vulkanViewProj, vpPos, vpSize);
   }
 
   // Viewport left-click entity picking (runs after DrawGizmo so ImGuizmo::IsOver/IsUsing are current)
@@ -2251,6 +2379,40 @@ void VulkanRenderLabApp::OnRenderVulkan( Framework::AppContext & ioContext, Gpu:
         h,
         _OutlineSettings);
     }
+  }
+
+  // Non-destructive 3D LOD debug overlay (wire AABBs, frozen reference camera & threshold rings)
+  if ( _DebugDraw.IsInitialized() && ( _DebugDraw.SegmentCount() > 0u ) )
+  {
+    Mat4x4 debugView(1.0f);
+    _Camera.ComputeLookAtMatrix(debugView);
+    float zNear = 0.1f;
+    float zFar  = 200.0f;
+    _Camera.GetZNearFar(zNear, zFar);
+    zNear = std::max(0.005f, zNear);
+    zFar  = std::max(zNear + 1.0f, zFar);
+
+    Mat4x4 debugProj(1.0f);
+    if ( _Camera.IsOrthographic() )
+    {
+      const float halfH = _Camera.GetOrthographicHeight() * 0.5f;
+      const float halfW = halfH * aspect;
+      debugProj = glm::orthoRH_ZO(-halfW, halfW, -halfH, halfH, zNear, zFar);
+    }
+    else
+    {
+      debugProj = glm::perspectiveRH_ZO(vFovRad, aspect, zNear, zFar);
+    }
+    debugProj[1][1] *= -1.0f; // Vulkan NDC Y-down
+
+    const bool canSampleDepth = ( _ActivePipeline == ActivePipeline::HybridDeferred )
+      && ( _Deferred.GetLastRenderWidth() == w )
+      && ( _Deferred.GetLastRenderHeight() == h );
+    const Gpu::TextureHandle depthTex = canSampleDepth
+      ? _Deferred.GetLastDepthTexture()
+      : Gpu::TextureHandle::Invalid();
+
+    _DebugDraw.RecordPass(ioGraph, debugProj * debugView, ioContext._SwapchainImage, w, h, depthTex, true);
   }
 
   ++_PresentedFrames;
