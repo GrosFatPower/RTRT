@@ -15,6 +15,7 @@
 #include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 #include "Player/HalPlayerController.h"
+#include "UI/HalHudIcons.h"
 
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
@@ -1181,10 +1182,211 @@ bool TestAudioDirectorAndSoundBank()
   return ok;
 }
 
+// ----------------------------------------------------------------------------
+// 15. HUD Vector Icons (Bounds, Winding & Convexity Audit + JSON Export)
+// ----------------------------------------------------------------------------
+struct HalIconEntry
+{
+  std::string                          _Name;
+  std::string                          _Category;
+  float                                _Aspect = 1.0f;
+  std::vector<Hal::HalHudIconPrimitive> _Prims;
+};
+
+std::vector<HalIconEntry> CollectAllHudIcons()
+{
+  std::vector<HalIconEntry> icons;
+  auto addWep = [&]( const char * iName, Hal::HalWeaponId iId, bool iDual ) {
+    HalIconEntry e;
+    e._Name     = iName;
+    e._Category = "weapon";
+    e._Aspect   = Hal::BuildWeaponIconPrimitives(iId, iDual, e._Prims);
+    icons.push_back(std::move(e));
+  };
+  addWep("Pistol",           Hal::HalWeaponId::Pistol,          false);
+  addWep("Dual Pistols",     Hal::HalWeaponId::Pistol,          true);
+  addWep("Coach Shotgun",    Hal::HalWeaponId::Shotgun,         false);
+  addWep("M-600 Minigun",    Hal::HalWeaponId::Minigun,         false);
+  addWep("Rocket Launcher",  Hal::HalWeaponId::RocketLauncher,  false);
+  addWep("Grenade Launcher", Hal::HalWeaponId::GrenadeLauncher, false);
+  addWep("Laser Repeater",   Hal::HalWeaponId::LaserRepeater,   false);
+
+  auto addAmmo = [&]( const char * iName, Hal::HalAmmoPool iPool ) {
+    HalIconEntry e;
+    e._Name     = iName;
+    e._Category = "ammo";
+    e._Aspect   = Hal::BuildAmmoPoolIconPrimitives(iPool, e._Prims);
+    icons.push_back(std::move(e));
+  };
+  addAmmo("Infinite", Hal::HalAmmoPool::Infinite);
+  addAmmo("Shells",   Hal::HalAmmoPool::Shells);
+  addAmmo("Bullets",  Hal::HalAmmoPool::Bullets);
+  addAmmo("Rockets",  Hal::HalAmmoPool::Rockets);
+  addAmmo("Grenades", Hal::HalAmmoPool::Grenades);
+  addAmmo("Energy",   Hal::HalAmmoPool::Energy);
+
+  auto addVit = [&]( const char * iName, Hal::HalVitalityIcon iKind ) {
+    HalIconEntry e;
+    e._Name     = iName;
+    e._Category = "vitality";
+    e._Aspect   = Hal::BuildVitalityIconPrimitives(iKind, e._Prims);
+    icons.push_back(std::move(e));
+  };
+  addVit("Health", Hal::HalVitalityIcon::Health);
+  addVit("Armor",  Hal::HalVitalityIcon::Armor);
+
+  return icons;
+}
+
+bool TestHudVectorIcons()
+{
+  bool ok = true;
+  const std::vector<HalIconEntry> icons = CollectAllHudIcons();
+  ok &= Check(icons.size() == 15u, "Expected 15 HUD vector icons (7 weapon + 6 ammo + 2 vitality)");
+
+  for ( const HalIconEntry & icon : icons )
+  {
+    ok &= Check(icon._Aspect > 0.0f, "Icon aspect ratio must be positive");
+    ok &= Check(icon._Prims.size() >= 2u, "Icon must contain at least 2 primitives");
+
+    const float maxX = icon._Aspect + 0.01f;
+    const float minX = -0.01f;
+    const float maxY = 1.01f;
+    const float minY = -0.01f;
+
+    for ( const Hal::HalHudIconPrimitive & p : icon._Prims )
+    {
+      for ( uint32_t i = 0u; i < p._PointCount; ++i )
+      {
+        const Vec2 & pt = p._Points[i];
+        const bool finite = std::isfinite(pt.x) && std::isfinite(pt.y);
+        const bool inBounds = ( pt.x >= minX ) && ( pt.x <= maxX ) && ( pt.y >= minY ) && ( pt.y <= maxY );
+        if ( !finite || !inBounds )
+          std::cerr << "    Out-of-bounds point in icon " << icon._Name << ": (" << pt.x << ", " << pt.y << ")" << std::endl;
+        ok &= Check(finite && inBounds, "Icon primitive point is finite and within bounds");
+      }
+
+      if ( p._Type == Hal::HalHudPrimType::ConvexPoly )
+      {
+        ok &= Check(( p._PointCount >= 3u ) && ( p._PointCount <= 8u ), "ConvexPoly vertex count in [3, 8]");
+        if ( ( p._PointCount >= 3u ) && ( p._PointCount <= 8u ) )
+        {
+          float area2 = 0.0f;
+          int   sign  = 0;
+          bool  convex = true;
+          for ( uint32_t i = 0u; i < p._PointCount; ++i )
+          {
+            const Vec2 & a = p._Points[i];
+            const Vec2 & b = p._Points[( i + 1u ) % p._PointCount];
+            const Vec2 & c = p._Points[( i + 2u ) % p._PointCount];
+            area2 += ( a.x * b.y - b.x * a.y );
+
+            const Vec2 e1 = b - a;
+            const Vec2 e2 = c - b;
+            const float cross = e1.x * e2.y - e1.y * e2.x;
+            if ( std::fabs(cross) > 1e-5f )
+            {
+              const int curSign = ( cross > 0.0f ) ? 1 : -1;
+              if ( sign == 0 )
+                sign = curSign;
+              else if ( curSign != sign )
+                convex = false;
+            }
+          }
+          if ( !convex || ( std::fabs(area2) <= 1e-6f ) )
+            std::cerr << "    Non-convex or degenerate polygon in icon: " << icon._Name << " (area2=" << area2 << ")" << std::endl;
+          ok &= Check(std::fabs(area2) > 1e-6f, "ConvexPoly has non-zero signed area");
+          ok &= Check(convex, "ConvexPoly has strictly consistent winding (convex)");
+        }
+      }
+      else if ( ( p._Type == Hal::HalHudPrimType::CircleFilled ) || ( p._Type == Hal::HalHudPrimType::CircleStroke ) )
+      {
+        const Vec2 & c = p._Points[0];
+        const bool circleInBounds = ( ( c.x - p._Radius ) >= minX ) && ( ( c.x + p._Radius ) <= maxX ) &&
+                                    ( ( c.y - p._Radius ) >= minY ) && ( ( c.y + p._Radius ) <= maxY );
+        if ( !circleInBounds )
+          std::cerr << "    Circle extends out of bounds in icon: " << icon._Name << std::endl;
+        ok &= Check(circleInBounds, "Circle primitive stays within icon bounds");
+      }
+    }
+  }
+
+  return ok;
+}
+
+bool DumpHudIconsJson( const std::string & iOutPath )
+{
+  const std::vector<HalIconEntry> icons = CollectAllHudIcons();
+  nlohmann::json root = nlohmann::json::array();
+
+  auto primTypeName = []( Hal::HalHudPrimType iType ) -> const char * {
+    switch ( iType )
+    {
+      case Hal::HalHudPrimType::RoundedRect:  return "rounded_rect";
+      case Hal::HalHudPrimType::ConvexPoly:   return "convex_poly";
+      case Hal::HalHudPrimType::CircleFilled: return "circle_filled";
+      case Hal::HalHudPrimType::CircleStroke: return "circle_stroke";
+      case Hal::HalHudPrimType::Line:         return "line";
+    }
+    return "unknown";
+  };
+
+  auto roleName = []( Hal::HalHudColorRole iRole ) -> const char * {
+    switch ( iRole )
+    {
+      case Hal::HalHudColorRole::Primary:   return "primary";
+      case Hal::HalHudColorRole::Secondary: return "secondary";
+      case Hal::HalHudColorRole::Cutout:    return "cutout";
+    }
+    return "primary";
+  };
+
+  for ( const HalIconEntry & icon : icons )
+  {
+    nlohmann::json jPrims = nlohmann::json::array();
+    for ( const Hal::HalHudIconPrimitive & p : icon._Prims )
+    {
+      nlohmann::json jPts = nlohmann::json::array();
+      for ( uint32_t i = 0u; i < p._PointCount; ++i )
+        jPts.push_back({ p._Points[i].x, p._Points[i].y });
+
+      jPrims.push_back({
+        { "type",      primTypeName(p._Type) },
+        { "role",      roleName(p._Role) },
+        { "points",    jPts },
+        { "radius",    p._Radius },
+        { "thickness", p._Thickness }
+      });
+    }
+
+    root.push_back({
+      { "name",       icon._Name },
+      { "category",   icon._Category },
+      { "aspect",     icon._Aspect },
+      { "primitives", jPrims }
+    });
+  }
+
+  std::ofstream out(iOutPath);
+  if ( !out.is_open() )
+  {
+    std::cerr << "Failed to write icon JSON dump to: " << iOutPath << std::endl;
+    return false;
+  }
+  out << root.dump(2) << std::endl;
+  return true;
+}
+
 } // namespace
 
-int main()
+int main( int iArgc, char ** iArgv )
 {
+  for ( int i = 1; i + 1 < iArgc; ++i )
+  {
+    if ( std::string(iArgv[i]) == "--dump-icons-json" )
+      return DumpHudIconsJson(iArgv[i + 1]) ? 0 : 1;
+  }
+
   RunTest("unit_hal_config_and_world_pool_persistence", TestConfigAndWorldPoolPersistence);
   RunTest("unit_hal_omnidirectional_kiting_and_air_control", TestOmnidirectionalKitingAndAirControl);
   RunTest("unit_hal_stairs_ramps_crouch_and_rocket_jump", TestGymStairsRampsCrouchAndRocketJump);
@@ -1199,6 +1401,7 @@ int main()
   RunTest("unit_hal_crucible_arena_and_flow_field_bake", TestCrucibleArenaAndFlowFieldBake);
   RunTest("unit_hal_200_enemy_horde_cpu_budget", Test200EnemyHordeCpuBudget);
   RunTest("unit_hal_audio_director_and_sound_bank", TestAudioDirectorAndSoundBank);
+  RunTest("unit_hal_hud_vector_icons", TestHudVectorIcons);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;
