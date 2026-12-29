@@ -77,6 +77,8 @@ void HalPickupSystem::FixedTick( float iFixedDt,
     if ( !def )
       continue;
 
+    const float prevHp = vit->_Health;
+    const float prevAr = vit->_Armor;
     bool consumed = false;
     switch ( def->_Kind )
     {
@@ -142,6 +144,11 @@ void HalPickupSystem::FixedTick( float iFixedDt,
       ioFeedback->_LastPickupToast = def->_DisplayName;
       if ( !pk->_BaitTriggerId.empty() )
         ioFeedback->_TriggeredBaitId = pk->_BaitTriggerId;
+      if ( ( ( prevHp < 199.5f ) && ( vit->_Health >= 199.5f ) ) ||
+           ( ( prevAr < 199.5f ) && ( vit->_Armor >= 199.5f ) ) )
+        ioFeedback->_PlayerOvercharged = true;
+      if ( ( def->_Kind == HalPickupKind::DualPistol ) || ( def->_Kind == HalPickupKind::RestockAll ) )
+        ioFeedback->_HeavyWeaponAcquired = true;
     }
 
     if ( pk->_RespawnSeconds > 0.0f )

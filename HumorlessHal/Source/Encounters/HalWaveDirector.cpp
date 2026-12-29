@@ -184,7 +184,10 @@ void HalWaveDirector::FixedTick( float iFixedDt,
           data[i]._Triggered = true;
           StartCrucibleEncounter(ioWorld, iGates);
           if ( ioFeedback )
+          {
             ioFeedback->PushSfx2D("sfx_gate_slam", 0.90f, 1.0f);
+            ioFeedback->_EncounterLockedIn = true;
+          }
           break;
         }
       }
@@ -281,6 +284,13 @@ void HalWaveDirector::FixedTick( float iFixedDt,
       ++_AlcoveCursor;
 
       ioEnemySys.SpawnEnemy(req._Archetype, spawnPos, req._WaveId, iEnemyDb, ioWorld, ioAssets, ioPhysics);
+      if ( !_BenchmarkMode && ioFeedback )
+      {
+        if ( req._Archetype == HalEnemyArchetype::BronzeMinotaur )
+          ioFeedback->_MinotaurSpawned = true;
+        else if ( req._Archetype == HalEnemyArchetype::SandGargoyle )
+          ioFeedback->_FlyerSpawned = true;
+      }
     }
   }
 
@@ -309,7 +319,10 @@ void HalWaveDirector::FixedTick( float iFixedDt,
     _MusicState = HalMusicState::Victory;
     iGates.SetAllGatesLocked(ioWorld, false);
     if ( ioFeedback )
+    {
       ioFeedback->PushSfx2D("sfx_victory_sting", 0.90f, 1.0f);
+      ioFeedback->_EncounterVictory = true;
+    }
   }
 }
 

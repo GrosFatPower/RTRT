@@ -96,68 +96,7 @@ void HumorlessHalApp::SetupDefaultInputBindings()
 
 void HumorlessHalApp::RegisterProceduralAudio()
 {
-  auto reg = [&]( const char * iId, RTRT::WaveformType iWave, float iF0, float iF1, float iDur, float iNoise, float iVol ) {
-    RTRT::ProceduralSoundDesc d;
-    d._Waveform       = iWave;
-    d._StartFrequency = iF0;
-    d._EndFrequency   = iF1;
-    d._Duration       = iDur;
-    d._AttackTime     = 0.004f;
-    d._ReleaseTime    = iDur * 0.65f;
-    d._NoiseMix       = iNoise;
-    d._Volume         = iVol;
-    _Audio.RegisterProceduralSound(iId, d, RTRT::AudioBus::Sfx);
-  };
-
-  reg("sfx_jump",           RTRT::WaveformType::Triangle, 180.0f, 420.0f, 0.11f, 0.00f, 0.35f);
-  reg("sfx_land",           RTRT::WaveformType::Noise,    140.0f,  65.0f, 0.10f, 0.65f, 0.32f);
-  reg("sfx_rocket_jump",    RTRT::WaveformType::Sawtooth, 160.0f,  38.0f, 0.28f, 0.75f, 0.50f);
-  reg("sfx_checkpoint",     RTRT::WaveformType::Sine,     587.3f, 880.0f, 0.14f, 0.00f, 0.38f);
-
-  reg("sfx_pistol",         RTRT::WaveformType::Sawtooth, 320.0f,  75.0f, 0.09f, 0.45f, 0.42f);
-  reg("sfx_shotgun",        RTRT::WaveformType::Noise,    190.0f,  42.0f, 0.22f, 0.85f, 0.65f);
-  reg("sfx_minigun",        RTRT::WaveformType::Square,   260.0f,  95.0f, 0.055f,0.40f, 0.32f);
-  reg("sfx_rocket",         RTRT::WaveformType::Sawtooth, 180.0f,  52.0f, 0.30f, 0.68f, 0.58f);
-  reg("sfx_grenade",        RTRT::WaveformType::Triangle, 210.0f,  70.0f, 0.16f, 0.35f, 0.50f);
-  reg("sfx_grenade_bounce", RTRT::WaveformType::Triangle, 360.0f, 190.0f, 0.07f, 0.10f, 0.35f);
-  reg("sfx_laser",          RTRT::WaveformType::Sine,     980.0f, 240.0f, 0.08f, 0.05f, 0.36f);
-  reg("sfx_explosion",      RTRT::WaveformType::Noise,    120.0f,  28.0f, 0.42f, 0.90f, 0.75f);
-  reg("sfx_gib",            RTRT::WaveformType::Noise,    240.0f,  55.0f, 0.20f, 0.75f, 0.55f);
-  reg("sfx_pickup",         RTRT::WaveformType::Sine,     440.0f, 880.0f, 0.12f, 0.00f, 0.40f);
-  reg("sfx_hit",            RTRT::WaveformType::Square,   760.0f, 520.0f, 0.045f,0.00f, 0.28f);
-  reg("sfx_kill",           RTRT::WaveformType::Triangle, 520.0f, 1040.0f,0.10f, 0.00f, 0.42f);
-  reg("sfx_swap",           RTRT::WaveformType::Triangle, 260.0f, 360.0f, 0.06f, 0.15f, 0.25f);
-
-  reg("sfx_zealot_scream",  RTRT::WaveformType::Sawtooth, 420.0f, 1180.0f,0.65f, 0.18f, 0.42f);
-  reg("sfx_minotaur_roar",  RTRT::WaveformType::Sawtooth, 145.0f,  68.0f, 0.72f, 0.45f, 0.65f);
-  reg("sfx_enemy_fire",     RTRT::WaveformType::Triangle, 680.0f, 320.0f, 0.12f, 0.10f, 0.35f);
-  reg("sfx_gate_slam",      RTRT::WaveformType::Noise,    110.0f,  34.0f, 0.55f, 0.85f, 0.72f);
-  reg("sfx_victory_sting",  RTRT::WaveformType::Triangle, 392.0f, 784.0f, 0.75f, 0.00f, 0.55f);
-
-  // Looping procedural Peace / War music stems for dual-deck crossfading
-  {
-    RTRT::ProceduralSoundDesc peace;
-    peace._Waveform       = RTRT::WaveformType::Sine;
-    peace._StartFrequency = 110.0f;
-    peace._EndFrequency   = 110.0f;
-    peace._Duration       = 2.0f;
-    peace._SustainLevel   = 0.85f;
-    peace._Harmonic2Weight = 0.35f;
-    peace._Harmonic3Weight = 0.20f;
-    peace._Volume         = 0.16f;
-    _Audio.RegisterProceduralSound("music_peace", peace, RTRT::AudioBus::Music);
-
-    RTRT::ProceduralSoundDesc war;
-    war._Waveform       = RTRT::WaveformType::Sawtooth;
-    war._StartFrequency = 82.41f;
-    war._EndFrequency   = 98.0f;
-    war._Duration       = 1.0f;
-    war._SustainLevel   = 0.90f;
-    war._Harmonic2Weight = 0.45f;
-    war._NoiseMix       = 0.12f;
-    war._Volume         = 0.20f;
-    _Audio.RegisterProceduralSound("music_war", war, RTRT::AudioBus::Music);
-  }
+  _AudioDirector.RegisterSoundBank(_Audio);
 }
 
 void HumorlessHalApp::LoadVfxPresets()
@@ -192,12 +131,7 @@ void HumorlessHalApp::LoadVfxPresets()
 void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
 {
   for ( const HalSfxEvent & ev : _Feedback._Sfx )
-  {
-    if ( ev._Is3D )
-      _Audio.PlaySound3D(ev._SoundId, ev._WorldPos, ev._Volume, ev._Pitch, 2.5f, 80.0f);
-    else
-      _Audio.PlaySound2D(ev._SoundId, ev._Volume, ev._Pitch);
-  }
+    _AudioDirector.PlaySfxEvent(_Audio, ev);
 
   for ( const HalVfxEvent & ev : _Feedback._Vfx )
     _Particles.SpawnBurstByName(ev._PresetName, ev._Origin, ev._Direction, ev._Count, &_Assets);
@@ -222,42 +156,101 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
   {
     _HitmarkerTimer = 0.14f;
     _HitmarkerKill  = true;
-    _Audio.PlaySound2D("sfx_kill", 0.50f, _Feedback._GibConfirmed ? 0.90f : 1.05f);
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_kill", 0.56f, _Feedback._GibConfirmed ? 0.90f : 1.05f);
   }
   else if ( _Feedback._HitConfirmed )
   {
     _HitmarkerTimer = 0.08f;
     _HitmarkerKill  = false;
-    _Audio.PlaySound2D("sfx_hit", 0.42f, 1.0f);
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_hit", 0.46f, 1.0f);
   }
+
+  const auto * pl  = _World.GetComponent<HalPlayerComponent>(_PlayerEntity);
+  const auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity);
 
   if ( _Feedback._PlayerDamageTaken > 0.0f )
   {
     _DamageFlashAlpha = std::min(0.65f, _DamageFlashAlpha + _Feedback._PlayerDamageTaken * 0.015f);
-    if ( _Feedback._HasDamageOrigin )
+    if ( _Feedback._HasDamageOrigin && pl )
     {
-      if ( const auto * pl = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
+      const Vec3 toSrc = _Feedback._LastDamageOrigin - pl->_Position;
+      const Vec3 fwd   = _PlayerController.GetLookForward(*pl);
+      const Vec3 right = _PlayerController.GetLookRight(*pl);
+      const float fx = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(right.x, 0.0f, right.z));
+      const float fz = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(fwd.x, 0.0f, fwd.z));
+      _DamageChevronAng = std::atan2(fx, fz);
+      _HasDamageChevron = true;
+    }
+    else if ( pl && !pl->_Grounded && ( pl->_Velocity.y > 9.0f ) )
+    {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_rocket_jump", 0.85f, 1.0f);
+    }
+  }
+
+  if ( vit )
+  {
+    if ( vit->_Health >= 40.0f )
+      _LowHealthCalloutArmed = true;
+
+    if ( vit->_Dead && !_PrevPlayerDead )
+    {
+      _AudioDirector.StopActiveVoice(_Audio);
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_player_death", 0.95f, 1.0f);
+    }
+    else if ( ( _Feedback._PlayerDamageTaken > 0.0f ) && !vit->_Dead )
+    {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_player_hurt", 0.78f, 1.0f);
+      if ( _LowHealthCalloutArmed && ( vit->_Health > 0.0f ) && ( vit->_Health <= 25.0f ) )
       {
-        const Vec3 toSrc = _Feedback._LastDamageOrigin - pl->_Position;
-        const Vec3 fwd = _PlayerController.GetLookForward(*pl);
-        const Vec3 right = _PlayerController.GetLookRight(*pl);
-        const float fx = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(right.x, 0.0f, right.z));
-        const float fz = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(fwd.x, 0.0f, fwd.z));
-        _DamageChevronAng = std::atan2(fx, fz);
-        _HasDamageChevron = true;
+        _LowHealthCalloutArmed = false;
+        _AudioDirector.TriggerVoiceLine(_Audio, "vox_low_health");
       }
     }
+
+    _PrevPlayerHealth = vit->_Health;
+    _PrevPlayerDead   = vit->_Dead;
   }
 
   _TotalKills += _Feedback._EnemiesKilled;
   _TotalScore += _Feedback._ScoreEarned;
 
+  if ( _Feedback._EncounterLockedIn )
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_arena_lock");
+
   if ( !_Feedback._TriggeredBaitId.empty() )
   {
     _WaveDirector.TriggerBaitAmbush(6u);
-    _Audio.PlaySound2D("sfx_gate_slam", 0.78f, 1.15f);
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_gate_slam", 0.82f, 1.15f);
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_bait_trap");
     _PickupToastText  = "TRAP! 6 Overload Zealots inbound!";
     _PickupToastTimer = 2.6f;
+  }
+
+  if ( _Feedback._MinotaurSpawned && !_MinotaurCalloutPlayed )
+  {
+    _MinotaurCalloutPlayed = true;
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_minotaur_spotted");
+  }
+
+  if ( _Feedback._FlyerSpawned && !_FlyersCalloutPlayed )
+  {
+    _FlyersCalloutPlayed = true;
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_flyers_spotted");
+  }
+
+  if ( _Feedback._EncounterVictory )
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_wave_cleared", 0.85f);
+
+  if ( _Feedback._HeavyWeaponAcquired )
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_heavy_weapon");
+
+  if ( _Feedback._PlayerOvercharged )
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_overcharged");
+
+  if ( _Feedback._SecretFound )
+  {
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_secret_found", 0.85f, 1.0f);
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_secret_found", 0.35f);
   }
 
   if ( !_Feedback._LastPickupToast.empty() )
@@ -337,6 +330,15 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
       return false;
   }
 
+  _AudioDirector.ResetEncounterState(_Audio);
+  _PrevStationTitle.clear();
+  _PrevPlayerHealth       = 100.0f;
+  _PrevPlayerDead         = false;
+  _LowHealthCalloutArmed  = true;
+  _RangeHeavyCalloutPlayed = false;
+  _MinotaurCalloutPlayed  = false;
+  _FlyersCalloutPlayed    = false;
+
   if ( _MapPreset == "crucible" )
   {
     if ( !_FlowField.LoadFromFile(resolvedFlow) )
@@ -355,12 +357,12 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
     if ( _HordeBenchCount > 0u )
       _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
     else
-      _Audio.PlayMusic("music_peace", 1.0f, true);
+      _AudioDirector.TriggerVoiceLine(_Audio, "vox_level_start", 0.45f);
   }
-  else
-  {
-    _Audio.StopMusic(0.5f);
-  }
+
+  if ( ( _SmokeFrameLimit == 0u ) || ( _HordeBenchCount == 0u ) )
+    _AudioDirector.StartAmbientLoop(_Audio, "ambience_desert_wind", 0.16f);
+  _AudioDirector.SyncMusic(_Audio, _MapPreset, _WaveDirector.GetMusicState(), _Paused, _EditorMode && !_EditorWorkspace.History().IsPlaying());
 
   _World.UpdateTransformHierarchy();
   _GpuScene.ClearScene();
@@ -466,6 +468,15 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
     if ( _HordeBenchCount > 0u )
       _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
   }
+
+  _AudioDirector.ResetEncounterState(_Audio);
+  _PrevStationTitle.clear();
+  _PrevPlayerHealth        = 100.0f;
+  _PrevPlayerDead          = false;
+  _LowHealthCalloutArmed   = true;
+  _RangeHeavyCalloutPlayed = false;
+  _MinotaurCalloutPlayed   = false;
+  _FlyersCalloutPlayed     = false;
 
   _NextCheckpointIdx = 0u;
   _LapActive         = false;
@@ -689,9 +700,15 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   bool rocketJumped = false;
   _PlayerController.FixedTick(iFixedDt, move, _Config, _World, _Physics, _PlayerEntity, &jumped, &landed, &rocketJumped);
 
-  if ( jumped )       _Audio.PlaySound2D("sfx_jump", 0.70f, 1.0f);
-  if ( landed )       _Audio.PlaySound2D("sfx_land", 0.65f, 1.0f);
-  if ( rocketJumped ) _Audio.PlaySound2D("sfx_rocket_jump", 0.85f, 1.0f);
+  if ( jumped ) _AudioDirector.PlaySfx2D(_Audio, "sfx_jump", 0.72f, 1.0f);
+  if ( landed )
+  {
+    const auto * lp = _World.GetComponent<HalPlayerComponent>(_PlayerEntity);
+    const float dropH = lp ? lp->_LastDropHeight : 0.0f;
+    const float landVol = std::clamp(0.48f + dropH * 0.08f, 0.48f, 0.90f);
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_land", landVol, 1.0f);
+  }
+  if ( rocketJumped ) _AudioDirector.PlaySfx2D(_Audio, "sfx_rocket_jump", 0.88f, 1.0f);
 
   // Combat & Arsenal systems
   if ( const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
@@ -715,6 +732,18 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
     _WeaponSys.FixedTick(
       iFixedDt, wepIn, _CombatDb, _DamageSys, _PlayerEntity,
       eyePos, fwd, right, up, _World, _Assets, _Physics, &_Feedback);
+
+    if ( ( _MapPreset == "range" ) && !_RangeHeavyCalloutPlayed )
+    {
+      if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+      {
+        if ( static_cast<uint8_t>(inv->_PendingWeapon) >= static_cast<uint8_t>(HalWeaponId::Minigun) )
+        {
+          _RangeHeavyCalloutPlayed = true;
+          _AudioDirector.TriggerVoiceLine(_Audio, "vox_heavy_weapon", 0.20f);
+        }
+      }
+    }
   }
 
   // 15 Hz FlowField solve toward Hal
@@ -733,22 +762,16 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, &_Feedback);
   UpdateKitingTrackAndStations(iFixedDt);
 
-  // Peace / War dual-deck music crossfade
-  const HalMusicState wantMusic = _WaveDirector.GetMusicState();
-  if ( ( _MapPreset == "crucible" ) && ( wantMusic != _ActiveMusicState ) )
-  {
-    _ActiveMusicState = wantMusic;
-    if ( ( wantMusic == HalMusicState::War ) || ( wantMusic == HalMusicState::Climax ) )
-      _Audio.PlayMusic("music_war", 1.1f, true);
-    else
-      _Audio.PlayMusic("music_peace", 1.5f, true);
-  }
+  // Peace / War / Climax music crossfade via HalAudioDirector
+  _ActiveMusicState = _WaveDirector.GetMusicState();
+  _AudioDirector.SyncMusic(_Audio, _MapPreset, _ActiveMusicState, _Paused, _EditorMode && !piePlaying);
 
   FlushCombatFeedback(iFixedDt);
 
   _Physics.Step(iFixedDt, 1);
   _Decals.Update(iFixedDt);
   _Particles.Step(iFixedDt);
+  _AudioDirector.Update(_Audio, iFixedDt);
   _Audio.Update(iFixedDt);
 }
 
@@ -785,6 +808,9 @@ void HumorlessHalApp::UpdateKitingTrackAndStations( float iFixedDt )
       }
     }
   }
+  if ( !_ActiveStationTitle.empty() && ( _ActiveStationTitle != _PrevStationTitle ) )
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_codex_open", 0.58f, 1.0f);
+  _PrevStationTitle = _ActiveStationTitle;
 
   if ( _TotalCheckpoints == 0u )
     return;
@@ -805,7 +831,7 @@ void HumorlessHalApp::UpdateKitingTrackAndStations( float iFixedDt )
       const float r = data[i]._Radius;
       if ( ( d.x * d.x + d.y * d.y ) <= ( r * r ) )
       {
-        _Audio.PlaySound2D("sfx_checkpoint", 0.75f, 1.0f + 0.04f * static_cast<float>(_NextCheckpointIdx));
+        _AudioDirector.PlaySfx2D(_Audio, "sfx_checkpoint", 0.78f, 1.0f + 0.04f * static_cast<float>(_NextCheckpointIdx));
         if ( _NextCheckpointIdx == 0u )
         {
           if ( _LapActive )
@@ -963,6 +989,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
       else
       {
         _Paused = !_Paused;
+        _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.68f, 1.0f);
       }
       UpdateCursorCapture(ioContext);
     }
@@ -977,6 +1004,14 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     UpdateCursorCapture(ioContext);
   }
   _EditorWorkspace._ShowDockspace = ( _EditorMode && !pieNow );
+
+  const bool playActive = ( !_Paused && ( !_EditorMode || pieNow ) );
+  if ( !playActive )
+  {
+    _AudioDirector.SyncMusic(_Audio, _MapPreset, _WaveDirector.GetMusicState(), _Paused, _EditorMode && !pieNow);
+    _AudioDirector.Update(_Audio, _LastDeltaTime);
+    _Audio.Update(_LastDeltaTime);
+  }
 
   UpdateEditorFreeCamera(ioContext, _LastDeltaTime);
 
@@ -1308,6 +1343,22 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     dl->AddRectFilled(tMin, tMax, IM_COL32(20, 34, 42, 210), 5.0f);
     dl->AddText(ImVec2(tMin.x + 14.0f, tMin.y + 5.0f), IM_COL32(140, 235, 255, 255), _PickupToastText.c_str());
   }
+
+  // Bottom-center Hal Voice Subtitle Banner
+  const std::string & subtitle = _AudioDirector.GetActiveSubtitle();
+  if ( !subtitle.empty() )
+  {
+    const std::string fullLine = "HAL: \"" + subtitle + "\"";
+    const float maxTextW = std::max(260.0f, w - 740.0f);
+    const ImVec2 ts = font->CalcTextSizeA(baseSz, maxTextW, maxTextW, fullLine.c_str());
+    const float boxW = ts.x + 32.0f;
+    const float boxH = ts.y + 18.0f;
+    const ImVec2 sMin(center.x - boxW * 0.5f, h - 134.0f - boxH);
+    const ImVec2 sMax(center.x + boxW * 0.5f, h - 134.0f);
+    dl->AddRectFilled(sMin, sMax, IM_COL32(12, 16, 24, 222), 6.0f);
+    dl->AddRect(sMin, sMax, IM_COL32(245, 175, 55, 210), 6.0f, 0, 1.35f);
+    dl->AddText(font, baseSz, ImVec2(sMin.x + 16.0f, sMin.y + 9.0f), IM_COL32(250, 238, 200, 255), fullLine.c_str(), nullptr, maxTextW);
+  }
 }
 
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
@@ -1317,36 +1368,41 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     ? mainVp->GetCenter()
     : ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(340.0f, 330.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(340.0f, 455.0f), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
     ImGui::TextUnformatted("Humorless Hal — Phase 1 Greybox");
     ImGui::Separator();
     if ( ImGui::Button("Resume", ImVec2(-1.0f, 32.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
     if ( ImGui::Button("Respawn (R)", ImVec2(-1.0f, 32.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       RespawnAtDefaultSpawn();
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
     if ( ImGui::Button("Map: Greybox_01_MovementGym", ImVec2(-1.0f, 30.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("gym");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
     if ( ImGui::Button("Map: Greybox_02_FiringRange", ImVec2(-1.0f, 30.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("range");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
     if ( ImGui::Button("Map: Greybox_03_ArenaCrucible", ImVec2(-1.0f, 30.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("crucible");
       _Paused = false;
       UpdateCursorCapture(ioContext);
@@ -1354,6 +1410,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
     if ( ImGui::Button("Open Dev Editor (F1)", ImVec2(-1.0f, 32.0f)) )
     {
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       _Paused = false;
       _EditorMode = true;
       _EditorWorkspace._ShowSceneEditor = true;
@@ -1362,6 +1419,21 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       UpdateCursorCapture(ioContext);
     }
 #endif
+    ImGui::Separator();
+    ImGui::TextUnformatted("Audio Mixer");
+    float masterVol = _Audio.GetMasterVolume();
+    if ( ImGui::SliderFloat("Master", &masterVol, 0.0f, 1.0f, "%.2f") )
+      _Audio.SetMasterVolume(masterVol);
+    float sfxVol = _Audio.GetSfxVolume();
+    if ( ImGui::SliderFloat("SFX / Voice", &sfxVol, 0.0f, 1.0f, "%.2f") )
+      _Audio.SetSfxVolume(sfxVol);
+    float musicVol = _Audio.GetMusicVolume();
+    if ( ImGui::SliderFloat("Music", &musicVol, 0.0f, 1.0f, "%.2f") )
+      _Audio.SetMusicVolume(musicVol);
+    bool muted = _Audio.IsMuted();
+    if ( ImGui::Checkbox("Mute Audio", &muted) )
+      _Audio.SetMuted(muted);
+    ImGui::Separator();
     if ( ImGui::Button("Quit", ImVec2(-1.0f, 32.0f)) )
       ioContext._ShouldQuit = true;
   }

@@ -135,6 +135,7 @@ struct HalWeaponInventoryComponent
   float       _SwapTimer        = 0.0f;
   float       _FireCooldown     = 0.0f;
   float       _MinigunSpinup    = 0.0f;
+  bool        _MinigunSpinning  = false;
   float       _RecoilKick       = 0.0f;
   float       _MuzzleFlashTimer = 0.0f;
   float       _BarrelSpinAngle  = 0.0f;

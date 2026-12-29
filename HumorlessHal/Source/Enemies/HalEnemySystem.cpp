@@ -139,7 +139,9 @@ RTRT::Core::EntityHandle HalEnemySystem::SpawnEnemy( HalEnemyArchetype iArchetyp
   enemy._Archetype      = iArchetype;
   enemy._State          = HalEnemyState::Approach;
   enemy._AttackCooldown = 1.4f + rng01 * 1.1f;
-  enemy._ScreamTimer    = rng01 * 1.4f;
+  enemy._ScreamTimer    = ( iArchetype == HalEnemyArchetype::SandGargoyle )
+    ? ( 0.8f + rng01 * 2.5f )
+    : ( rng01 * 1.4f );
   enemy._Radius         = def._Radius;
   enemy._HalfHeight     = halfH;
   enemy._StrafeSign     = ( rng01 >= 0.5f ) ? 1.0f : -1.0f;
@@ -437,6 +439,8 @@ void HalEnemySystem::FixedTick( float iFixedDt,
       {
         enemy._State      = HalEnemyState::Windup;
         enemy._StateTimer = def._WindupSec;
+        if ( ioFeedback )
+          ioFeedback->PushSfx3D("sfx_jackal_lunge", pos, 0.68f, 0.95f + 0.08f * enemy._StrafeSign);
       }
       else
       {
@@ -496,6 +500,8 @@ void HalEnemySystem::FixedTick( float iFixedDt,
         {
           enemy._State      = HalEnemyState::Windup;
           enemy._StateTimer = def._WindupSec;
+          if ( ioFeedback )
+            ioFeedback->PushSfx3D("sfx_caster_windup", pos, 0.62f, 1.0f);
         }
       }
       tr->_LocalRot = YawOnlyQuat(dirToPlXZ);
@@ -567,6 +573,11 @@ void HalEnemySystem::FixedTick( float iFixedDt,
         {
           enemy._State      = HalEnemyState::Recover;
           enemy._StateTimer = def._RecoverSec;
+          if ( ioFeedback )
+          {
+            ioFeedback->PushSfx3D("sfx_boss_shockwave", pos, 0.82f, 1.08f);
+            ioFeedback->PushVfx("ImpactSparks", wallHit._Position, wallHit._Normal, 14u);
+          }
         }
         else
         {
@@ -579,6 +590,8 @@ void HalEnemySystem::FixedTick( float iFixedDt,
             iDamageSys.ApplyDamage(ioWorld, iPlayerEntity, def._Damage, HalDamageType::Melee, 0.0f, pos, -dirToPlXZ, ent, false, 0.0f, ioFeedback, &ioPhysics);
             if ( auto * pl = ioWorld.GetComponent<HalPlayerComponent>(iPlayerEntity) )
               pl->_PendingImpulse += enemy._ChargeDir * 10.0f + Vec3(0.0f, 4.5f, 0.0f);
+            if ( ioFeedback )
+              ioFeedback->PushSfx3D("sfx_boss_shockwave", pos, 0.82f, 1.08f);
             enemy._State          = HalEnemyState::Recover;
             enemy._StateTimer     = def._RecoverSec;
             enemy._AttackCooldown = def._CooldownSec;
@@ -633,6 +646,14 @@ void HalEnemySystem::FixedTick( float iFixedDt,
     {
       if ( auto * fly = ioWorld.GetComponent<HalFlyingComponent>(ent) )
       {
+        enemy._ScreamTimer -= iFixedDt;
+        if ( ( enemy._ScreamTimer <= 0.0f ) && ( distXZ < 65.0f ) )
+        {
+          if ( ioFeedback )
+            ioFeedback->PushSfx3D("sfx_gargoyle_screech", pos, 0.68f, 0.96f + 0.08f * fly->_OrbitDirection);
+          enemy._ScreamTimer = 5.5f;
+        }
+
         fly->_OrbitAngle += fly->_OrbitDirection * ( def._MoveSpeed / std::max(8.0f, fly->_OrbitRadius) ) * iFixedDt;
         const Vec3 targetOrbit(
           playerPos.x + std::cos(fly->_OrbitAngle) * fly->_OrbitRadius,

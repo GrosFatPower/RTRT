@@ -179,6 +179,10 @@ public:
 
   AudioStats GetStats() const;
 
+  float GetSoundDuration( const std::string & iSoundId ) const;
+  bool  IsSoundPlaying( const std::string & iSoundId ) const;
+  void  StopSound( const std::string & iSoundId );
+
   void StopAllSounds();
 
 private:

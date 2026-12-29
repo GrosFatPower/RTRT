@@ -707,6 +707,8 @@ bool AudioEngine::PlayMusic( const std::string & iSoundId,
 
   // Fade out current active deck.
   MusicDeck & outgoing = _Impl->_MusicDecks[_Impl->_ActiveMusicDeck];
+  if ( outgoing._Active && ( outgoing._SoundId == iSoundId ) && ( outgoing._TargetGain > 0.0f ) )
+    return true;
   if ( outgoing._Active )
   {
     outgoing._TargetGain = 0.0f;
@@ -862,6 +864,44 @@ AudioStats AudioEngine::GetStats() const
     stats._ActiveMusicId = activeDeck._SoundId;
 
   return stats;
+}
+
+float AudioEngine::GetSoundDuration( const std::string & iSoundId ) const
+{
+  if ( !_Impl )
+    return 0.0f;
+  auto it = _Impl->_SoundBank.find(iSoundId);
+  if ( it == _Impl->_SoundBank.end() )
+    return 0.0f;
+  return it->second.DurationSeconds();
+}
+
+bool AudioEngine::IsSoundPlaying( const std::string & iSoundId ) const
+{
+  if ( !_Impl )
+    return false;
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
+  {
+    const AudioVoice & v = _Impl->_Voices[i];
+    if ( !v._InUse || ( v._SoundId != iSoundId ) )
+      continue;
+    if ( v._HasHardwareSound && ma_sound_at_end(&v._Sound) )
+      continue;
+    return true;
+  }
+  return false;
+}
+
+void AudioEngine::StopSound( const std::string & iSoundId )
+{
+  if ( !_Impl )
+    return;
+  for ( size_t i = 0; i < MAX_VOICES; ++i )
+  {
+    AudioVoice & v = _Impl->_Voices[i];
+    if ( v._InUse && ( v._SoundId == iSoundId ) )
+      _Impl->ReleaseVoiceHardware(v);
+  }
 }
 
 void AudioEngine::StopAllSounds()

@@ -51,8 +51,9 @@ void HalWeaponSystem::RequestSwap( HalWeaponInventoryComponent & ioInv,
 
   ioInv._PreviousWeapon = ioInv._ActiveWeapon;
   ioInv._PendingWeapon  = iTarget;
-  ioInv._SwapTimer      = iDb.GetSwapDurationSec();
-  ioInv._MinigunSpinup  = 0.0f;
+  ioInv._SwapTimer       = iDb.GetSwapDurationSec();
+  ioInv._MinigunSpinup   = 0.0f;
+  ioInv._MinigunSpinning = false;
 }
 
 bool HalWeaponSystem::CanAffordShot( const HalWeaponInventoryComponent & iInv,
@@ -121,6 +122,8 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     {
       if ( req != inv->_PendingWeapon )
       {
+        if ( inv->_MinigunSpinning && ( inv->_MinigunSpinup > 0.20f ) && ioFeedback )
+          ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f);
         RequestSwap(*inv, req, iDb);
         if ( ioFeedback )
           ioFeedback->PushSfx2D("sfx_swap", 0.45f, 1.0f);
@@ -132,6 +135,8 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     const HalWeaponId nxt = FindNextUsableWeapon(*inv, iDb, iInput._CycleDelta);
     if ( nxt != inv->_PendingWeapon )
     {
+      if ( inv->_MinigunSpinning && ( inv->_MinigunSpinup > 0.20f ) && ioFeedback )
+        ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f);
       RequestSwap(*inv, nxt, iDb);
       if ( ioFeedback )
         ioFeedback->PushSfx2D("sfx_swap", 0.45f, 1.0f);
@@ -142,6 +147,8 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     const HalWeaponId prev = inv->_PreviousWeapon;
     if ( ( prev != inv->_ActiveWeapon ) && ( ( inv->_UnlockedMask & WeaponBit(prev) ) != 0u ) )
     {
+      if ( inv->_MinigunSpinning && ( inv->_MinigunSpinup > 0.20f ) && ioFeedback )
+        ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f);
       RequestSwap(*inv, prev, iDb);
       if ( ioFeedback )
         ioFeedback->PushSfx2D("sfx_swap", 0.45f, 1.0f);
@@ -164,9 +171,25 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
   if ( def._SpinupTime > 0.0f )
   {
     if ( wantFire && CanAffordShot(*inv, def) )
+    {
+      if ( !inv->_MinigunSpinning )
+      {
+        inv->_MinigunSpinning = true;
+        if ( ioFeedback )
+          ioFeedback->PushSfx2D("sfx_minigun_spinup", 0.72f, 1.0f);
+      }
       inv->_MinigunSpinup = std::min(1.0f, inv->_MinigunSpinup + iFixedDt / def._SpinupTime);
+    }
     else
+    {
+      if ( inv->_MinigunSpinning )
+      {
+        inv->_MinigunSpinning = false;
+        if ( ioFeedback && ( inv->_MinigunSpinup > 0.20f ) )
+          ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f);
+      }
       inv->_MinigunSpinup = std::max(0.0f, inv->_MinigunSpinup - iFixedDt * 3.5f);
+    }
 
     inv->_BarrelSpinAngle += inv->_MinigunSpinup * 26.0f * iFixedDt;
     if ( wantFire && ( inv->_MinigunSpinup < 0.99f ) )
@@ -174,7 +197,8 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
   }
   else
   {
-    inv->_MinigunSpinup = 0.0f;
+    inv->_MinigunSpinup   = 0.0f;
+    inv->_MinigunSpinning = false;
   }
 
   if ( !wantFire || ( inv->_FireCooldown > 0.0f ) )
@@ -183,6 +207,11 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
   // 4. Direct-reserve ammo check (auto-fallback to Pistol when empty)
   if ( !CanAffordShot(*inv, def) )
   {
+    if ( ioFeedback )
+    {
+      ioFeedback->PushSfx2D("sfx_dry_fire", 0.78f, 1.0f);
+      ioFeedback->PushSfx2D("sfx_swap", 0.45f, 1.0f);
+    }
     RequestSwap(*inv, HalWeaponId::Pistol, iDb);
     return;
   }

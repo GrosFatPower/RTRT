@@ -66,8 +66,15 @@ struct HalCombatFeedbackBuffer
   float                         _PlayerDamageTaken  = 0.0f;
   Vec3                          _LastDamageOrigin   = Vec3(0.0f);
   bool                          _HasDamageOrigin    = false;
-  uint32_t                      _EnemiesKilled      = 0u;
-  uint32_t                      _ScoreEarned        = 0u;
+  uint32_t                      _EnemiesKilled       = 0u;
+  uint32_t                      _ScoreEarned         = 0u;
+  bool                          _EncounterLockedIn   = false;
+  bool                          _EncounterVictory    = false;
+  bool                          _MinotaurSpawned     = false;
+  bool                          _FlyerSpawned        = false;
+  bool                          _HeavyWeaponAcquired = false;
+  bool                          _PlayerOvercharged   = false;
+  bool                          _SecretFound         = false;
   std::string                   _TriggeredBaitId;
   std::string                   _LastPickupToast;
 
@@ -76,13 +83,20 @@ struct HalCombatFeedbackBuffer
     _Sfx.clear();
     _Vfx.clear();
     _Decals.clear();
-    _HitConfirmed      = false;
-    _KillConfirmed     = false;
-    _GibConfirmed      = false;
-    _PlayerDamageTaken = 0.0f;
-    _HasDamageOrigin   = false;
-    _EnemiesKilled     = 0u;
-    _ScoreEarned       = 0u;
+    _HitConfirmed       = false;
+    _KillConfirmed      = false;
+    _GibConfirmed       = false;
+    _PlayerDamageTaken  = 0.0f;
+    _HasDamageOrigin    = false;
+    _EnemiesKilled      = 0u;
+    _ScoreEarned        = 0u;
+    _EncounterLockedIn  = false;
+    _EncounterVictory   = false;
+    _MinotaurSpawned    = false;
+    _FlyerSpawned       = false;
+    _HeavyWeaponAcquired = false;
+    _PlayerOvercharged  = false;
+    _SecretFound        = false;
     _TriggeredBaitId.clear();
     _LastPickupToast.clear();
   }

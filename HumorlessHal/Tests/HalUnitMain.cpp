@@ -1,3 +1,4 @@
+#include "Audio/HalAudioDirector.h"
 #include "Combat/HalCombatConfig.h"
 #include "Combat/HalDamageSystem.h"
 #include "Combat/HalPickupSystem.h"
@@ -18,6 +19,7 @@
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Assets/Registry.h>
+#include <RTRT/Framework/Audio/AudioEngine.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/Physics/PhysicsWorld.h>
 #include <RTRT/World/EntityWorld.h>
@@ -1063,6 +1065,122 @@ bool Test200EnemyHordeCpuBudget()
   return ok;
 }
 
+// ----------------------------------------------------------------------------
+// 14. AudioDirector Sound Bank (56 MP3s), Voice Priority/Queue & Weapon SFX
+// ----------------------------------------------------------------------------
+bool TestAudioDirectorAndSoundBank()
+{
+  RTRT::AudioEngine audio;
+  Hal::HalAudioDirector director;
+
+  bool ok = true;
+  const uint32_t loaded = director.RegisterSoundBank(audio);
+  ok &= Check(loaded == Hal::HalAudioDirector::kTotalGeneratedAssets, "All 56 generated MP3 audio files loaded");
+
+  // Representative checks across Music, Ambience, SFX & all 12 Hal Voice lines
+  const char * checkIds[] = {
+    "music_peace", "music_war", "music_climax", "music_menu", "music_catacombs_peace", "music_boss_titan",
+    "ambience_desert_wind", "ambience_catacomb_hum",
+    "sfx_pistol", "sfx_shotgun", "sfx_minigun", "sfx_minigun_spinup", "sfx_minigun_spindown", "sfx_dry_fire",
+    "sfx_rocket", "sfx_grenade", "sfx_grenade_bounce", "sfx_laser", "sfx_explosion", "sfx_gib", "sfx_hit", "sfx_kill",
+    "sfx_swap", "sfx_zealot_scream", "sfx_minotaur_roar", "sfx_enemy_fire", "sfx_gate_slam", "sfx_victory_sting",
+    "sfx_jump", "sfx_land", "sfx_rocket_jump", "sfx_pickup", "sfx_checkpoint", "sfx_player_hurt", "sfx_player_death",
+    "sfx_jackal_lunge", "sfx_caster_windup", "sfx_gargoyle_screech", "sfx_boss_roar", "sfx_boss_shockwave",
+    "sfx_secret_found", "sfx_wall_crumble", "sfx_ui_click", "sfx_codex_open",
+    "vox_level_start", "vox_arena_lock", "vox_bait_trap", "vox_minotaur_spotted", "vox_wave_cleared", "vox_low_health",
+    "vox_heavy_weapon", "vox_secret_found", "vox_overcharged", "vox_flyers_spotted", "vox_boss_spotted", "vox_boss_defeated"
+  };
+  for ( const char * id : checkIds )
+  {
+    ok &= Check(audio.HasSound(id), id);
+    ok &= Check(audio.GetSoundDuration(id) > 0.02f, "Loaded sound has valid duration > 0.02s");
+  }
+
+  // Test ambient loop start / stop query helpers
+  director.StartAmbientLoop(audio, "ambience_desert_wind", 0.16f);
+  ok &= Check(audio.IsSoundPlaying("ambience_desert_wind"), "Ambient loop reported playing");
+  director.StopAmbientLoop(audio);
+  ok &= Check(!audio.IsSoundPlaying("ambience_desert_wind"), "Ambient loop stopped cleanly");
+
+  // Test Major interrupting Flavor voice line
+  ok &= Check(director.TriggerVoiceLine(audio, "vox_level_start"), "Flavor voice line starts");
+  ok &= Check(director.GetActiveVoiceId() == "vox_level_start", "Active voice is vox_level_start");
+  ok &= Check(!director.GetActiveSubtitle().empty(), "Active subtitle populated");
+  ok &= Check(director.TriggerVoiceLine(audio, "vox_arena_lock"), "Major voice line interrupts Flavor");
+  ok &= Check(!audio.IsSoundPlaying("vox_level_start"), "Interrupted Flavor voice stopped");
+  ok &= Check(audio.IsSoundPlaying("vox_arena_lock"), "Interrupting Major voice is playing");
+  ok &= Check(director.GetActiveVoiceId() == "vox_arena_lock", "Active voice switched to vox_arena_lock");
+
+  // Test equal-priority Tactical voice queueing
+  director.ResetEncounterState(audio);
+  ok &= Check(director.TriggerVoiceLine(audio, "vox_minotaur_spotted"), "First tactical line starts");
+  ok &= Check(director.TriggerVoiceLine(audio, "vox_flyers_spotted"), "Second tactical line queued");
+  ok &= Check(director.GetActiveVoiceId() == "vox_minotaur_spotted", "First tactical line stays active");
+  for ( int i = 0; i < 360; ++i ) // 6.0 s > 4.50s + 0.25s + 0.35s
+  {
+    director.Update(audio, kFixedDt);
+    audio.Update(kFixedDt);
+  }
+  ok &= Check(director.GetActiveVoiceId() == "vox_flyers_spotted", "Queued second tactical line plays next");
+
+  // Test HalWeaponSystem spin-up, spin-down, and dry-fire SFX emission
+  Hal::HalCombatDatabase combatDb;
+  combatDb.LoadWeaponsJson(Hal::ResolveHalPath("Config/Weapons.json"));
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -22.0f, 0.0f));
+  MakeFlatFloor(physics);
+
+  const auto player = world.CreateEntity("AudioTestPlayer");
+  auto & inv = world.AddComponent<Hal::HalWeaponInventoryComponent>(player);
+  Hal::HalWeaponSystem wepSys;
+  wepSys.GrantWeaponWithAmmo(inv, Hal::HalWeaponId::Minigun, 20, combatDb);
+  inv._ActiveWeapon  = Hal::HalWeaponId::Minigun;
+  inv._PendingWeapon = Hal::HalWeaponId::Minigun;
+
+  Hal::HalDamageSystem dmgSys;
+  Hal::HalCombatFeedbackBuffer fb;
+  const Vec3 eye(0.0f, 1.0f, 0.0f), fwd(0.0f, 0.0f, -1.0f), right(1.0f, 0.0f, 0.0f), up(0.0f, 1.0f, 0.0f);
+
+  auto hasSfx = [&]( const char * iId ) -> bool {
+    for ( const auto & ev : fb._Sfx )
+    {
+      if ( ev._SoundId == iId )
+        return true;
+    }
+    return false;
+  };
+
+  Hal::HalWeaponInput fire;
+  fire._FireHeld = true;
+  fb.ClearFrameEvents();
+  wepSys.FixedTick(kFixedDt, fire, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(hasSfx("sfx_minigun_spinup"), "Minigun emits sfx_minigun_spinup on trigger pull");
+
+  for ( int i = 0; i < 16; ++i )
+    wepSys.FixedTick(kFixedDt, fire, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+
+  Hal::HalWeaponInput release;
+  fb.ClearFrameEvents();
+  wepSys.FixedTick(kFixedDt, release, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(hasSfx("sfx_minigun_spindown"), "Minigun emits sfx_minigun_spindown on release");
+
+  // Dry-fire when firing Rocket Launcher with 0 rockets
+  inv._ActiveWeapon  = Hal::HalWeaponId::RocketLauncher;
+  inv._PendingWeapon = Hal::HalWeaponId::RocketLauncher;
+  inv._UnlockedMask |= Hal::WeaponBit(Hal::HalWeaponId::RocketLauncher);
+  inv._Ammo[static_cast<size_t>(Hal::HalAmmoPool::Rockets)] = 0;
+  inv._FireCooldown  = 0.0f;
+  inv._SwapTimer     = 0.0f;
+  fb.ClearFrameEvents();
+  wepSys.FixedTick(kFixedDt, fire, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+  ok &= Check(hasSfx("sfx_dry_fire"), "Empty weapon emits sfx_dry_fire before fallback swap");
+
+  return ok;
+}
+
 } // namespace
 
 int main()
@@ -1080,6 +1198,7 @@ int main()
   RunTest("unit_hal_wave_director_overlap_and_bait_ambush", TestWaveDirectorOverlapAndBaitAmbush);
   RunTest("unit_hal_crucible_arena_and_flow_field_bake", TestCrucibleArenaAndFlowFieldBake);
   RunTest("unit_hal_200_enemy_horde_cpu_budget", Test200EnemyHordeCpuBudget);
+  RunTest("unit_hal_audio_director_and_sound_bank", TestAudioDirectorAndSoundBank);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;

@@ -1,6 +1,7 @@
 #ifndef _Hal_HumorlessHalApp_
 #define _Hal_HumorlessHalApp_
 
+#include "Audio/HalAudioDirector.h"
 #include "Combat/HalCombatConfig.h"
 #include "Combat/HalCombatEvents.h"
 #include "Combat/HalDamageSystem.h"
@@ -131,6 +132,7 @@ private:
 
   // Framework services
   RTRT::AudioEngine                _Audio;
+  HalAudioDirector                 _AudioDirector;
   RTRT::Framework::InputActionMap  _Input;
   RTRT::GamepadInput               _Gamepad;
   RTRT::Framework::EditorWorkspace _EditorWorkspace;
@@ -169,6 +171,13 @@ private:
   uint32_t            _TotalScore        = 0u;
   uint32_t            _FlowSolveCounter  = 0u;
   HalMusicState       _ActiveMusicState  = HalMusicState::Peace;
+  std::string         _PrevStationTitle;
+  float               _PrevPlayerHealth  = 100.0f;
+  bool                _PrevPlayerDead    = false;
+  bool                _LowHealthCalloutArmed    = true;
+  bool                _RangeHeavyCalloutPlayed  = false;
+  bool                _MinotaurCalloutPlayed    = false;
+  bool                _FlyersCalloutPlayed      = false;
   std::vector<float>  _BenchFrameMs;
 
   // Active station callout & timed figure-8 kiting track state
