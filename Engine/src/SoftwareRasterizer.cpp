@@ -839,7 +839,6 @@ bool SoftwareRasterizer::CanRefreshSceneInstanceTransforms() const
   for ( int instID = 0; instID < static_cast<int>(meshInstances.size()); ++instID )
   {
     const MeshInstance & meshInst = meshInstances[instID];
-    const CompiledInstanceRange & instanceRange = _InstanceRanges[instID];
     if ( ( meshInst._MeshID < 0 ) || ( meshInst._MeshID >= static_cast<int>(meshes.size()) ) )
       return false;
     Mesh * curMesh = meshes[meshInst._MeshID];

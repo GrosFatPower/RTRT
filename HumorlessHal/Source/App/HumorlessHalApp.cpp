@@ -1141,9 +1141,6 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
 
   ImFont * bodyFont    = _HudBodyFont ? _HudBodyFont : ImGui::GetFont();
   ImFont * displayFont = _HudDisplayFont ? _HudDisplayFont : bodyFont;
-  const float dispSz   = 48.0f * uiScale;
-  const float wepSz    = 30.0f * uiScale;
-  const float ammoSz   = 52.0f * uiScale;
   const float bodySz   = 23.0f * uiScale;
   const float smallSz  = 21.0f * uiScale;
   const float bannerSz = 30.0f * uiScale;
