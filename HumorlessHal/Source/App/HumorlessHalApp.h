@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+struct ImFont;
+
 namespace Hal
 {
 
@@ -72,6 +74,7 @@ public:
 private:
   void SetupDefaultInputBindings();
   void RegisterProceduralAudio();
+  void LoadUiFonts();
   void LoadVfxPresets();
   void FlushCombatFeedback( float iFixedDt );
   bool LoadOrBuildWorld( const std::string & iPath );
@@ -178,6 +181,9 @@ private:
   bool                _RangeHeavyCalloutPlayed  = false;
   bool                _MinotaurCalloutPlayed    = false;
   bool                _FlyersCalloutPlayed      = false;
+  ImFont *            _HudBodyFont              = nullptr;
+  ImFont *            _HudDisplayFont           = nullptr;
+  int32_t             _HudFontPreset            = 1; // 0 = Small (1.0x), 1 = Standard (1.20x), 2 = Large (1.35x)
   std::vector<float>  _BenchFrameMs;
 
   // Active station callout & timed figure-8 kiting track state

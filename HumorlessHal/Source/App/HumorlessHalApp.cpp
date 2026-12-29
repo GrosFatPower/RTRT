@@ -47,6 +47,16 @@ void BuildEditorFreeCamBasis( float iYawRad, float iPitchRad, Vec3 & oFwd, Vec3 
   oUp    = glm::normalize(glm::cross(oRight, oFwd));
 }
 
+float GetHudFontScaleFactor( int32_t iPreset ) noexcept
+{
+  switch ( iPreset )
+  {
+    case 0:  return 1.00f; // Small
+    case 2:  return 1.35f; // Large
+    default: return 1.20f; // Standard (default)
+  }
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -97,6 +107,52 @@ void HumorlessHalApp::SetupDefaultInputBindings()
 void HumorlessHalApp::RegisterProceduralAudio()
 {
   _AudioDirector.RegisterSoundBank(_Audio);
+}
+
+void HumorlessHalApp::LoadUiFonts()
+{
+  _HudBodyFont    = nullptr;
+  _HudDisplayFont = nullptr;
+
+  if ( !ImGui::GetCurrentContext() )
+    return;
+
+  ImGuiIO & io = ImGui::GetIO();
+  if ( !io.Fonts )
+    return;
+
+  // Extended Latin + French accents (oe/OE, guillemets, general punctuation)
+  ImFontGlyphRangesBuilder builder;
+  builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+  static const ImWchar kExtraRanges[] =
+  {
+    0x0100, 0x017F, // Latin Extended-A (oe, OE, etc.)
+    0x2010, 0x2026, // General punctuation (dashes, quotes, ellipsis)
+    0x00AB, 0x00BB, // French guillemets
+    0
+  };
+  builder.AddRanges(kExtraRanges);
+
+  static ImVector<ImWchar> s_HalGlyphRanges;
+  s_HalGlyphRanges.clear();
+  builder.BuildRanges(&s_HalGlyphRanges);
+
+  const std::string bodyPath    = ResolveHalPath("Assets/UI/HalBodyFont.ttf");
+  const std::string displayPath = ResolveHalPath("Assets/UI/HalDisplayFont.ttf");
+
+  if ( std::filesystem::exists(bodyPath) )
+    _HudBodyFont = io.Fonts->AddFontFromFileTTF(bodyPath.c_str(), 18.0f, nullptr, s_HalGlyphRanges.Data);
+
+  if ( std::filesystem::exists(displayPath) )
+    _HudDisplayFont = io.Fonts->AddFontFromFileTTF(displayPath.c_str(), 32.0f, nullptr, s_HalGlyphRanges.Data);
+
+  if ( !_HudBodyFont && _HudDisplayFont )
+    _HudBodyFont = _HudDisplayFont;
+  if ( !_HudDisplayFont && _HudBodyFont )
+    _HudDisplayFont = _HudBodyFont;
+
+  if ( _HudBodyFont )
+    io.FontDefault = _HudBodyFont;
 }
 
 void HumorlessHalApp::LoadVfxPresets()
@@ -548,9 +604,10 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   }
 #endif
 
-  ioContext.ReportInitProgress(0.75f, "Initializing audio & input...");
+  ioContext.ReportInitProgress(0.75f, "Initializing audio, fonts & input...");
   _Audio.Initialize();
   RegisterProceduralAudio();
+  LoadUiFonts();
   SetupDefaultInputBindings();
 
   if ( ioContext._Window )
@@ -1077,6 +1134,19 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   const float w = std::max(1.0f, vpSize.x);
   const float h = std::max(1.0f, vpSize.y);
   const ImVec2 center(w * 0.5f, h * 0.5f);
+  const float resScale  = std::clamp(std::min(w / 1280.0f, h / 720.0f), 0.90f, 2.0f);
+  const float fontScale = GetHudFontScaleFactor(_HudFontPreset);
+  const float uiScale   = ( fontScale * 0.5f ) * resScale;
+
+  ImFont * bodyFont    = _HudBodyFont ? _HudBodyFont : ImGui::GetFont();
+  ImFont * displayFont = _HudDisplayFont ? _HudDisplayFont : bodyFont;
+  const float dispSz   = 48.0f * uiScale;
+  const float wepSz    = 30.0f * uiScale;
+  const float ammoSz   = 52.0f * uiScale;
+  const float bodySz   = 23.0f * uiScale;
+  const float smallSz  = 21.0f * uiScale;
+  const float bannerSz = 30.0f * uiScale;
+  const float subSz    = 30.0f * uiScale;
 
   // Subtle red screen-edge damage flash
   if ( _DamageFlashAlpha > 0.01f )
@@ -1150,9 +1220,13 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
       else
         std::snprintf(labelBuf, sizeof(labelBuf), "HP %.0f", vit->_Health);
 
-      const ImVec2 ts = ImGui::CalcTextSize(labelBuf);
-      dl->AddRectFilled(ImVec2(sx - ts.x * 0.5f - 5.0f, sy - 10.0f), ImVec2(sx + ts.x * 0.5f + 5.0f, sy + 10.0f), IM_COL32(12, 16, 22, 185), 4.0f);
-      dl->AddText(ImVec2(sx - ts.x * 0.5f, sy - ts.y * 0.5f),
+      const ImVec2 ts = bodyFont->CalcTextSizeA(bodySz, 10000.0f, 0.0f, labelBuf);
+      const float padX = 10.0f * uiScale;
+      const float padY = 5.0f * uiScale;
+      dl->AddRectFilled(ImVec2(sx - ts.x * 0.5f - padX, sy - ts.y * 0.5f - padY),
+                        ImVec2(sx + ts.x * 0.5f + padX, sy + ts.y * 0.5f + padY),
+                        IM_COL32(12, 16, 22, 195), 5.0f * uiScale);
+      dl->AddText(bodyFont, bodySz, ImVec2(sx - ts.x * 0.5f, sy - ts.y * 0.5f),
                   vit->_Dead ? IM_COL32(255, 110, 80, 255) : IM_COL32(240, 244, 250, 255),
                   labelBuf);
 
@@ -1163,17 +1237,23 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
           std::snprintf(subBuf, sizeof(subBuf), "STAGGER  DPS %.0f", data[i]._DisplayDps);
         else
           std::snprintf(subBuf, sizeof(subBuf), "DPS %.0f (LAST %.0f)", data[i]._DisplayDps, data[i]._LastHitDamage);
-        const ImVec2 sts = ImGui::CalcTextSize(subBuf);
-        dl->AddText(ImVec2(sx - sts.x * 0.5f, sy + 12.0f), IM_COL32(255, 212, 85, 255), subBuf);
+        const ImVec2 sts = bodyFont->CalcTextSizeA(smallSz, 10000.0f, 0.0f, subBuf);
+        dl->AddText(bodyFont, smallSz, ImVec2(sx - sts.x * 0.5f, sy + ts.y * 0.5f + padY + 3.0f * uiScale), IM_COL32(255, 212, 85, 255), subBuf);
       }
     }
   }
 
   // Bottom-Left: Health / Armor (100/200 Overcharge) + Speed telemetry
-  const ImVec2 cardMin(20.0f, h - 122.0f);
-  const ImVec2 cardMax(310.0f, h - 20.0f);
-  dl->AddRectFilled(cardMin, cardMax, IM_COL32(16, 20, 28, 200), 6.0f);
-  dl->AddRect(cardMin, cardMax, IM_COL32(43, 196, 217, 175), 6.0f, 0, 1.25f);
+  const float cardMargin = 20.0f * uiScale;
+  const float cardH      = 162.0f * uiScale;
+  const float cardPad    = 16.0f * uiScale;
+  const float rounding   = 8.0f * uiScale;
+  const float borderW    = 1.5f * uiScale;
+
+  const ImVec2 cardMin(cardMargin, h - cardMargin - cardH);
+  const ImVec2 cardMax(cardMargin + 490.0f * uiScale, h - cardMargin);
+  dl->AddRectFilled(cardMin, cardMax, IM_COL32(16, 20, 28, 208), rounding);
+  dl->AddRect(cardMin, cardMax, IM_COL32(43, 196, 217, 185), rounding, 0, borderW);
 
   float hpVal = 100.0f, arVal = 0.0f;
   if ( const auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
@@ -1186,32 +1266,30 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     : ( ( hpVal <= 25.0f ) ? IM_COL32(255, 70, 60, 255) : IM_COL32(95, 240, 145, 255) );
   const ImU32 arCol = ( arVal > 100.0f ) ? IM_COL32(255, 215, 75, 255) : IM_COL32(85, 190, 255, 255);
 
-  ImFont * font      = ImGui::GetFont();
-  const float baseSz = ImGui::GetFontSize();
-
   char hpBuf[32], arBuf[32];
   std::snprintf(hpBuf, sizeof(hpBuf), "+%.0f HP", hpVal);
   std::snprintf(arBuf, sizeof(arBuf), "%.0f AR", arVal);
-  dl->AddText(font, baseSz * 1.25f, ImVec2(cardMin.x + 14.0f, cardMin.y + 10.0f), hpCol, hpBuf);
-  dl->AddText(font, baseSz * 1.25f, ImVec2(cardMin.x + 148.0f, cardMin.y + 10.0f), arCol, arBuf);
+  dl->AddText(displayFont, dispSz, ImVec2(cardMin.x + cardPad, cardMin.y + 10.0f * uiScale), hpCol, hpBuf);
+  const ImVec2 arSz = displayFont->CalcTextSizeA(dispSz, 10000.0f, 0.0f, arBuf);
+  dl->AddText(displayFont, dispSz, ImVec2(cardMax.x - cardPad - arSz.x, cardMin.y + 10.0f * uiScale), arCol, arBuf);
 
   char spdBuf[96];
-  std::snprintf(spdBuf, sizeof(spdBuf), "SPD %4.1f m/s | APEX %.2f m | DROP %.1f m",
+  std::snprintf(spdBuf, sizeof(spdBuf), "SPD %4.1f | APEX %.2f | DROP %.1f",
                 player->_LastHorizontalSpeed, player->_LastJumpApexGain, player->_LastDropHeight);
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 44.0f), IM_COL32(198, 208, 222, 255), spdBuf);
+  dl->AddText(bodyFont, bodySz, ImVec2(cardMin.x + cardPad, cardMin.y + 68.0f * uiScale), IM_COL32(210, 220, 234, 255), spdBuf);
 
   const float barFrac = std::clamp(player->_LastHorizontalSpeed / std::max(1.0f, _Config._MaxGroundSpeed), 0.0f, 1.35f);
-  const ImVec2 barMin(cardMin.x + 14.0f, cardMin.y + 66.0f);
-  const ImVec2 barMax(cardMax.x - 14.0f, cardMin.y + 74.0f);
-  dl->AddRectFilled(barMin, barMax, IM_COL32(34, 42, 56, 220), 3.0f);
-  dl->AddRectFilled(barMin, ImVec2(barMin.x + ( barMax.x - barMin.x ) * std::min(1.0f, barFrac), barMax.y), IM_COL32(43, 196, 217, 255), 3.0f);
+  const ImVec2 barMin(cardMin.x + cardPad, cardMin.y + 102.0f * uiScale);
+  const ImVec2 barMax(cardMax.x - cardPad, cardMin.y + 114.0f * uiScale);
+  dl->AddRectFilled(barMin, barMax, IM_COL32(34, 42, 56, 225), 4.0f * uiScale);
+  dl->AddRectFilled(barMin, ImVec2(barMin.x + ( barMax.x - barMin.x ) * std::min(1.0f, barFrac), barMax.y), IM_COL32(43, 196, 217, 255), 4.0f * uiScale);
 
   char fpsBuf[64];
   const char * mapLabel = ( _MapPreset == "range" ) ? "FIRING RANGE"
     : ( ( _MapPreset == "crucible" ) ? "ARENA CRUCIBLE" : "MOVEMENT GYM" );
   std::snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f | FOV %.0f | %s",
                 1.0f / std::max(1e-4f, _LastDeltaTime), _Config._DefaultFovDeg, mapLabel);
-  dl->AddText(ImVec2(cardMin.x + 14.0f, cardMin.y + 80.0f), IM_COL32(150, 165, 185, 255), fpsBuf);
+  dl->AddText(bodyFont, smallSz, ImVec2(cardMin.x + cardPad, cardMin.y + 124.0f * uiScale), IM_COL32(165, 180, 200, 255), fpsBuf);
 
   // Bottom-Right: Active Weapon, Reserve Ammo & 5-Pool Bar Strip
   if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
@@ -1221,59 +1299,65 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
       ? def._DualDisplayName
       : def._DisplayName;
 
-    const ImVec2 wMin(w - 360.0f, h - 122.0f);
-    const ImVec2 wMax(w - 20.0f, h - 20.0f);
-    dl->AddRectFilled(wMin, wMax, IM_COL32(16, 20, 28, 200), 6.0f);
-    dl->AddRect(wMin, wMax, IM_COL32(217, 138, 43, 185), 6.0f, 0, 1.25f);
+    const ImVec2 wMin(w - cardMargin - 560.0f * uiScale, h - cardMargin - cardH);
+    const ImVec2 wMax(w - cardMargin, h - cardMargin);
+    dl->AddRectFilled(wMin, wMax, IM_COL32(16, 20, 28, 208), rounding);
+    dl->AddRect(wMin, wMax, IM_COL32(217, 138, 43, 195), rounding, 0, borderW);
 
-    dl->AddText(ImVec2(wMin.x + 14.0f, wMin.y + 10.0f), IM_COL32(245, 196, 95, 255), wepName.c_str());
+    dl->AddText(displayFont, wepSz, ImVec2(wMin.x + cardPad, wMin.y + 16.0f * uiScale), IM_COL32(245, 196, 95, 255), wepName.c_str());
 
     char ammoBuf[32];
     if ( def._AmmoPool == HalAmmoPool::Infinite )
       std::snprintf(ammoBuf, sizeof(ammoBuf), "INF");
     else
       std::snprintf(ammoBuf, sizeof(ammoBuf), "%d", inv->_Ammo[static_cast<size_t>(def._AmmoPool)]);
-    const float ammoSz = baseSz * 1.35f;
-    const ImVec2 as = font->CalcTextSizeA(ammoSz, 10000.0f, 0.0f, ammoBuf);
-    dl->AddText(font, ammoSz, ImVec2(wMax.x - as.x - 16.0f, wMin.y + 8.0f), IM_COL32(250, 250, 252, 255), ammoBuf);
+    const ImVec2 as = displayFont->CalcTextSizeA(ammoSz, 10000.0f, 0.0f, ammoBuf);
+    dl->AddText(displayFont, ammoSz, ImVec2(wMax.x - as.x - cardPad, wMin.y + 6.0f * uiScale), IM_COL32(250, 250, 252, 255), ammoBuf);
 
     // 5 finite ammo pool bars
+    const float innerW   = ( wMax.x - wMin.x ) - 2.0f * cardPad;
+    const float poolGap  = 10.0f * uiScale;
+    const float poolColW = ( innerW - 4.0f * poolGap ) / 5.0f;
     for ( int p = 1; p <= 5; ++p )
     {
       const HalAmmoPool pool = static_cast<HalAmmoPool>(p);
-      const float x0 = wMin.x + 14.0f + static_cast<float>(p - 1) * 63.0f;
-      const float y0 = wMin.y + 42.0f;
+      const float x0 = wMin.x + cardPad + static_cast<float>(p - 1) * ( poolColW + poolGap );
+      const float y0 = wMin.y + 66.0f * uiScale;
       const int32_t cur = inv->_Ammo[static_cast<size_t>(p)];
       const int32_t mx  = std::max(1, _CombatDb.GetAmmoMax(pool));
       const float frac  = std::clamp(static_cast<float>(cur) / static_cast<float>(mx), 0.0f, 1.0f);
 
       char pBuf[24];
       std::snprintf(pBuf, sizeof(pBuf), "%s %d", HalCombatDatabase::AmmoPoolName(pool), cur);
-      dl->AddText(ImVec2(x0, y0), IM_COL32(190, 200, 215, 255), pBuf);
-      dl->AddRectFilled(ImVec2(x0, y0 + 17.0f), ImVec2(x0 + 56.0f, y0 + 22.0f), IM_COL32(38, 46, 60, 220), 2.0f);
-      dl->AddRectFilled(ImVec2(x0, y0 + 17.0f), ImVec2(x0 + 56.0f * frac, y0 + 22.0f),
-                        ( def._AmmoPool == pool ) ? IM_COL32(245, 175, 55, 255) : IM_COL32(90, 185, 220, 220), 2.0f);
+      dl->AddText(bodyFont, smallSz, ImVec2(x0, y0), IM_COL32(205, 215, 230, 255), pBuf);
+      dl->AddRectFilled(ImVec2(x0, y0 + 27.0f * uiScale), ImVec2(x0 + poolColW, y0 + 36.0f * uiScale), IM_COL32(38, 46, 60, 225), 3.0f * uiScale);
+      dl->AddRectFilled(ImVec2(x0, y0 + 27.0f * uiScale), ImVec2(x0 + poolColW * frac, y0 + 36.0f * uiScale),
+                        ( def._AmmoPool == pool ) ? IM_COL32(245, 175, 55, 255) : IM_COL32(90, 185, 220, 225), 3.0f * uiScale);
     }
 
     // Slot strip [1..6]
+    const float slotGap = 8.0f * uiScale;
+    const float slotW   = ( innerW - 5.0f * slotGap ) / 6.0f;
+    const float slotH   = 32.0f * uiScale;
+    const float slotY   = wMin.y + 116.0f * uiScale;
     for ( int s = 0; s < 6; ++s )
     {
       const HalWeaponId wid = static_cast<HalWeaponId>(s);
       const bool unlocked = ( inv->_UnlockedMask & WeaponBit(wid) ) != 0u;
       const bool active   = ( inv->_PendingWeapon == wid );
-      const float sx = wMin.x + 14.0f + static_cast<float>(s) * 53.0f;
-      const float sy = wMin.y + 74.0f;
+      const float sx = wMin.x + cardPad + static_cast<float>(s) * ( slotW + slotGap );
       char slotBuf[16];
       std::snprintf(slotBuf, sizeof(slotBuf), "%d", s + 1);
-      dl->AddRectFilled(ImVec2(sx, sy), ImVec2(sx + 46.0f, sy + 18.0f),
-                        active ? IM_COL32(217, 138, 43, 235) : ( unlocked ? IM_COL32(36, 46, 62, 220) : IM_COL32(22, 26, 34, 150) ), 3.0f);
-      dl->AddText(ImVec2(sx + 19.0f, sy + 1.0f),
+      dl->AddRectFilled(ImVec2(sx, slotY), ImVec2(sx + slotW, slotY + slotH),
+                        active ? IM_COL32(217, 138, 43, 240) : ( unlocked ? IM_COL32(36, 46, 62, 225) : IM_COL32(22, 26, 34, 160) ), 4.0f * uiScale);
+      const ImVec2 slSz = displayFont->CalcTextSizeA(bodySz, 10000.0f, 0.0f, slotBuf);
+      dl->AddText(displayFont, bodySz, ImVec2(sx + ( slotW - slSz.x ) * 0.5f, slotY + ( slotH - slSz.y ) * 0.5f),
                   unlocked ? IM_COL32(250, 250, 255, 255) : IM_COL32(105, 112, 125, 180), slotBuf);
     }
   }
 
   // Top-center Encounter Banner (Crucible Waves / Victory / Dead)
-  float topY = 18.0f;
+  float topY = 18.0f * uiScale;
   if ( _MapPreset == "crucible" )
   {
     const uint32_t alive = _EnemySys.CountAliveEnemies(_World);
@@ -1301,25 +1385,34 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     {
       std::snprintf(bannerBuf, sizeof(bannerBuf), "ARENA CRUCIBLE  —  Walk to the Obelisk to Begin");
     }
-    const ImVec2 bs = ImGui::CalcTextSize(bannerBuf);
-    const ImVec2 bMin(center.x - bs.x * 0.5f - 18.0f, topY);
-    const ImVec2 bMax(center.x + bs.x * 0.5f + 18.0f, topY + 30.0f);
-    dl->AddRectFilled(bMin, bMax, IM_COL32(16, 20, 28, 210), 6.0f);
-    dl->AddRect(bMin, bMax, bannerCol, 6.0f, 0, 1.35f);
-    dl->AddText(ImVec2(bMin.x + 18.0f, bMin.y + 7.0f), bannerCol, bannerBuf);
-    topY += 38.0f;
+    const ImVec2 bs = displayFont->CalcTextSizeA(bannerSz, 10000.0f, 0.0f, bannerBuf);
+    const float bPadX = 24.0f * uiScale;
+    const float bPadY = 10.0f * uiScale;
+    const ImVec2 bMin(center.x - bs.x * 0.5f - bPadX, topY);
+    const ImVec2 bMax(center.x + bs.x * 0.5f + bPadX, topY + bs.y + 2.0f * bPadY);
+    dl->AddRectFilled(bMin, bMax, IM_COL32(16, 20, 28, 215), rounding);
+    dl->AddRect(bMin, bMax, bannerCol, rounding, 0, borderW);
+    dl->AddText(displayFont, bannerSz, ImVec2(bMin.x + bPadX, bMin.y + bPadY), bannerCol, bannerBuf);
+    topY = bMax.y + 12.0f * uiScale;
   }
 
   // Top-center Station Callout, Pickup Toast & Kiting Track
   if ( !_ActiveStationTitle.empty() )
   {
-    const ImVec2 stMin(center.x - 285.0f, topY);
-    const ImVec2 stMax(center.x + 285.0f, topY + 52.0f);
-    dl->AddRectFilled(stMin, stMax, IM_COL32(16, 20, 28, 205), 6.0f);
-    dl->AddRect(stMin, stMax, IM_COL32(217, 138, 43, 210), 6.0f, 0, 1.25f);
-    dl->AddText(ImVec2(stMin.x + 14.0f, stMin.y + 8.0f), IM_COL32(245, 185, 85, 255), _ActiveStationTitle.c_str());
-    dl->AddText(ImVec2(stMin.x + 14.0f, stMin.y + 28.0f), IM_COL32(226, 232, 240, 255), _ActiveStationHint.c_str());
-    topY += 60.0f;
+    const float titleSz = 28.0f * uiScale;
+    const float hintSz  = 23.0f * uiScale;
+    const float maxStW  = std::max(360.0f * uiScale, w - 120.0f * uiScale);
+    const ImVec2 tSz = displayFont->CalcTextSizeA(titleSz, maxStW, maxStW, _ActiveStationTitle.c_str());
+    const ImVec2 hSz = bodyFont->CalcTextSizeA(hintSz, maxStW, maxStW, _ActiveStationHint.c_str());
+    const float boxW = std::max(tSz.x, hSz.x) + 36.0f * uiScale;
+    const float boxH = tSz.y + hSz.y + 26.0f * uiScale;
+    const ImVec2 stMin(center.x - boxW * 0.5f, topY);
+    const ImVec2 stMax(center.x + boxW * 0.5f, topY + boxH);
+    dl->AddRectFilled(stMin, stMax, IM_COL32(16, 20, 28, 212), rounding);
+    dl->AddRect(stMin, stMax, IM_COL32(217, 138, 43, 215), rounding, 0, borderW);
+    dl->AddText(displayFont, titleSz, ImVec2(stMin.x + 18.0f * uiScale, stMin.y + 9.0f * uiScale), IM_COL32(245, 185, 85, 255), _ActiveStationTitle.c_str(), nullptr, maxStW);
+    dl->AddText(bodyFont, hintSz, ImVec2(stMin.x + 18.0f * uiScale, stMin.y + 15.0f * uiScale + tSz.y), IM_COL32(226, 232, 240, 255), _ActiveStationHint.c_str(), nullptr, maxStW);
+    topY = stMax.y + 12.0f * uiScale;
   }
 
   if ( ( _TotalCheckpoints > 0u ) && ( _LapActive || ( _BestLapSec > 0.0f ) ) )
@@ -1327,21 +1420,24 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     char lapBuf[128];
     std::snprintf(lapBuf, sizeof(lapBuf), "KITE TRACK  CP %u/%u   LAP: %.2fs   BEST: %.2fs",
                   _NextCheckpointIdx, _TotalCheckpoints, _CurrentLapSec, _BestLapSec);
-    const ImVec2 lpMin(center.x - 210.0f, topY);
-    const ImVec2 lpMax(center.x + 210.0f, topY + 28.0f);
-    dl->AddRectFilled(lpMin, lpMax, IM_COL32(16, 28, 22, 205), 6.0f);
-    dl->AddRect(lpMin, lpMax, IM_COL32(36, 201, 122, 210), 6.0f, 0, 1.25f);
-    dl->AddText(ImVec2(lpMin.x + 14.0f, lpMin.y + 7.0f), IM_COL32(130, 245, 175, 255), lapBuf);
-    topY += 36.0f;
+    const float lapSz = 26.0f * uiScale;
+    const ImVec2 ls = displayFont->CalcTextSizeA(lapSz, 10000.0f, 0.0f, lapBuf);
+    const ImVec2 lpMin(center.x - ls.x * 0.5f - 22.0f * uiScale, topY);
+    const ImVec2 lpMax(center.x + ls.x * 0.5f + 22.0f * uiScale, topY + ls.y + 16.0f * uiScale);
+    dl->AddRectFilled(lpMin, lpMax, IM_COL32(16, 28, 22, 212), rounding);
+    dl->AddRect(lpMin, lpMax, IM_COL32(36, 201, 122, 215), rounding, 0, borderW);
+    dl->AddText(displayFont, lapSz, ImVec2(lpMin.x + 22.0f * uiScale, lpMin.y + 8.0f * uiScale), IM_COL32(130, 245, 175, 255), lapBuf);
+    topY = lpMax.y + 12.0f * uiScale;
   }
 
   if ( ( _PickupToastTimer > 0.0f ) && !_PickupToastText.empty() )
   {
-    const ImVec2 ts = ImGui::CalcTextSize(_PickupToastText.c_str());
-    const ImVec2 tMin(center.x - ts.x * 0.5f - 14.0f, topY);
-    const ImVec2 tMax(center.x + ts.x * 0.5f + 14.0f, topY + 26.0f);
-    dl->AddRectFilled(tMin, tMax, IM_COL32(20, 34, 42, 210), 5.0f);
-    dl->AddText(ImVec2(tMin.x + 14.0f, tMin.y + 5.0f), IM_COL32(140, 235, 255, 255), _PickupToastText.c_str());
+    const float toastSz = 28.0f * uiScale;
+    const ImVec2 ts = displayFont->CalcTextSizeA(toastSz, 10000.0f, 0.0f, _PickupToastText.c_str());
+    const ImVec2 tMin(center.x - ts.x * 0.5f - 20.0f * uiScale, topY);
+    const ImVec2 tMax(center.x + ts.x * 0.5f + 20.0f * uiScale, topY + ts.y + 14.0f * uiScale);
+    dl->AddRectFilled(tMin, tMax, IM_COL32(20, 34, 42, 218), 6.0f * uiScale);
+    dl->AddText(displayFont, toastSz, ImVec2(tMin.x + 20.0f * uiScale, tMin.y + 7.0f * uiScale), IM_COL32(140, 235, 255, 255), _PickupToastText.c_str());
   }
 
   // Bottom-center Hal Voice Subtitle Banner
@@ -1349,58 +1445,69 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   if ( !subtitle.empty() )
   {
     const std::string fullLine = "HAL: \"" + subtitle + "\"";
-    const float maxTextW = std::max(260.0f, w - 740.0f);
-    const ImVec2 ts = font->CalcTextSizeA(baseSz, maxTextW, maxTextW, fullLine.c_str());
-    const float boxW = ts.x + 32.0f;
-    const float boxH = ts.y + 18.0f;
-    const ImVec2 sMin(center.x - boxW * 0.5f, h - 134.0f - boxH);
-    const ImVec2 sMax(center.x + boxW * 0.5f, h - 134.0f);
-    dl->AddRectFilled(sMin, sMax, IM_COL32(12, 16, 24, 222), 6.0f);
-    dl->AddRect(sMin, sMax, IM_COL32(245, 175, 55, 210), 6.0f, 0, 1.35f);
-    dl->AddText(font, baseSz, ImVec2(sMin.x + 16.0f, sMin.y + 9.0f), IM_COL32(250, 238, 200, 255), fullLine.c_str(), nullptr, maxTextW);
+    const float maxTextW = std::max(360.0f * uiScale, w - 220.0f * uiScale);
+    const ImVec2 ts = bodyFont->CalcTextSizeA(subSz, maxTextW, maxTextW, fullLine.c_str());
+    const float boxW = ts.x + 42.0f * uiScale;
+    const float boxH = ts.y + 24.0f * uiScale;
+    const float bottomY = h - cardMargin - cardH - 18.0f * uiScale;
+    const ImVec2 sMin(center.x - boxW * 0.5f, bottomY - boxH);
+    const ImVec2 sMax(center.x + boxW * 0.5f, bottomY);
+    dl->AddRectFilled(sMin, sMax, IM_COL32(12, 16, 24, 228), rounding);
+    dl->AddRect(sMin, sMax, IM_COL32(245, 175, 55, 215), rounding, 0, borderW);
+    dl->AddText(bodyFont, subSz, ImVec2(sMin.x + 21.0f * uiScale, sMin.y + 12.0f * uiScale), IM_COL32(250, 238, 200, 255), fullLine.c_str(), nullptr, maxTextW);
   }
 }
 
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
   const ImGuiViewport * mainVp = ImGui::GetMainViewport();
+  const ImVec2 vpSize = ( mainVp && ( mainVp->Size.x > 0.0f ) && ( mainVp->Size.y > 0.0f ) )
+    ? mainVp->Size
+    : ImGui::GetIO().DisplaySize;
   const ImVec2 center = mainVp
     ? mainVp->GetCenter()
-    : ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
+    : ImVec2(vpSize.x * 0.5f, vpSize.y * 0.5f);
+  const float resScale  = std::clamp(std::min(vpSize.x / 1280.0f, vpSize.y / 720.0f), 0.90f, 2.0f);
+  const float menuScale = ( GetHudFontScaleFactor(_HudFontPreset) * 0.5f ) * resScale;
+  const float btnH      = 42.0f * menuScale;
+
+  if ( _HudBodyFont )
+    ImGui::PushFont(_HudBodyFont, 24.0f * menuScale);
+
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(340.0f, 455.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(540.0f * menuScale, 720.0f * menuScale), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
     ImGui::TextUnformatted("Humorless Hal — Phase 1 Greybox");
     ImGui::Separator();
-    if ( ImGui::Button("Resume", ImVec2(-1.0f, 32.0f)) )
+    if ( ImGui::Button("Resume", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
-    if ( ImGui::Button("Respawn (R)", ImVec2(-1.0f, 32.0f)) )
+    if ( ImGui::Button("Respawn (R)", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       RespawnAtDefaultSpawn();
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
-    if ( ImGui::Button("Map: Greybox_01_MovementGym", ImVec2(-1.0f, 30.0f)) )
+    if ( ImGui::Button("Map: Greybox_01_MovementGym", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("gym");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
-    if ( ImGui::Button("Map: Greybox_02_FiringRange", ImVec2(-1.0f, 30.0f)) )
+    if ( ImGui::Button("Map: Greybox_02_FiringRange", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("range");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
-    if ( ImGui::Button("Map: Greybox_03_ArenaCrucible", ImVec2(-1.0f, 30.0f)) )
+    if ( ImGui::Button("Map: Greybox_03_ArenaCrucible", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       SwitchMapPreset("crucible");
@@ -1408,7 +1515,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       UpdateCursorCapture(ioContext);
     }
 #if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
-    if ( ImGui::Button("Open Dev Editor (F1)", ImVec2(-1.0f, 32.0f)) )
+    if ( ImGui::Button("Open Dev Editor (F1)", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       _Paused = false;
@@ -1434,10 +1541,37 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     if ( ImGui::Checkbox("Mute Audio", &muted) )
       _Audio.SetMuted(muted);
     ImGui::Separator();
-    if ( ImGui::Button("Quit", ImVec2(-1.0f, 32.0f)) )
+    ImGui::TextUnformatted("Font Size");
+    static const char * kFontLabels[3] = { "Small", "Standard", "Large" };
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float presetBtnW = ( availW - 2.0f * spacing ) / 3.0f;
+    for ( int32_t i = 0; i < 3; ++i )
+    {
+      if ( i > 0 )
+        ImGui::SameLine();
+      const bool selected = ( _HudFontPreset == i );
+      if ( selected )
+      {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.54f, 0.17f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.93f, 0.62f, 0.24f, 1.00f));
+      }
+      if ( ImGui::Button(kFontLabels[i], ImVec2(presetBtnW, btnH * 0.85f)) )
+      {
+        _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
+        _HudFontPreset = i;
+      }
+      if ( selected )
+        ImGui::PopStyleColor(2);
+    }
+    ImGui::Separator();
+    if ( ImGui::Button("Quit", ImVec2(-1.0f, btnH)) )
       ioContext._ShouldQuit = true;
   }
   ImGui::End();
+
+  if ( _HudBodyFont )
+    ImGui::PopFont();
 }
 
 void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )

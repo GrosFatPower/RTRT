@@ -452,6 +452,27 @@
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
       "notes": "Flow vawm5eeW2DOyOWufh8br, Generation JsCVBbegcI8JcmXtbSn4, Voice bUIk5f5Psl7xDfeYppSR: TIMBER! Scratch one giant tin god! Who's next?!"
+    },
+    {
+      "path": "UI/HalDisplayFont.ttf",
+      "author": "The Chakra Petch Project Authors (Katatrad Aksorn Co.,Ltd.)",
+      "license": "OFL-1.1",
+      "provenance": "https://github.com/google/fonts/tree/main/ofl/chakrapetch (ChakraPetch-Bold.ttf)",
+      "notes": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git). 725 glyphs, full ASCII + French accents + oe/OE + guillemets; OS/2 fsType 0x0000."
+    },
+    {
+      "path": "UI/HalBodyFont.ttf",
+      "author": "The Chakra Petch Project Authors (Katatrad Aksorn Co.,Ltd.)",
+      "license": "OFL-1.1",
+      "provenance": "https://github.com/google/fonts/tree/main/ofl/chakrapetch (ChakraPetch-SemiBold.ttf)",
+      "notes": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git). Paired SemiBold weight for HUD labels, subtitles, menus, and H.A.L.-TAC Codex."
+    },
+    {
+      "path": "UI/HalDisplayFont_OFL.txt",
+      "author": "The Chakra Petch Project Authors (SIL Open Font License 1.1)",
+      "license": "OFL-1.1",
+      "provenance": "https://github.com/google/fonts/raw/main/ofl/chakrapetch/OFL.txt",
+      "notes": "Bundled copyright notice and SIL OFL-1.1 license text accompanying HalDisplayFont.ttf and HalBodyFont.ttf."
     }
   ]
 }
