@@ -865,6 +865,27 @@
       "license": "CC-BY-4.0",
       "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
       "notes": "24 banner/trim detail meshes (Detalles_Extra). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Vfx/Sprites_SmokeSparkRing.png",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally synthesized 1024x1024 32bpp RGBA 2x2 particle atlas (smoke puff, spark streak, shockwave ring, starburst core).",
+      "notes": "Clean alpha-channel particle atlas for ParticleSystem billboards & velocity-stretched sparks."
+    },
+    {
+      "path": "Vfx/Decal_BulletHole.png",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally synthesized 512x512 32bpp RGBA chipped-sandstone bullet impact decal.",
+      "notes": "Recessed cavity, top-lit sandstone spall rim, hairline cracks, and soft dust halo for DecalSystem."
+    },
+    {
+      "path": "Vfx/Decal_ScorchCrater.png",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally synthesized 512x512 32bpp RGBA radial soot explosion scorch crater decal.",
+      "notes": "Domain-warped radial blast soot and warm ash rim for DecalSystem rocket/Zealot blast marks."
     }
   ]
 }
