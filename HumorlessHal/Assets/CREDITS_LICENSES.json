@@ -886,6 +886,27 @@
       "license": "CC0-1.0",
       "provenance": "Procedurally synthesized 512x512 32bpp RGBA radial soot explosion scorch crater decal.",
       "notes": "Domain-warped radial blast soot and warm ash rim for DecalSystem rocket/Zealot blast marks."
+    },
+    {
+      "path": "Pickups/Pickup_HealthPack_Kit.glb",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally modeled in Blender 5.3 with clean low-poly PBR & emissive materials.",
+      "notes": "5 health pickup modules: Health_VitalityPill, Health_FieldStim, Health_Medkit, Health_LargeFieldKit, Health_AnkhHeart (133.1 KB, 304-568 tris each)."
+    },
+    {
+      "path": "Pickups/Pickup_Armor_Kit.glb",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally modeled in Blender 5.3 with clean low-poly PBR & emissive materials.",
+      "notes": "5 sculpted armor pickup modules: Armor_ScarabShard, Armor_LightVest, Armor_HeavyPlate, Armor_PharaonicAegis, Armor_TitanCarapace (239.0 KB, 648-980 tris each)."
+    },
+    {
+      "path": "Pickups/Pickup_Ammo_Kit.glb",
+      "author": "Humorless Hal Project",
+      "license": "CC0-1.0",
+      "provenance": "Procedurally modeled in Blender 5.3 with clean low-poly PBR & emissive materials.",
+      "notes": "5 ammo pickup modules: Ammo_ShellBox, Ammo_BulletBelt, Ammo_RocketPack, Ammo_GrenadePack, Ammo_EnergyBattery (165.5 KB, 284-780 tris each)."
     }
   ]
 }
