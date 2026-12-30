@@ -473,6 +473,20 @@
       "license": "OFL-1.1",
       "provenance": "https://github.com/google/fonts/raw/main/ofl/chakrapetch/OFL.txt",
       "notes": "Bundled copyright notice and SIL OFL-1.1 license text accompanying HalDisplayFont.ttf and HalBodyFont.ttf."
+    },
+    {
+      "path": "UI/LevelCard_Colonnade.png",
+      "author": "ElevenLabs Creative / GPT Image 2.6 (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs Creative (GPT Image 2.6)",
+      "notes": "3840x2160 (4K 16:9) semi-realistic 3D-painted AAA box-art splash card for Level 1 (Colonnade), cleanroom IP."
+    },
+    {
+      "path": "UI/HumorlessHal_Logo.png",
+      "author": "OpenAI ChatGPT / GPT Image (Humorless Hal Project)",
+      "license": "OpenAI-Commercial",
+      "provenance": "Generated via ChatGPT",
+      "notes": "2304x1728 RGBA transparent PNG official game title logo ('HUMORLESS HAL' with crosshair reticle and ink splatter)."
     }
   ]
 }
