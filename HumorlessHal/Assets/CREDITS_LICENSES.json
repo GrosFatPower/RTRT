@@ -767,6 +767,104 @@
       "license": "CC-BY-4.0",
       "provenance": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5 (converted from glTF to embedded GLB; removed leftover Viewer_Cube__0 mesh and material)",
       "notes": "Title: 'RPG-7 Animations'. 55,956 tris, 166 joints, 2K weapon PBR + 1K mannequin arms (bc/nrm), 14 clips (MC_RPG7_*). Attribution: This work is based on 'RPG-7 Animations' by TheParaziT licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Desert/Desert_Cliff.glb",
+      "author": "Talha Riaz (https://sketchfab.com/triaz686)",
+      "license": "CC-BY-4.0",
+      "provenance": "Converted from Sketchfab CC-BY-4.0 low_poly_desert_cliff into embedded GLB with unique texture names.",
+      "notes": "1 mesh, 1 full-PBR material, 37,596 tris, 36.75 MB. Horizon desert rock mesa backdrop. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Colonnade/Colonnade_Floor.glb",
+      "author": "Nicolai Kilstrup (https://sketchfab.com/nkilstrup)",
+      "license": "CC-BY-4.0",
+      "provenance": "Converted from Sketchfab CC-BY-4.0 pack desert_fortress_floor into embedded GLB with unique texture names.",
+      "notes": "8 modular floor/platform/rail/stair/portal meshes, 8 full-PBR materials, 36,578 tris. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Colonnade/Colonnade_Walls.glb",
+      "author": "Nicolai Kilstrup (https://sketchfab.com/nkilstrup)",
+      "license": "CC-BY-4.0",
+      "provenance": "Converted from Sketchfab CC-BY-4.0 pack desert_fortress_walls into embedded GLB with unique texture names.",
+      "notes": "9 modular wall/angled wall/wall block meshes, 9 full-PBR materials, 71,297 tris. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Colonnade/Colonnade_Gates.glb",
+      "author": "Nicolai Kilstrup (https://sketchfab.com/nkilstrup)",
+      "license": "CC-BY-4.0",
+      "provenance": "Converted from Sketchfab CC-BY-4.0 pack desert_fortress_gates into embedded GLB with unique texture names.",
+      "notes": "6 modular gate/portal/balcony/leaf-ring meshes, 6 full-PBR materials, 126,301 tris. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Colonnade/Colonnade_Walkways.glb",
+      "author": "Nicolai Kilstrup (https://sketchfab.com/nkilstrup)",
+      "license": "CC-BY-4.0",
+      "provenance": "Converted from Sketchfab CC-BY-4.0 pack desert_fortress_walkways into embedded GLB with unique texture names.",
+      "notes": "7 modular walkway/stair/support meshes, 7 full-PBR materials, 47,156 tris. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_Columns.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "144 column meshes (Columnas). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_PharaohStatues.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "12 pharaoh statue meshes (Escultura_Faraon). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_Pylons.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "9 pylon/entrance gate meshes (Sala_Pilonos). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_CourtyardWalls.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "21 courtyard wall meshes (Sala_Muralla). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_HypostyleHall.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "6 hypostyle hall/door meshes (Sala_Hipostila). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_Sanctuary.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "6 sanctuary meshes (Sala_Santuario). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_FloorsAndStairs.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "5 floor/stair meshes (Suelo). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_Vases.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "5 vase prop meshes (Jarrones). Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Environments/Temple/Temple_Details.glb",
+      "author": "CG BANG! (https://sketchfab.com/CGbang)",
+      "license": "CC-BY-4.0",
+      "provenance": "Decomposed from Sketchfab CC-BY-4.0 pack egyptian_temple(1) by architectural material group into embedded GLB with unique texture names.",
+      "notes": "24 banner/trim detail meshes (Detalles_Extra). Licensed under CC-BY-4.0."
     }
   ]
 }
