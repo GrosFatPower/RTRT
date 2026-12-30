@@ -1,6 +1,8 @@
 #include "VulkanRenderLabApp.h"
 
+#include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Assets/Loader.h>
+#include <RTRT/Assets/Vfs.h>
 #include <RTRT/Gpu/CommandList.h>
 #include <RTRT/Gpu/Device.h>
 #include <RTRT/Gpu/Swapchain.h>
@@ -13,6 +15,7 @@
 #include "Scene.h"
 #include "SoftwareRasterizer.h"
 #include "Util.h"
+#include "stb_image.h"
 #include "stb_image_write.h"
 
 #include "imgui.h"
@@ -152,6 +155,7 @@ int VulkanRenderLabApp::OnInit( Framework::AppContext & ioContext )
   }
 
   ioContext.ReportInitProgress(0.87f, "Scanning scenes & environment maps...");
+  _MatPreviewRootDir = PathUtils::GetRepoPath("HumorlessHal/Assets/Environments/Materials");
   DiscoverScenes();
   Framework::EditorPanels::DiscoverEnvMaps(_BgState);
 
@@ -219,13 +223,46 @@ void VulkanRenderLabApp::DiscoverScenes()
   _SceneNames.clear();
   _CurrentSceneIdx = -1;
 
+  std::vector<std::string> rawFiles;
   std::vector<std::string> rawNames;
-  Util::RetrieveSceneFiles(PathUtils::GetAssetPath(""), _SceneFiles, &rawNames);
+  const std::string assetDir = PathUtils::GetAssetPath("");
+  Util::RetrieveSceneFiles(assetDir, rawFiles, &rawNames);
 
-  for ( size_t i = 0; i < rawNames.size(); ++i )
+  std::vector<std::pair<std::string, std::string>> entries;
+  entries.reserve(rawNames.size());
+  for ( size_t i = 0u; i < rawNames.size() && i < rawFiles.size(); ++i )
+    entries.emplace_back(rawNames[i], rawFiles[i]);
+
+  std::error_code ec;
+  if ( std::filesystem::exists(assetDir, ec) && std::filesystem::is_directory(assetDir, ec) )
   {
-    _SceneNames.push_back(rawNames[i]);
-    if ( rawNames[i] == "TexturedBox.scene" )
+    for ( const auto & de : std::filesystem::directory_iterator(assetDir, ec) )
+    {
+      if ( !de.is_regular_file(ec) )
+        continue;
+      const std::string fname = de.path().filename().string();
+      std::string lower = fname;
+      std::transform(lower.begin(), lower.end(), lower.begin(), []( unsigned char c ) { return static_cast<char>(std::tolower(c)); });
+      constexpr const char * kSuffix = ".world.json";
+      constexpr size_t kSuffixLen = 11u;
+      if ( ( lower.size() >= kSuffixLen ) && ( lower.compare(lower.size() - kSuffixLen, kSuffixLen, kSuffix) == 0 ) )
+        entries.emplace_back(fname, de.path().string());
+    }
+  }
+
+  std::sort(entries.begin(), entries.end(), []( const auto & iA, const auto & iB ) {
+    std::string a = iA.first;
+    std::string b = iB.first;
+    std::transform(a.begin(), a.end(), a.begin(), []( unsigned char c ) { return static_cast<char>(std::tolower(c)); });
+    std::transform(b.begin(), b.end(), b.begin(), []( unsigned char c ) { return static_cast<char>(std::tolower(c)); });
+    return a < b;
+  });
+
+  for ( size_t i = 0u; i < entries.size(); ++i )
+  {
+    _SceneNames.push_back(entries[i].first);
+    _SceneFiles.push_back(entries[i].second);
+    if ( entries[i].first == "TexturedBox.scene" )
       _CurrentSceneIdx = static_cast<int>(i);
   }
 
@@ -260,6 +297,8 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _PathTracer.ResetAccumulation();
   _OidnTriggeredAtCap = false;
   _PrevViewProjValid  = false;
+  _MatPreviewActive   = false;
+  _MatPreviewEntities.clear();
 
   if ( _GpuScene.IsInitialized() )
     _GpuScene.ClearScene();
@@ -299,6 +338,7 @@ bool VulkanRenderLabApp::LoadSceneByPath( const std::string & iPath )
   _BgState._CurrentEnvMapPath.clear();
   if ( !_Assets.EnvMapHandles().empty() )
   {
+    _BgState._EnableSkybox = true;
     if ( const Assets::EnvMap * env = _Assets.GetEnvMap(_Assets.EnvMapHandles().back()) )
     {
       _BgState._CurrentEnvMapPath = env->_Name;
@@ -392,6 +432,552 @@ bool VulkanRenderLabApp::LoadEnvMapByPath( const std::string & iPath )
   _OidnTriggeredAtCap = false;
   _StatusMessage      = "Loaded HDR: " + _BgState._CurrentEnvMapPath;
   return true;
+}
+
+// ----------------------------------------------------------------------------
+// PBR Material Preview (Sphere) & Folder Drag-and-Drop
+// ----------------------------------------------------------------------------
+
+namespace
+{
+
+std::string ToLowerAscii( std::string iStr )
+{
+  std::transform(iStr.begin(), iStr.end(), iStr.begin(), []( unsigned char c ) { return static_cast<char>(std::tolower(c)); });
+  return iStr;
+}
+
+bool ScanSinglePbrMaterialFolder( const std::filesystem::path & iDir, VulkanRenderLabApp::PbrMaterialFolderEntry & oEntry )
+{
+  std::error_code ec;
+  if ( !std::filesystem::exists(iDir, ec) || !std::filesystem::is_directory(iDir, ec) )
+    return false;
+
+  oEntry = VulkanRenderLabApp::PbrMaterialFolderEntry{};
+  oEntry._Name       = iDir.filename().string();
+  oEntry._FolderPath = iDir.string();
+
+  for ( const auto & de : std::filesystem::directory_iterator(iDir, ec) )
+  {
+    if ( !de.is_regular_file(ec) )
+      continue;
+    const std::string ext = ToLowerAscii(de.path().extension().string());
+    if ( ( ext != ".png" ) && ( ext != ".jpg" ) && ( ext != ".jpeg" ) && ( ext != ".tga" ) )
+      continue;
+    const std::string stem = ToLowerAscii(de.path().stem().string());
+    if ( ( stem == "albedo" ) || ( stem == "basecolor" ) || ( stem == "base_color" ) || ( stem == "diffuse" ) )
+      oEntry._AlbedoPath = de.path().string();
+    else if ( ( stem == "normal" ) || ( stem == "normalgl" ) || ( stem == "normal_gl" ) || ( stem == "nrm" ) )
+      oEntry._NormalPath = de.path().string();
+    else if ( ( stem == "orm" ) || ( stem == "arm" ) || ( stem == "metallicroughness" ) || ( stem == "metalrough" ) )
+      oEntry._OrmPath = de.path().string();
+  }
+
+  return !oEntry._AlbedoPath.empty();
+}
+
+Core::TextureHandle LoadPreviewTextureFromDisk( Assets::Registry & ioAssets, const std::string & iPath )
+{
+  if ( iPath.empty() )
+    return Core::TextureHandle::Invalid();
+  if ( const Core::TextureHandle existing = ioAssets.FindTexture(iPath); existing.IsValid() )
+    return existing;
+
+  std::vector<uint8_t> rawBytes;
+  if ( !Assets::Vfs::Get().ReadBytes(iPath, rawBytes) || rawBytes.empty() )
+    return Core::TextureHandle::Invalid();
+
+  int w = 0;
+  int h = 0;
+  int c = 0;
+  unsigned char * pixels = stbi_load_from_memory(rawBytes.data(), static_cast<int>(rawBytes.size()), &w, &h, &c, 4);
+  if ( !pixels )
+    return Core::TextureHandle::Invalid();
+
+  Assets::Texture tex;
+  tex._Name       = std::filesystem::path(iPath).parent_path().filename().string() + "/" + std::filesystem::path(iPath).filename().string();
+  tex._SourcePath = iPath;
+  tex._Width      = w;
+  tex._Height     = h;
+  tex._Channels   = 4;
+  tex._IsFloat    = false;
+  tex._PixelsU8.assign(pixels, pixels + ( static_cast<size_t>(w) * static_cast<size_t>(h) * 4u ));
+  stbi_image_free(pixels);
+
+  return ioAssets.AddTexture(std::move(tex), iPath);
+}
+
+} // namespace
+
+void VulkanRenderLabApp::DiscoverPbrMaterialFolders( const std::string & iRootDir )
+{
+  _MatPreviewFolders.clear();
+  if ( iRootDir.empty() )
+    return;
+
+  std::error_code ec;
+  const std::filesystem::path root(iRootDir);
+  if ( !std::filesystem::exists(root, ec) || !std::filesystem::is_directory(root, ec) )
+    return;
+
+  PbrMaterialFolderEntry single;
+  if ( ScanSinglePbrMaterialFolder(root, single) )
+  {
+    _MatPreviewRootDir = root.string();
+    _MatPreviewFolders.push_back(std::move(single));
+    _MatPreviewHeroIdx = 0;
+    return;
+  }
+
+  for ( const auto & de : std::filesystem::directory_iterator(root, ec) )
+  {
+    if ( !de.is_directory(ec) )
+      continue;
+    PbrMaterialFolderEntry entry;
+    if ( ScanSinglePbrMaterialFolder(de.path(), entry) )
+      _MatPreviewFolders.push_back(std::move(entry));
+  }
+
+  std::sort(_MatPreviewFolders.begin(), _MatPreviewFolders.end(), []( const auto & iA, const auto & iB ) {
+    return ToLowerAscii(iA._Name) < ToLowerAscii(iB._Name);
+  });
+
+  if ( !_MatPreviewFolders.empty() )
+  {
+    _MatPreviewRootDir = root.string();
+    _MatPreviewHeroIdx = std::clamp(_MatPreviewHeroIdx, 0, static_cast<int>(_MatPreviewFolders.size()) - 1);
+  }
+}
+
+bool VulkanRenderLabApp::BuildPbrMaterialPreviewScene( MaterialPreviewLayout iLayout, int iHeroIndex )
+{
+  if ( _MatPreviewFolders.empty() )
+    DiscoverPbrMaterialFolders(_MatPreviewRootDir);
+  if ( _MatPreviewFolders.empty() )
+  {
+    _StatusMessage = "No PBR material folders found in: " + _MatPreviewRootDir;
+    return false;
+  }
+
+  _MatPreviewLayout  = iLayout;
+  _MatPreviewHeroIdx = std::clamp(iHeroIndex, 0, static_cast<int>(_MatPreviewFolders.size()) - 1);
+
+  _PathTracer.ResetAccumulation();
+  _OidnTriggeredAtCap = false;
+  _PrevViewProjValid  = false;
+
+  if ( _GpuScene.IsInitialized() )
+    _GpuScene.ClearScene();
+
+  _World.Clear();
+  _Assets.Clear();
+  _Extractor.ResetLegacyMapping();
+  _EditorWorkspace.SceneEd().SetSelectedEntity(Core::EntityHandle::Invalid());
+  _EditorWorkspace.LodEd().OnSceneLoaded();
+  _LmbPickArmed = false;
+
+  if ( _SoftRasterizer )
+  {
+    _SoftRasterizer->Done();
+    _SoftRasterizer.reset();
+  }
+  _SoftScene.reset();
+  _SoftExtractor.ResetLegacyMapping();
+  _SoftSceneDirty = true;
+
+  _MatPreviewEntities.clear();
+  _CurrentSceneIdx = -1;
+
+  // Load HDR environment map for PBR reflections & IBL
+  std::string envPath = PathUtils::GetAssetPath("HDR/alps_field_2k.hdr");
+  std::error_code ec;
+  if ( !std::filesystem::exists(envPath, ec) && !_BgState._EnvMapFiles.empty() )
+  {
+    const int idx = std::clamp(_BgState._CurrentEnvMapIdx, 0, static_cast<int>(_BgState._EnvMapFiles.size()) - 1);
+    envPath = _BgState._EnvMapFiles[static_cast<size_t>(idx)];
+  }
+  if ( std::filesystem::exists(envPath, ec) )
+    LoadEnvMapByPath(envPath);
+
+  const Core::MeshHandle sphereMesh = Assets::GreyboxPrimitives::GetOrCreateSphere(
+    _Assets,
+    _MatPreviewRadius,
+    _MatPreviewSlices,
+    _MatPreviewStacks,
+    _MatPreviewUvScale);
+
+  for ( PbrMaterialFolderEntry & entry : _MatPreviewFolders )
+  {
+    const Core::TextureHandle albedoTex = LoadPreviewTextureFromDisk(_Assets, entry._AlbedoPath);
+    const Core::TextureHandle normalTex = LoadPreviewTextureFromDisk(_Assets, entry._NormalPath);
+    const Core::TextureHandle ormTex    = LoadPreviewTextureFromDisk(_Assets, entry._OrmPath);
+
+    Assets::Material mat;
+    mat._Name                 = entry._Name;
+    mat._Albedo               = Vec3(1.0f);
+    mat._Metallic             = ormTex.IsValid() ? 1.0f : 0.0f;
+    mat._Roughness            = ormTex.IsValid() ? 1.0f : 0.5f;
+    mat._Reflectance          = 0.5f;
+    mat._IOR                  = 1.5f;
+    mat._BaseColorTex         = albedoTex;
+    mat._NormalMapTex         = normalTex;
+    mat._MetallicRoughnessTex = ormTex;
+    mat._UseOrmOcclusion      = _MatPreviewUseOrmAo && ormTex.IsValid();
+    mat._OcclusionStrength    = _MatPreviewAoStrength;
+    entry._MatHandle          = _Assets.AddMaterial(std::move(mat), entry._Name);
+  }
+
+  if ( iLayout == MaterialPreviewLayout::HeroSphere )
+  {
+    const PbrMaterialFolderEntry & hero = _MatPreviewFolders[static_cast<size_t>(_MatPreviewHeroIdx)];
+    const Core::EntityHandle ent = _World.CreateEntity(hero._Name);
+    World::RenderableComponent rend;
+    rend._Mesh           = sphereMesh;
+    rend._Material       = hero._MatHandle;
+    rend._Visible        = true;
+    rend._CastShadow     = true;
+    rend._ReceivesDecals = true;
+    _World.AddRenderable(ent, rend);
+    _MatPreviewEntities.push_back(ent);
+    _EditorWorkspace.SceneEd().SetSelectedEntity(ent);
+
+    const Core::EntityHandle key = _World.CreateEntity("PreviewKeyLight");
+    _World.GetTransform(key)->_LocalPos = Vec3(3.0f, 4.0f, 4.5f);
+    _World.MarkTransformDirty(key);
+    World::LightComponent lc;
+    lc._Type       = LightType::SphereLight;
+    lc._Emission   = Vec3(1.0f, 0.97f, 0.92f);
+    lc._Intensity  = 65.0f;
+    lc._Radius     = 0.35f;
+    lc._CastShadow = true;
+    _World.AddLight(key, lc);
+
+    const Core::EntityHandle camEnt = _World.CreateEntity("MainCamera");
+    _World.GetTransform(camEnt)->_LocalPos = Vec3(0.0f, 0.0f, 2.8f);
+    _World.MarkTransformDirty(camEnt);
+    World::CameraComponent cc;
+    cc._FovY          = 45.0f;
+    cc._Near          = 0.05f;
+    cc._Far           = 100.0f;
+    cc._OrbitDistance = 2.8f;
+    cc._Active        = true;
+    _World.AddCamera(camEnt, cc);
+  }
+  else
+  {
+    const int count    = static_cast<int>(_MatPreviewFolders.size());
+    const int cols     = std::min(count, 3);
+    const int rows     = ( count + cols - 1 ) / cols;
+    const float spaceX = 2.4f;
+    const float spaceY = 2.3f;
+    const float startX = -0.5f * spaceX * static_cast<float>(cols - 1);
+    const float startY =  0.5f * spaceY * static_cast<float>(rows - 1);
+
+    for ( int i = 0; i < count; ++i )
+    {
+      const int col = i % cols;
+      const int row = i / cols;
+      const PbrMaterialFolderEntry & entry = _MatPreviewFolders[static_cast<size_t>(i)];
+
+      const Core::EntityHandle ent = _World.CreateEntity(entry._Name);
+      _World.GetTransform(ent)->_LocalPos = Vec3(
+        startX + static_cast<float>(col) * spaceX,
+        startY - static_cast<float>(row) * spaceY,
+        0.0f);
+      _World.MarkTransformDirty(ent);
+
+      World::RenderableComponent rend;
+      rend._Mesh           = sphereMesh;
+      rend._Material       = entry._MatHandle;
+      rend._Visible        = true;
+      rend._CastShadow     = true;
+      rend._ReceivesDecals = true;
+      _World.AddRenderable(ent, rend);
+      _MatPreviewEntities.push_back(ent);
+    }
+
+    const float halfSpanY = 0.5f * spaceY * static_cast<float>(rows - 1) + _MatPreviewRadius;
+    const float camDist   = std::max(5.5f, halfSpanY / std::tan(glm::radians(27.0f)) * 1.15f);
+
+    const Core::EntityHandle key = _World.CreateEntity("PreviewKeyLight");
+    _World.GetTransform(key)->_LocalPos = Vec3(6.0f, 8.0f, camDist * 0.9f);
+    _World.MarkTransformDirty(key);
+    World::LightComponent lc;
+    lc._Type       = LightType::SphereLight;
+    lc._Emission   = Vec3(1.0f, 0.97f, 0.92f);
+    lc._Intensity  = 220.0f;
+    lc._Radius     = 0.6f;
+    lc._CastShadow = true;
+    _World.AddLight(key, lc);
+
+    const Core::EntityHandle camEnt = _World.CreateEntity("MainCamera");
+    _World.GetTransform(camEnt)->_LocalPos = Vec3(0.0f, 0.0f, camDist);
+    _World.MarkTransformDirty(camEnt);
+    World::CameraComponent cc;
+    cc._FovY          = 54.0f;
+    cc._Near          = 0.1f;
+    cc._Far           = 200.0f;
+    cc._OrbitDistance = camDist;
+    cc._Active        = true;
+    _World.AddCamera(camEnt, cc);
+  }
+
+  _World.UpdateTransformHierarchy();
+  SyncLoadedCameraAndLights();
+  _World.UpdateTransformHierarchy();
+  _World.SnapshotPreviousTransforms();
+
+  Render::FramePacket pkt;
+  _Extractor.Extract(_World, _Assets, pkt);
+  _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
+  _Accel.Build(_GpuScene, nullptr, true);
+
+  _Exposure           = 1.5f;
+  _ToneMapping        = true;
+  _MatPreviewActive   = true;
+  _NeedFullAccelBuild = false;
+  _NeedTlasUpdate     = false;
+  _EditorWorkspace.CaptureBaseline(_World, _Assets);
+
+  if ( iLayout == MaterialPreviewLayout::HeroSphere )
+    _StatusMessage = "Material Preview: " + _MatPreviewFolders[static_cast<size_t>(_MatPreviewHeroIdx)]._Name;
+  else
+    _StatusMessage = "Material Preview Grid: " + std::to_string(_MatPreviewFolders.size()) + " materials";
+
+  return true;
+}
+
+bool VulkanRenderLabApp::TryHandleDroppedPbrFolder( const std::string & iDroppedPath )
+{
+  std::error_code ec;
+  const std::filesystem::path p(iDroppedPath);
+  if ( !std::filesystem::exists(p, ec) )
+    return false;
+
+  if ( std::filesystem::is_directory(p, ec) )
+  {
+    PbrMaterialFolderEntry single;
+    if ( ScanSinglePbrMaterialFolder(p, single) )
+    {
+      DiscoverPbrMaterialFolders(p.string());
+      _ShowMaterialPreviewPanel = true;
+      return BuildPbrMaterialPreviewScene(MaterialPreviewLayout::HeroSphere, 0);
+    }
+
+    DiscoverPbrMaterialFolders(p.string());
+    if ( !_MatPreviewFolders.empty() )
+    {
+      _ShowMaterialPreviewPanel = true;
+      return BuildPbrMaterialPreviewScene(MaterialPreviewLayout::GalleryGrid, 0);
+    }
+    return false;
+  }
+
+  const std::string ext = ToLowerAscii(p.extension().string());
+  if ( ( ext == ".png" ) || ( ext == ".jpg" ) || ( ext == ".jpeg" ) || ( ext == ".tga" ) )
+  {
+    PbrMaterialFolderEntry single;
+    if ( ScanSinglePbrMaterialFolder(p.parent_path(), single) )
+    {
+      DiscoverPbrMaterialFolders(p.parent_path().string());
+      _ShowMaterialPreviewPanel = true;
+      return BuildPbrMaterialPreviewScene(MaterialPreviewLayout::HeroSphere, 0);
+    }
+  }
+
+  return false;
+}
+
+void VulkanRenderLabApp::RefreshMaterialPreviewSphereMesh()
+{
+  if ( !_MatPreviewActive || _MatPreviewEntities.empty() )
+    return;
+
+  const Core::MeshHandle sphereMesh = Assets::GreyboxPrimitives::GetOrCreateSphere(
+    _Assets,
+    _MatPreviewRadius,
+    _MatPreviewSlices,
+    _MatPreviewStacks,
+    _MatPreviewUvScale);
+
+  for ( Core::EntityHandle e : _MatPreviewEntities )
+  {
+    if ( World::RenderableComponent * rend = _World.GetRenderable(e) )
+    {
+      rend->_Mesh = sphereMesh;
+      _World.MarkRenderableDirty(e);
+    }
+  }
+
+  _NeedFullAccelBuild = true;
+  _SoftSceneDirty     = true;
+  _PathTracer.ResetAccumulation();
+  _OidnTriggeredAtCap = false;
+}
+
+void VulkanRenderLabApp::ApplyMaterialPreviewOrmSettings()
+{
+  if ( !_MatPreviewActive )
+    return;
+
+  bool anyChanged = false;
+  for ( const PbrMaterialFolderEntry & entry : _MatPreviewFolders )
+  {
+    Assets::Material * mat = _Assets.GetMaterial(entry._MatHandle);
+    if ( !mat )
+      continue;
+    mat->_UseOrmOcclusion   = _MatPreviewUseOrmAo && mat->_MetallicRoughnessTex.IsValid();
+    mat->_OcclusionStrength = _MatPreviewAoStrength;
+    _Assets.MarkMaterialDirty(entry._MatHandle);
+    anyChanged = true;
+  }
+
+  if ( anyChanged )
+  {
+    _SoftSceneDirty     = true;
+    _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
+  }
+}
+
+void VulkanRenderLabApp::DrawMaterialPreviewPanel()
+{
+  if ( !_ShowMaterialPreviewPanel )
+    return;
+
+  ImGui::SetNextWindowPos(ImVec2(394.0f, 32.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(350.0f, 410.0f), ImGuiCond_FirstUseEver);
+
+  if ( !ImGui::Begin("Material Preview (Sphere)", &_ShowMaterialPreviewPanel) )
+  {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextDisabled("Tip: Drag & drop any PBR_* folder or parent");
+  ImGui::TextDisabled("directory onto RenderLab to preview it.");
+  ImGui::Separator();
+
+  ImGui::TextWrapped("Root: %s", _MatPreviewRootDir.c_str());
+  if ( ImGui::Button("Rescan Root") )
+  {
+    DiscoverPbrMaterialFolders(_MatPreviewRootDir);
+    if ( _MatPreviewActive && !_MatPreviewFolders.empty() )
+      BuildPbrMaterialPreviewScene(_MatPreviewLayout, _MatPreviewHeroIdx);
+  }
+  ImGui::SameLine();
+  if ( ImGui::Button("Load HumorlessHal") )
+  {
+    _MatPreviewRootDir = PathUtils::GetRepoPath("HumorlessHal/Assets/Environments/Materials");
+    DiscoverPbrMaterialFolders(_MatPreviewRootDir);
+    BuildPbrMaterialPreviewScene(_MatPreviewLayout, 0);
+  }
+
+  ImGui::Separator();
+  ImGui::Text("Discovered PBR Folders: %u", static_cast<unsigned int>(_MatPreviewFolders.size()));
+
+  int layoutMode = static_cast<int>(_MatPreviewLayout);
+  if ( ImGui::RadioButton("Single Hero Sphere", layoutMode == 0) )
+  {
+    _MatPreviewLayout = MaterialPreviewLayout::HeroSphere;
+    if ( !_MatPreviewFolders.empty() )
+      BuildPbrMaterialPreviewScene(_MatPreviewLayout, _MatPreviewHeroIdx);
+  }
+  ImGui::SameLine();
+  if ( ImGui::RadioButton("Gallery Grid", layoutMode == 1) )
+  {
+    _MatPreviewLayout = MaterialPreviewLayout::GalleryGrid;
+    if ( !_MatPreviewFolders.empty() )
+      BuildPbrMaterialPreviewScene(_MatPreviewLayout, _MatPreviewHeroIdx);
+  }
+
+  if ( !_MatPreviewFolders.empty() )
+  {
+    const int count = static_cast<int>(_MatPreviewFolders.size());
+    _MatPreviewHeroIdx = std::clamp(_MatPreviewHeroIdx, 0, count - 1);
+
+    auto switchHeroMaterial = [&]( int iNewIdx )
+    {
+      _MatPreviewHeroIdx = ( ( iNewIdx % count ) + count ) % count;
+      if ( _MatPreviewActive && ( _MatPreviewLayout == MaterialPreviewLayout::HeroSphere ) && !_MatPreviewEntities.empty() )
+      {
+        const Core::EntityHandle heroEnt = _MatPreviewEntities.front();
+        const PbrMaterialFolderEntry & entry = _MatPreviewFolders[static_cast<size_t>(_MatPreviewHeroIdx)];
+        if ( World::RenderableComponent * rend = _World.GetRenderable(heroEnt) )
+        {
+          rend->_Material = entry._MatHandle;
+          _World.MarkRenderableDirty(heroEnt);
+          _PathTracer.ResetAccumulation();
+          _OidnTriggeredAtCap = false;
+          _SoftSceneDirty     = true;
+          _StatusMessage      = "Material Preview: " + entry._Name;
+        }
+      }
+      else
+      {
+        BuildPbrMaterialPreviewScene(MaterialPreviewLayout::HeroSphere, _MatPreviewHeroIdx);
+      }
+    };
+
+    if ( ImGui::Button("< Prev") )
+      switchHeroMaterial(_MatPreviewHeroIdx - 1);
+    ImGui::SameLine();
+    if ( ImGui::Button("Next >") )
+      switchHeroMaterial(_MatPreviewHeroIdx + 1);
+    ImGui::SameLine();
+
+    const char * previewName = _MatPreviewFolders[static_cast<size_t>(_MatPreviewHeroIdx)]._Name.c_str();
+    if ( ImGui::BeginCombo("Material", previewName) )
+    {
+      for ( int i = 0; i < count; ++i )
+      {
+        const bool sel = ( i == _MatPreviewHeroIdx );
+        if ( ImGui::Selectable(_MatPreviewFolders[static_cast<size_t>(i)]._Name.c_str(), sel) )
+          switchHeroMaterial(i);
+        if ( sel )
+          ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    }
+  }
+
+  ImGui::Separator();
+  ImGui::Text("Sphere UVs & Tessellation");
+
+  bool meshChanged = false;
+  if ( ImGui::Button("1x1") ) { _MatPreviewUvScale = Vec2(1.0f, 1.0f); meshChanged = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("2x1") ) { _MatPreviewUvScale = Vec2(2.0f, 1.0f); meshChanged = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("4x2") ) { _MatPreviewUvScale = Vec2(4.0f, 2.0f); meshChanged = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("6x3") ) { _MatPreviewUvScale = Vec2(6.0f, 3.0f); meshChanged = true; }
+
+  meshChanged |= ImGui::SliderFloat2("UV Tiling (U, V)", &_MatPreviewUvScale.x, 0.25f, 8.0f, "%.2f");
+  int slices = static_cast<int>(_MatPreviewSlices);
+  int stacks = static_cast<int>(_MatPreviewStacks);
+  if ( ImGui::SliderInt("Slices", &slices, 16, 128) )
+  {
+    _MatPreviewSlices = static_cast<uint32_t>(slices);
+    meshChanged = true;
+  }
+  if ( ImGui::SliderInt("Stacks", &stacks, 8, 64) )
+  {
+    _MatPreviewStacks = static_cast<uint32_t>(stacks);
+    meshChanged = true;
+  }
+  if ( meshChanged )
+    RefreshMaterialPreviewSphereMesh();
+
+  ImGui::Separator();
+  ImGui::Text("ORM Ambient Occlusion (R Channel)");
+  bool ormChanged = ImGui::Checkbox("Enable ORM Occlusion", &_MatPreviewUseOrmAo);
+  if ( _MatPreviewUseOrmAo )
+    ormChanged |= ImGui::SliderFloat("AO Strength", &_MatPreviewAoStrength, 0.0f, 1.0f, "%.3f");
+  if ( ormChanged )
+    ApplyMaterialPreviewOrmSettings();
+
+  ImGui::End();
 }
 
 void VulkanRenderLabApp::SyncLoadedCameraAndLights()
@@ -1192,7 +1778,8 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   {
     const std::string path = _PendingDroppedFiles.back();
     _PendingDroppedFiles.clear();
-    LoadSceneByPath(path);
+    if ( !TryHandleDroppedPbrFolder(path) )
+      LoadSceneByPath(path);
   }
 
   if ( _BgState._LoadEnvMapRequested )
@@ -1444,6 +2031,7 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     {
       ImGui::MenuItem("Vulkan Workbench", nullptr, &_ShowWorkbenchPanel);
       ImGui::MenuItem("Rendering Stats", nullptr, &_ShowStatsPanel);
+      ImGui::MenuItem("Material Preview (Sphere)", nullptr, &_ShowMaterialPreviewPanel);
       ImGui::Separator();
       ImGui::MenuItem("Materials", nullptr, &_ShowMaterialsPanel);
       ImGui::MenuItem("Background", nullptr, &_ShowBackgroundPanel);
@@ -1511,6 +2099,13 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
       ImGui::SameLine();
       if ( ImGui::Button("Screenshot") )
         _ScreenshotRequested = true;
+      ImGui::SameLine();
+      if ( ImGui::Button("Material Preview...") )
+      {
+        _ShowMaterialPreviewPanel = true;
+        if ( _MatPreviewFolders.empty() )
+          DiscoverPbrMaterialFolders(_MatPreviewRootDir);
+      }
 
       if ( !_StatusMessage.empty() )
         ImGui::TextWrapped("%s", _StatusMessage.c_str());
@@ -1709,8 +2304,9 @@ void VulkanRenderLabApp::OnRenderUI( Framework::AppContext & ioContext )
     ImGui::End();
   }
 
-  // Rendering Stats panel
+  // Rendering Stats & PBR Material Preview panels
   DrawRenderStatsPanel(ioContext);
+  DrawMaterialPreviewPanel();
 
   // Reusable Framework Editor Panels (Materials, Background, Lights, Camera, Animation)
   Framework::EditorPanelFlags panelFlags;

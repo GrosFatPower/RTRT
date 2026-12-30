@@ -231,6 +231,14 @@ std::string GetAssetPath( const std::string & iAssetName )
 }
 
 // ----------------------------------------------------------------------------
+// GetRepoPath
+// ----------------------------------------------------------------------------
+std::string GetRepoPath( const std::string & iRelativePath )
+{
+  return BuildPath( ResolveRepoRoot(), iRelativePath );
+}
+
+// ----------------------------------------------------------------------------
 // GetBenchmarkPath
 // ----------------------------------------------------------------------------
 std::string GetBenchmarkPath( const std::string & iBenchmarkName )

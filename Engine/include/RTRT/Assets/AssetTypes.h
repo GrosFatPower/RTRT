@@ -86,6 +86,9 @@ struct Material
   Core::TextureHandle _NormalMapTex;
   Core::TextureHandle _EmissionMapTex;
 
+  bool                _UseOrmOcclusion   = false;
+  float               _OcclusionStrength = 1.0f;
+
   MaterialPass ClassifyPass() const noexcept
   {
     if ( AlphaMode::Blend == _AlphaMode )

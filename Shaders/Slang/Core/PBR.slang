@@ -98,6 +98,12 @@ public float3 EnvBRDFApprox( float3 iF0, float iRoughness, float iNdotV )
   return saturate(iF0 * ab.x + F90 * ab.y);
 }
 
+// Specular micro-occlusion approximation (Lagarde & de Rousiers 2014)
+public float ComputeSpecularOcclusion( float iNdotV, float iAo, float iRoughness )
+{
+  return saturate(pow(max(iNdotV + iAo, 1e-4f), exp2(-16.0f * iRoughness - 1.0f)) - 1.0f + iAo);
+}
+
 public float3 EvaluateDirectPBR(
   float3 iAlbedo,
   float  iMetallic,

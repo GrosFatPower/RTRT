@@ -1,5 +1,6 @@
 #include "Unit/VulkanDeferredTests.h"
 
+#include "RTRT/Assets/GreyboxPrimitives.h"
 #include "RTRT/Assets/Registry.h"
 #include "RTRT/Gpu/Device.h"
 #include "RTRT/Gpu/RenderGraph.h"
@@ -10,6 +11,7 @@
 #include "RTRT/Render/SelectionOutlinePass.h"
 #include "RTRT/Render/SoftwareBlitPass.h"
 #include "RTRT/World/EntityWorld.h"
+#include "RTRT/World/Serializer.h"
 
 #include <cmath>
 #include <cstdint>
@@ -454,6 +456,246 @@ bool TestVulkanSelectionOutlinePass()
   device.DestroyBuffer(rbBuf);
   device.DestroyTexture(outTex);
   outlinePass.Shutdown();
+  gpuScene.Shutdown();
+  device.Shutdown();
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// TestGreyboxSphereAndOrmOcclusion
+// ----------------------------------------------------------------------------
+
+bool TestGreyboxSphereAndOrmOcclusion()
+{
+  // Part A: Procedural UV-sphere geometry & World::Serializer round-trip
+  {
+    Assets::Registry reg;
+    World::EntityWorld world;
+
+    const float radius = 0.85f;
+    const Vec2  uvScale(2.0f, 1.0f);
+    const Core::MeshHandle sphereH = Assets::GreyboxPrimitives::GetOrCreateSphere(reg, radius, 32u, 16u, uvScale);
+    const Assets::Mesh * sphere = reg.GetMesh(sphereH);
+    if ( !sphere || ( sphere->TriangleCount() == 0u ) || sphere->_Vertices.empty() )
+    {
+      std::cerr << "Unit test failed: GetOrCreateSphere returned empty mesh." << std::endl;
+      return false;
+    }
+
+    float maxU = 0.0f;
+    float maxV = 0.0f;
+    for ( const Vec3 & n : sphere->_Normals )
+    {
+      if ( std::fabs(glm::length(n) - 1.0f) > 1e-3f )
+      {
+        std::cerr << "Unit test failed: sphere vertex normal is not unit length." << std::endl;
+        return false;
+      }
+    }
+    for ( const Vec2 & uv : sphere->_UVs )
+    {
+      maxU = std::max(maxU, uv.x);
+      maxV = std::max(maxV, uv.y);
+    }
+    if ( ( std::fabs(maxU - uvScale.x) > 1e-3f ) || ( std::fabs(maxV - uvScale.y) > 1e-3f ) )
+    {
+      std::cerr << "Unit test failed: sphere UV scale mismatch: (" << maxU << ", " << maxV << ")" << std::endl;
+      return false;
+    }
+    if ( ( std::fabs(sphere->_LocalBounds._Low.x + radius) > 0.05f ) ||
+         ( std::fabs(sphere->_LocalBounds._High.x - radius) > 0.05f ) )
+    {
+      std::cerr << "Unit test failed: sphere bounds do not match radius." << std::endl;
+      return false;
+    }
+
+    Assets::Material mat;
+    mat._Name              = "OrmSphereMat";
+    mat._Albedo            = Vec3(1.0f);
+    mat._Metallic          = 1.0f;
+    mat._Roughness         = 1.0f;
+    mat._UseOrmOcclusion   = true;
+    mat._OcclusionStrength = 0.75f;
+    const Core::MaterialHandle matH = reg.AddMaterial(std::move(mat), "OrmSphereMat");
+
+    const Core::EntityHandle ent = world.CreateEntity("SphereEnt");
+    World::RenderableComponent rend;
+    rend._Mesh     = sphereH;
+    rend._Material = matH;
+    world.AddRenderable(ent, rend);
+
+    std::string jsonStr;
+    if ( !World::Serializer::SaveWorldToString(world, reg, jsonStr) )
+    {
+      std::cerr << "Unit test failed: SaveWorldToString failed." << std::endl;
+      return false;
+    }
+
+    Assets::Registry reg2;
+    World::EntityWorld world2;
+    if ( !World::Serializer::LoadWorldFromString(jsonStr, world2, reg2) )
+    {
+      std::cerr << "Unit test failed: LoadWorldFromString failed." << std::endl;
+      return false;
+    }
+
+    const Core::MaterialHandle loadedMatH = reg2.FindMaterial("OrmSphereMat");
+    const Assets::Material * loadedMat = reg2.GetMaterial(loadedMatH);
+    if ( !loadedMat || !loadedMat->_UseOrmOcclusion || ( std::fabs(loadedMat->_OcclusionStrength - 0.75f) > 1e-4f ) )
+    {
+      std::cerr << "Unit test failed: ORM occlusion fields did not round-trip through Serializer." << std::endl;
+      return false;
+    }
+
+    const std::string uri = Assets::GreyboxPrimitives::MakeSphereUri(radius, 32u, 16u, uvScale);
+    const Assets::Mesh * loadedMesh = reg2.GetMesh(reg2.FindMesh(uri));
+    if ( !loadedMesh || ( loadedMesh->TriangleCount() != sphere->TriangleCount() ) )
+    {
+      std::cerr << "Unit test failed: greybox://sphere URI did not round-trip through Serializer." << std::endl;
+      return false;
+    }
+  }
+
+  // Part B: Headless Vulkan Deferred ORM AO verification (R channel opt-in)
+  Gpu::Device device;
+  Gpu::DeviceCreateInfo ci;
+  ci._AppName = "RTRT_OrmAoTest";
+  ci._Headless = true;
+  if ( !device.Initialize(ci) )
+    return false;
+
+  Gpu::SlangCompiler compiler;
+  if ( !compiler.Initialize() )
+    return false;
+
+  Render::GpuScene gpuScene;
+  Render::DeferredPipeline deferred;
+  std::string err;
+  if ( !gpuScene.Initialize(device, &compiler, &err) )
+  {
+    std::cerr << "Unit test failed: GpuScene::Initialize failed: " << err << std::endl;
+    return false;
+  }
+  if ( !deferred.Initialize(device, &compiler, &err, Gpu::Format::RGBA32Float) )
+  {
+    std::cerr << "Unit test failed: DeferredPipeline::Initialize failed: " << err << std::endl;
+    return false;
+  }
+
+  Assets::Registry registry;
+  World::EntityWorld world;
+  Render::Extractor extractor;
+
+  // Uniform white 1x1 HDR envmap so shading is driven purely by indirect IBL
+  Assets::EnvMap env;
+  env._Name        = "WhiteEnv";
+  env._SourcePath  = "WhiteEnv";
+  env._Width       = 1;
+  env._Height      = 1;
+  env._TotalWeight = 1.0f;
+  env._RawRGB      = { 1.0f, 1.0f, 1.0f };
+  env._CDF         = { 1.0f };
+  registry.AddEnvMap(std::move(env), "WhiteEnv");
+
+  // 2x2 RGBA8 ORM texture: R = 26 (~0.102 AO), G = 128 (~0.502 Roughness), B = 0 (dielectric)
+  Assets::Texture ormTex;
+  ormTex._Name       = "TestORM";
+  ormTex._SourcePath = "TestORM";
+  ormTex._Width      = 2;
+  ormTex._Height     = 2;
+  ormTex._Channels   = 4;
+  ormTex._IsFloat    = false;
+  ormTex._PixelsU8   = {
+    26u, 128u, 0u, 255u,  26u, 128u, 0u, 255u,
+    26u, 128u, 0u, 255u,  26u, 128u, 0u, 255u
+  };
+  const Core::TextureHandle ormH = registry.AddTexture(std::move(ormTex), "TestORM");
+
+  // Front-facing sphere at origin
+  const Core::MeshHandle sphereH = Assets::GreyboxPrimitives::GetOrCreateSphere(registry, 0.85f, 32u, 16u, Vec2(2.0f, 1.0f));
+
+  Assets::Material mat;
+  mat._Name                 = "OrmTestMat";
+  mat._Albedo               = Vec3(0.8f);
+  mat._Metallic             = 1.0f;
+  mat._Roughness            = 1.0f;
+  mat._MetallicRoughnessTex = ormH;
+  mat._UseOrmOcclusion      = false;
+  mat._OcclusionStrength    = 1.0f;
+  const Core::MaterialHandle matH = registry.AddMaterial(std::move(mat), "OrmTestMat");
+
+  const Core::EntityHandle ent = world.CreateEntity("OrmSphere");
+  World::RenderableComponent r;
+  r._Mesh           = sphereH;
+  r._Material       = matH;
+  r._ReceivesDecals = true;
+  world.AddRenderable(ent, r);
+
+  world.UpdateTransformHierarchy();
+  world.SnapshotPreviousTransforms();
+
+  Render::FramePacket pkt;
+  extractor.Extract(world, registry, pkt);
+  if ( !gpuScene.SyncFromFramePacket(pkt, registry, &world) )
+    return false;
+
+  const Vec3 camPos(0.0f, 0.0f, 2.2f);
+  const Mat4x4 view = glm::lookAt(camPos, Vec3(0.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f));
+  Mat4x4 proj = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 50.0f);
+  proj[1][1] *= -1.0f;
+
+  Render::DeferredCameraData cam;
+  cam._ViewProj        = proj * view;
+  cam._InvViewProj     = glm::inverse(cam._ViewProj);
+  cam._PrevViewProj    = cam._ViewProj;
+  cam._CameraPos       = camPos;
+  cam._Near            = 0.1f;
+  cam._Far             = 50.0f;
+  cam._BackgroundColor = Vec3(0.0f);
+  cam._Exposure        = 1.0f;
+  cam._ToneMapping     = false;
+
+  constexpr uint32_t kW = 64u;
+  constexpr uint32_t kH = 64u;
+  const size_t centerIdx = ( static_cast<size_t>(kH / 2u) * kW + ( kW / 2u ) ) * 4u;
+
+  std::vector<float> imgNoAo;
+  if ( !deferred.RenderToLinearCpuImage(gpuScene, cam, kW, kH, imgNoAo) )
+    return false;
+
+  const float lumNoAo = 0.2126f * imgNoAo[centerIdx + 0u] + 0.7152f * imgNoAo[centerIdx + 1u] + 0.0722f * imgNoAo[centerIdx + 2u];
+
+  // Enable ORM R-channel occlusion and re-render
+  Assets::Material * editMat = registry.GetMaterial(matH);
+  editMat->_UseOrmOcclusion   = true;
+  editMat->_OcclusionStrength = 1.0f;
+  registry.MarkMaterialDirty(matH);
+
+  Render::FramePacket pkt2;
+  extractor.Extract(world, registry, pkt2);
+  if ( !gpuScene.SyncFromFramePacket(pkt2, registry, &world) )
+    return false;
+
+  std::vector<float> imgWithAo;
+  if ( !deferred.RenderToLinearCpuImage(gpuScene, cam, kW, kH, imgWithAo) )
+    return false;
+
+  const float lumWithAo = 0.2126f * imgWithAo[centerIdx + 0u] + 0.7152f * imgWithAo[centerIdx + 1u] + 0.0722f * imgWithAo[centerIdx + 2u];
+
+  bool ok = true;
+  if ( lumNoAo <= 0.05f )
+  {
+    std::cerr << "Unit test failed: ORM AO disabled unexpectedly darkened sphere center (lum=" << lumNoAo << ")." << std::endl;
+    ok = false;
+  }
+  if ( ( lumWithAo >= lumNoAo * 0.30f ) || ( lumWithAo <= 0.005f ) )
+  {
+    std::cerr << "Unit test failed: ORM AO enabled did not attenuate indirect lighting as expected "
+              << "(noAo=" << lumNoAo << ", withAo=" << lumWithAo << ")." << std::endl;
+    ok = false;
+  }
+
+  deferred.Shutdown();
   gpuScene.Shutdown();
   device.Shutdown();
   return ok;

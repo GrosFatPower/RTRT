@@ -298,7 +298,8 @@ enum class GreyboxShapeType : uint8_t
   Ramp,
   Stairs,
   Cylinder,
-  Arch
+  Arch,
+  Sphere
 };
 
 struct GreyboxBrushComponent

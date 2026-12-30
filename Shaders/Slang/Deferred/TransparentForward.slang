@@ -196,11 +196,17 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( ( mat._AlphaMode == 1u ) && ( specTrans <= 0.01f ) && ( mat._Opacity >= 0.99f ) && ( baseAlpha >= 0.99f ) )
     discard;
 
+  float materialAo = 1.0f;
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {
     float4 mr = GetBindlessTexture(mat._MetalRoughTexIdx).Sample(defSamp, iIn._Uv);
     roughness = clamp(roughness * mr.g, 0.03f, 1.0f);
     metallic  = saturate(metallic * mr.b);
+    if ( ( mat._Flags & 1u ) != 0u )
+    {
+      float aoStrength = float(( mat._Flags >> 8u ) & 0xFFu) / 255.0f;
+      materialAo = lerp(1.0f, saturate(mr.r), aoStrength);
+    }
   }
 
   if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
@@ -278,14 +284,15 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     reflCol = SampleSkyEnvironment(cam, R, roughness);
   }
 
-  float  reflFade    = saturate(1.0f - roughness * 0.75f);
-  float3 envSpecular = reflCol * F * reflFade;
+  float  reflFade      = saturate(1.0f - roughness * 0.75f);
+  float  specOcclusion = ComputeSpecularOcclusion(NdotV, materialAo, roughness);
+  float3 envSpecular   = reflCol * F * reflFade * specOcclusion;
 
   float3 ambient = float3(0.0f);
   if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
   {
     float3 envIrr = SampleSkyEnvironment(cam, N, 1.0f);
-    ambient = albedo * (1.0f - metallic) * min(envIrr, float3(4.0f)) * 0.55f;
+    ambient = albedo * (1.0f - metallic) * min(envIrr, float3(4.0f)) * 0.55f * materialAo;
   }
 
   // Body coverage vs Fresnel reflection coverage (premultiplied alpha composite)

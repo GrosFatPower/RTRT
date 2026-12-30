@@ -52,6 +52,22 @@ public:
     SoftwareRasterizer
   };
 
+  enum class MaterialPreviewLayout : uint8_t
+  {
+    HeroSphere = 0,
+    GalleryGrid
+  };
+
+  struct PbrMaterialFolderEntry
+  {
+    std::string          _Name;
+    std::string          _FolderPath;
+    std::string          _AlbedoPath;
+    std::string          _NormalPath;
+    std::string          _OrmPath;
+    Core::MaterialHandle _MatHandle;
+  };
+
   VulkanRenderLabApp();
   ~VulkanRenderLabApp() override;
 
@@ -71,6 +87,12 @@ private:
   void DiscoverScenes();
   bool LoadSceneByPath( const std::string & iPath );
   bool LoadEnvMapByPath( const std::string & iPath );
+  void DiscoverPbrMaterialFolders( const std::string & iRootDir );
+  bool BuildPbrMaterialPreviewScene( MaterialPreviewLayout iLayout, int iHeroIndex );
+  bool TryHandleDroppedPbrFolder( const std::string & iDroppedPath );
+  void RefreshMaterialPreviewSphereMesh();
+  void ApplyMaterialPreviewOrmSettings();
+  void DrawMaterialPreviewPanel();
   void SyncLoadedCameraAndLights();
   void OpenSceneDialog();
   void ProcessCameraInput( Framework::AppContext & ioContext, float iDeltaTime );
@@ -187,9 +209,24 @@ private:
   bool                          _ShowMaterialsPanel  = false;
   bool                          _ShowBackgroundPanel = false;
   bool                          _ShowLightsPanel     = false;
-  bool                          _ShowCameraPanel     = false;
-  bool                          _ShowAnimationPanel  = false;
-  bool                          _ShowEditorPanels    = false;
+  bool                          _ShowCameraPanel          = false;
+  bool                          _ShowAnimationPanel       = false;
+  bool                          _ShowEditorPanels         = false;
+  bool                          _ShowMaterialPreviewPanel = false;
+
+  // PBR Material Preview (Sphere) state
+  bool                                _MatPreviewActive     = false;
+  std::string                         _MatPreviewRootDir;
+  std::vector<PbrMaterialFolderEntry> _MatPreviewFolders;
+  std::vector<Core::EntityHandle>     _MatPreviewEntities;
+  MaterialPreviewLayout               _MatPreviewLayout     = MaterialPreviewLayout::HeroSphere;
+  int                                 _MatPreviewHeroIdx    = 0;
+  Vec2                                _MatPreviewUvScale    = Vec2(2.0f, 1.0f);
+  float                               _MatPreviewRadius     = 0.85f;
+  uint32_t                            _MatPreviewSlices     = 64u;
+  uint32_t                            _MatPreviewStacks     = 32u;
+  bool                                _MatPreviewUseOrmAo   = true;
+  float                               _MatPreviewAoStrength = 1.0f;
 
   bool                          _NeedFullAccelBuild  = false;
   bool                          _NeedTlasUpdate      = false;

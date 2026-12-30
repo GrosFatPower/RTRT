@@ -1544,6 +1544,9 @@ int RunUnitTests( const std::filesystem::path & iArtifactsDir, bool iUseColor, b
   if ( !RunUnitTest("vulkan_selection_outline_pass", []() { return TestVulkanSelectionOutlinePass(); }) )
     return 1;
 
+  if ( !RunUnitTest("greybox_sphere_and_orm_occlusion", []() { return TestGreyboxSphereAndOrmOcclusion(); }) )
+    return 1;
+
   if ( !RunUnitTest("gpu_accel_struct_dual_build", []() { return TestGpuAccelStructDualBuild(); }) )
     return 1;
 

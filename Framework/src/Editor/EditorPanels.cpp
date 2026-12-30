@@ -177,6 +177,9 @@ EditorPanelFlags EditorPanels::DrawMaterialsPanel(
     modified |= ImGui::SliderFloat("Metallic", &mat->_Metallic, 0.0f, 1.0f, "%.3f");
     modified |= ImGui::SliderFloat("Roughness", &mat->_Roughness, 0.0f, 1.0f, "%.3f");
     modified |= ImGui::SliderFloat("Reflectance", &mat->_Reflectance, 0.0f, 1.0f, "%.3f");
+    modified |= ImGui::Checkbox("ORM Ambient Occlusion (R)", &mat->_UseOrmOcclusion);
+    if ( mat->_UseOrmOcclusion )
+      modified |= ImGui::SliderFloat("AO Strength", &mat->_OcclusionStrength, 0.0f, 1.0f, "%.3f");
     modified |= ImGui::ColorEdit3("Emission", &mat->_Emission.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
   }
 

@@ -87,7 +87,7 @@ struct GBufferOut
   float4 _AlbedoMetal   : SV_Target0; // RGBA16Float
   float4 _NormalRough   : SV_Target1; // RGBA16Float
   float4 _EmissionViewZ : SV_Target2; // RGBA16Float
-  float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: decal receiver mask)
+  float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: signed +-(1 + materialAo) encoding decal receiver sign)
 };
 
 [shader("fragment")]
@@ -114,12 +114,18 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
   if ( ( mat._AlphaMode == 1u ) && ( alpha < 0.99f ) )
     discard;
 
+  float materialAo = 1.0f;
   if ( mat._MetalRoughTexIdx != 0xFFFFFFFFu )
   {
     float4 mr = GetBindlessTexture(mat._MetalRoughTexIdx)
       .Sample(GetBindlessSampler(gPush._DefaultSamplerIdx), iIn._Uv);
     roughness *= mr.g;
     metallic  *= mr.b;
+    if ( ( mat._Flags & 1u ) != 0u )
+    {
+      float aoStrength = float(( mat._Flags >> 8u ) & 0xFFu) / 255.0f;
+      materialAo = lerp(1.0f, saturate(mr.r), aoStrength);
+    }
   }
 
   if ( mat._EmissionTexIdx != 0xFFFFFFFFu )
@@ -146,12 +152,14 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
   float ior    = max(mat._IOR, 1.0f);
   float dielF0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
 
-  float decalReceiver = ( ( iIn._InstanceFlags & 16u ) != 0u ) ? 1.0f : 0.0f;
+  bool  isDecalReceiver  = ( ( iIn._InstanceFlags & 16u ) != 0u );
+  float encodedAo        = clamp(materialAo, 0.0f, 1.0f) + 1.0f; // [1.0, 2.0]
+  float packedReceiverAo = isDecalReceiver ? encodedAo : -encodedAo;
 
   GBufferOut o;
   o._AlbedoMetal   = float4(saturate(albedo), saturate(metallic));
   o._NormalRough   = float4(N, clamp(roughness, 0.045f, 1.0f));
   o._EmissionViewZ = float4(emission, iIn._LinearViewZ);
-  o._MotionDielF0  = float4(motion, dielF0, decalReceiver);
+  o._MotionDielF0  = float4(motion, dielF0, packedReceiverAo);
   return o;
 }

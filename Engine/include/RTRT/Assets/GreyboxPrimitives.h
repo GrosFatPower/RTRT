@@ -28,6 +28,10 @@ std::string MakeArchUri( float iWidth,
                          float iOpeningWidth,
                          float iOpeningHeight,
                          uint32_t iSides = 16u );
+std::string MakeSphereUri( float iRadius,
+                           uint32_t iSlices = 64u,
+                           uint32_t iStacks = 32u,
+                           const Vec2 & iUvScale = Vec2(2.0f, 1.0f) );
 std::string MakeMetricGridTexUri( const Vec3 & iBaseColor, float iSubGridM = 1.0f, float iMajorGridM = 5.0f );
 std::string MakeMetricGridMatUri( const Vec3 & iBaseColor, float iSubGridM = 1.0f, float iMajorGridM = 5.0f );
 
@@ -45,6 +49,12 @@ Core::MeshHandle     GetOrCreateArch( Registry & ioAssets,
                                       float iOpeningWidth,
                                       float iOpeningHeight,
                                       uint32_t iSides = 16u );
+
+Core::MeshHandle     GetOrCreateSphere( Registry & ioAssets,
+                                        float iRadius,
+                                        uint32_t iSlices = 64u,
+                                        uint32_t iStacks = 32u,
+                                        const Vec2 & iUvScale = Vec2(2.0f, 1.0f) );
 
 Core::TextureHandle  GetOrCreateMetricGridTexture( Registry & ioAssets,
                                                    const Vec3 & iBaseColor,

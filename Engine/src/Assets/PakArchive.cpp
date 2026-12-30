@@ -1,5 +1,7 @@
 #include <RTRT/Assets/Vfs.h>
 
+#include "PathUtils.h"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -485,7 +487,17 @@ bool Vfs::Exists( const std::string & iPath ) const
     return false;
 
   std::error_code ec;
-  return std::filesystem::exists(iPath, ec) && std::filesystem::is_regular_file(iPath, ec);
+  if ( std::filesystem::exists(iPath, ec) && std::filesystem::is_regular_file(iPath, ec) )
+    return true;
+
+  if ( !std::filesystem::path(iPath).is_absolute() )
+  {
+    ec.clear();
+    const std::string repoCandidate = PathUtils::GetRepoPath(norm);
+    return std::filesystem::exists(repoCandidate, ec) && std::filesystem::is_regular_file(repoCandidate, ec);
+  }
+
+  return false;
 }
 
 bool Vfs::ReadBytes( const std::string & iPath, std::vector<uint8_t> & oData ) const
@@ -508,6 +520,8 @@ bool Vfs::ReadBytes( const std::string & iPath, std::vector<uint8_t> & oData ) c
     return false;
 
   std::ifstream in(iPath, std::ios::binary | std::ios::ate);
+  if ( !in.is_open() && !std::filesystem::path(iPath).is_absolute() )
+    in.open(PathUtils::GetRepoPath(norm), std::ios::binary | std::ios::ate);
   if ( !in.is_open() )
     return false;
 

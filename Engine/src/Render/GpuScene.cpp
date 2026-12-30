@@ -1450,7 +1450,10 @@ void GpuScene::UploadOrUpdateMaterial( Core::MaterialHandle iHandle, const Asset
   gm._AlphaMode        = static_cast<uint32_t>(iMat._AlphaMode);
   gm._MediumType       = static_cast<uint32_t>(iMat._MediumType);
   gm._MediumAnisotropy = iMat._MediumAnisotropy;
-  gm._Flags            = 0u;
+  const uint32_t aoStrengthU8 = static_cast<uint32_t>(
+    std::lround(std::clamp(iMat._OcclusionStrength, 0.0f, 1.0f) * 255.0f));
+  gm._Flags            = ( iMat._UseOrmOcclusion ? kGpuMaterialFlag_UseOrmOcclusion : 0u )
+                       | ( ( aoStrengthU8 & 0xFFu ) << 8u );
 
   auto it = _MaterialToIndex.find(iHandle.ToU64());
   if ( it != _MaterialToIndex.end() )

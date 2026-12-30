@@ -86,9 +86,11 @@ struct alignas(16) GpuMaterialData
   uint32_t _AlphaMode         = 0u;
   uint32_t _MediumType        = 0u;
   float    _MediumAnisotropy  = 0.0f;
-  uint32_t _Flags             = 0u;
+  uint32_t _Flags             = 0u; // bit 0: UseOrmOcclusion, bits 8..15: UNORM occlusion strength
 };
 static_assert(sizeof(GpuMaterialData) == 128u, "GpuMaterialData must be 128 bytes");
+
+static constexpr uint32_t kGpuMaterialFlag_UseOrmOcclusion = 1u << 0;
 
 struct alignas(16) GpuInstanceData
 {

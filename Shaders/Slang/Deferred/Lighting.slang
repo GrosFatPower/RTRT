@@ -116,6 +116,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float  roughness = normalRough.a;
   float3 emission  = emissionViewZ.rgb;
   float  dielF0    = saturate(motionDielF0.z);
+  float  absPackedW = abs(motionDielF0.w);
+  float  materialAo = ( absPackedW >= 0.5f ) ? saturate(absPackedW - 1.0f) : 1.0f;
 
   float3 worldPos = ReconstructWorldPosFromDepth(iIn._Uv, depth, cam._InvViewProj);
   if ( ( cam._ShowLights != 0u ) && ( gPush._LightCount > 0u ) )
@@ -150,6 +152,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float3 specMulti = F0 * saturate(1.0f - E_ss);
   float3 kS        = saturate(specSingle + specMulti);
   float3 kD        = (float3(1.0f) - kS) * (1.0f - metallic);
+  float  specOcclusion = ComputeSpecularOcclusion(NdotV, materialAo, roughness);
 
   float3 ambient = float3(0.0f);
   bool   useHybridGi = ( ( gPush._HybridFlags & 2u ) != 0u );
@@ -161,7 +164,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float  skyVis   = saturate(giSample.a);
 
     // Ray-traced occluded diffuse IBL + 1-bounce diffuse GI + multi-scattering specular compensation
-    ambient = albedo * kD * giIrr + specMulti * giIrr;
+    ambient = (albedo * kD * giIrr + specMulti * giIrr) * materialAo;
 
     // Crossfade pre-filtered rough specular IBL (occluded by skyVis) with crisp RT specular reflections
     float iblSpecWeight = smoothstep(0.04f, 0.18f, roughness) * skyVis;
@@ -177,7 +180,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
       float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
       float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
       float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
-      ambient += envSpec * specSingle * iblSpecWeight;
+      ambient += envSpec * specSingle * iblSpecWeight * specOcclusion;
     }
   }
   else if ( cam._EnvMapTexIdx != 0xFFFFFFFFu )
@@ -201,14 +204,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float3 d4 = envTex.SampleLevel(envSamp, DirectionToEquirectUv(normalize(N - B * 0.75f), cam._SkyRotationRad), diffLod1).rgb;
     float3 envDiffuse = min(d0 * 0.28f + (d1 + d2 + d3 + d4) * 0.18f, float3(64.0f));
 
-    ambient = albedo * kD * envDiffuse + specMulti * envDiffuse;
+    ambient = (albedo * kD * envDiffuse + specMulti * envDiffuse) * materialAo;
 
     float3 R         = reflect(-V, N);
     float3 dominantR = normalize(lerp(R, N, roughness * roughness));
     float2 reflUv    = DirectionToEquirectUv(dominantR, cam._SkyRotationRad);
     float  envLod    = clamp(roughness * max(maxMip - 2.0f, 0.0f), 0.0f, maxMip);
     float3 envSpec   = min(envTex.SampleLevel(envSamp, reflUv, envLod).rgb, float3(64.0f));
-    ambient += envSpec * specSingle;
+    ambient += envSpec * specSingle * specOcclusion;
   }
   float3 color = emission + ambient;
 
@@ -226,7 +229,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( useHybridGi )
   {
     float3 refl = gPush._SpecularRefl[pixelIdx].rgb;
-    color += refl * specSingle;
+    color += refl * specSingle * specOcclusion;
   }
 
   if ( cam._SkyParamsAddr != 0u )

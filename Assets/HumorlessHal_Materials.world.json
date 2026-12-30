@@ -1,0 +1,372 @@
+{
+  "version": 1,
+  "kind": "world",
+  "assets": {
+    "envMaps": [
+      {
+        "key": "Assets/HDR/alps_field_2k.hdr",
+        "name": "alps_field_2k.hdr",
+        "sourcePath": "Assets/HDR/alps_field_2k.hdr"
+      }
+    ],
+    "meshes": [
+      {
+        "key": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000",
+        "name": "PreviewSphere",
+        "sourcePath": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000"
+      }
+    ],
+    "textures": [
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Albedo.png", "name": "PBR_CarvedBasalt/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Normal.png", "name": "PBR_CarvedBasalt/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/ORM.png", "name": "PBR_CarvedBasalt/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Albedo.png", "name": "PBR_CarvedBasalt_Obsidian/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Normal.png", "name": "PBR_CarvedBasalt_Obsidian/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/ORM.png", "name": "PBR_CarvedBasalt_Obsidian/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Albedo.png", "name": "PBR_CarvedBasalt_Volcanic/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Normal.png", "name": "PBR_CarvedBasalt_Volcanic/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/ORM.png", "name": "PBR_CarvedBasalt_Volcanic/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Albedo.png", "name": "PBR_DesertSand/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Normal.png", "name": "PBR_DesertSand/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/ORM.png", "name": "PBR_DesertSand/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Albedo.png", "name": "PBR_DesertSand_Courtyard/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Normal.png", "name": "PBR_DesertSand_Courtyard/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/ORM.png", "name": "PBR_DesertSand_Courtyard/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Albedo.png", "name": "PBR_DesertSand_Dunes/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Normal.png", "name": "PBR_DesertSand_Dunes/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/ORM.png", "name": "PBR_DesertSand_Dunes/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Albedo.png", "name": "PBR_TarnishedBronze/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Normal.png", "name": "PBR_TarnishedBronze/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/ORM.png", "name": "PBR_TarnishedBronze/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Albedo.png", "name": "PBR_TarnishedBronze_CastRelic/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Normal.png", "name": "PBR_TarnishedBronze_CastRelic/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/ORM.png", "name": "PBR_TarnishedBronze_CastRelic/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Albedo.png", "name": "PBR_TarnishedBronze_Hammered/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Normal.png", "name": "PBR_TarnishedBronze_Hammered/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/ORM.png", "name": "PBR_TarnishedBronze_Hammered/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Albedo.png", "name": "PBR_WeatheredSandstone/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Normal.png", "name": "PBR_WeatheredSandstone/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/ORM.png", "name": "PBR_WeatheredSandstone/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Albedo.png", "name": "PBR_WeatheredSandstone_Ashlar/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Normal.png", "name": "PBR_WeatheredSandstone_Ashlar/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/ORM.png", "name": "PBR_WeatheredSandstone_Ashlar/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/ORM.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Albedo.png", "name": "PBR_WeatheredSandstone_Slabs/Albedo.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Albedo.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Normal.png", "name": "PBR_WeatheredSandstone_Slabs/Normal.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Normal.png" },
+      { "key": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/ORM.png", "name": "PBR_WeatheredSandstone_Slabs/ORM.png", "sourcePath": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/ORM.png" }
+    ],
+    "materials": [
+      {
+        "name": "PBR_CarvedBasalt",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt/Normal.png"
+      },
+      {
+        "name": "PBR_CarvedBasalt_Obsidian",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Obsidian/Normal.png"
+      },
+      {
+        "name": "PBR_CarvedBasalt_Volcanic",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_CarvedBasalt_Volcanic/Normal.png"
+      },
+      {
+        "name": "PBR_DesertSand",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand/Normal.png"
+      },
+      {
+        "name": "PBR_DesertSand_Courtyard",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Courtyard/Normal.png"
+      },
+      {
+        "name": "PBR_DesertSand_Dunes",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_DesertSand_Dunes/Normal.png"
+      },
+      {
+        "name": "PBR_TarnishedBronze",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze/Normal.png"
+      },
+      {
+        "name": "PBR_TarnishedBronze_CastRelic",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_CastRelic/Normal.png"
+      },
+      {
+        "name": "PBR_TarnishedBronze_Hammered",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_TarnishedBronze_Hammered/Normal.png"
+      },
+      {
+        "name": "PBR_WeatheredSandstone",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone/Normal.png"
+      },
+      {
+        "name": "PBR_WeatheredSandstone_Ashlar",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Ashlar/Normal.png"
+      },
+      {
+        "name": "PBR_WeatheredSandstone_Slabs",
+        "albedo": [1.0, 1.0, 1.0],
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "reflectance": 0.5,
+        "ior": 1.5,
+        "opacity": 1.0,
+        "alphaMode": 0,
+        "useOrmOcclusion": true,
+        "occlusionStrength": 1.0,
+        "baseColorTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Albedo.png",
+        "metallicRoughnessTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/ORM.png",
+        "normalMapTex": "HumorlessHal/Assets/Environments/Materials/PBR_WeatheredSandstone_Slabs/Normal.png"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "guid": 1,
+      "name": "PBR_CarvedBasalt",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [-2.4, 3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_CarvedBasalt", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 2,
+      "name": "PBR_CarvedBasalt_Obsidian",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [0.0, 3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_CarvedBasalt_Obsidian", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 3,
+      "name": "PBR_CarvedBasalt_Volcanic",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [2.4, 3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_CarvedBasalt_Volcanic", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 4,
+      "name": "PBR_DesertSand",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [-2.4, 1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_DesertSand", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 5,
+      "name": "PBR_DesertSand_Courtyard",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [0.0, 1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_DesertSand_Courtyard", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 6,
+      "name": "PBR_DesertSand_Dunes",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [2.4, 1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_DesertSand_Dunes", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 7,
+      "name": "PBR_TarnishedBronze",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [-2.4, -1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_TarnishedBronze", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 8,
+      "name": "PBR_TarnishedBronze_CastRelic",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [0.0, -1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_TarnishedBronze_CastRelic", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 9,
+      "name": "PBR_TarnishedBronze_Hammered",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [2.4, -1.15, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_TarnishedBronze_Hammered", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 10,
+      "name": "PBR_WeatheredSandstone",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [-2.4, -3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_WeatheredSandstone", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 11,
+      "name": "PBR_WeatheredSandstone_Ashlar",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [0.0, -3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_WeatheredSandstone_Ashlar", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 12,
+      "name": "PBR_WeatheredSandstone_Slabs",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [2.4, -3.45, 0.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "renderable": { "meshKey": "greybox://sphere?r=0.8500&slices=64&stacks=32&su=2.0000&sv=1.0000", "materialKey": "PBR_WeatheredSandstone_Slabs", "visible": true, "castShadow": true, "receivesDecals": true }
+    },
+    {
+      "guid": 100,
+      "name": "KeyLight",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [6.0, 8.0, 9.0], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "light": {
+        "type": 1,
+        "emission": [1.0, 0.97, 0.92],
+        "dirU": [1.0, 0.0, 0.0],
+        "dirV": [0.0, 0.0, 1.0],
+        "intensity": 220.0,
+        "radius": 0.6,
+        "shadowRadius": 0.0,
+        "area": 4.523893,
+        "castShadow": true
+      }
+    },
+    {
+      "guid": 101,
+      "name": "MainCamera",
+      "flags": 0,
+      "parentGuid": 0,
+      "transform": { "pos": [0.0, 0.0, 10.5], "rot": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+      "camera": {
+        "fovY": 54.0,
+        "near": 0.1,
+        "far": 200.0,
+        "orbitDistance": 10.5,
+        "orthographic": false,
+        "orthoHeight": 10.0,
+        "active": true
+      }
+    }
+  ]
+}

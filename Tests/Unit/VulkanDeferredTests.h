@@ -9,6 +9,7 @@ namespace Tests
 bool TestVulkanDeferredPipelineRender();
 bool TestVulkanSoftwareBlitPass();
 bool TestVulkanSelectionOutlinePass();
+bool TestGreyboxSphereAndOrmOcclusion();
 
 } // namespace Tests
 } // namespace RTRT

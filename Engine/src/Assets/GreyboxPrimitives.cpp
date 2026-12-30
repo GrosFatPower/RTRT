@@ -176,6 +176,21 @@ std::string MakeArchUri( float iWidth,
   return std::string(buf);
 }
 
+std::string MakeSphereUri( float iRadius,
+                           uint32_t iSlices,
+                           uint32_t iStacks,
+                           const Vec2 & iUvScale )
+{
+  char buf[200];
+  std::snprintf(buf, sizeof(buf), "greybox://sphere?r=%.4f&slices=%u&stacks=%u&su=%.4f&sv=%.4f",
+                std::max(0.02f, iRadius),
+                std::clamp(iSlices, 8u, 256u),
+                std::clamp(iStacks, 4u, 128u),
+                std::max(0.05f, iUvScale.x),
+                std::max(0.05f, iUvScale.y));
+  return std::string(buf);
+}
+
 std::string MakeMetricGridTexUri( const Vec3 & iBaseColor, float iSubGridM, float iMajorGridM )
 {
   char buf[200];
@@ -498,6 +513,103 @@ Core::MeshHandle GetOrCreateArch( Registry & ioAssets,
 }
 
 // ----------------------------------------------------------------------------
+// Sphere (smooth analytical normals + configurable equirectangular UV tiling)
+// ----------------------------------------------------------------------------
+Core::MeshHandle GetOrCreateSphere( Registry & ioAssets,
+                                    float iRadius,
+                                    uint32_t iSlices,
+                                    uint32_t iStacks,
+                                    const Vec2 & iUvScale )
+{
+  const float    r      = std::max(0.02f, iRadius);
+  const uint32_t slices = std::clamp(iSlices, 8u, 256u);
+  const uint32_t stacks = std::clamp(iStacks, 4u, 128u);
+  const Vec2     uvS(std::max(0.05f, iUvScale.x), std::max(0.05f, iUvScale.y));
+
+  const std::string uri = MakeSphereUri(r, slices, stacks, uvS);
+  if ( const Core::MeshHandle existing = ioAssets.FindMesh(uri); existing.IsValid() )
+    return existing;
+
+  Mesh mesh;
+  mesh._Name       = uri;
+  mesh._SourcePath = uri;
+
+  const uint32_t stride    = slices + 1u;
+  const uint32_t vertCount = ( stacks + 1u ) * stride;
+  mesh._Vertices.reserve(vertCount);
+  mesh._Normals.reserve(vertCount);
+  mesh._UVs.reserve(vertCount);
+
+  for ( uint32_t st = 0u; st <= stacks; ++st )
+  {
+    const float vFrac = static_cast<float>(st) / static_cast<float>(stacks);
+    const float theta = kPi * vFrac;
+    const float sinT  = std::sin(theta);
+    const float cosT  = std::cos(theta);
+
+    for ( uint32_t sl = 0u; sl <= slices; ++sl )
+    {
+      const float uFrac = static_cast<float>(sl) / static_cast<float>(slices);
+      const float phi   = 2.0f * kPi * uFrac;
+
+      Vec3 n(sinT * std::cos(phi), cosT, sinT * std::sin(phi));
+      const float nLen = glm::length(n);
+      if ( nLen > 1e-6f )
+        n /= nLen;
+      else
+        n = Vec3(0.0f, ( cosT >= 0.0f ) ? 1.0f : -1.0f, 0.0f);
+
+      mesh._Vertices.push_back(n * r);
+      mesh._Normals.push_back(n);
+      mesh._UVs.push_back(Vec2(uFrac * uvS.x, vFrac * uvS.y));
+    }
+  }
+
+  auto emitTri = [&]( uint32_t iA, uint32_t iB, uint32_t iC )
+  {
+    const Vec3 pA = mesh._Vertices[iA];
+    const Vec3 pB = mesh._Vertices[iB];
+    const Vec3 pC = mesh._Vertices[iC];
+    const Vec3 crossN = glm::cross(pB - pA, pC - pA);
+    const Vec3 avgN   = mesh._Normals[iA] + mesh._Normals[iB] + mesh._Normals[iC];
+    if ( glm::dot(crossN, crossN) < 1e-12f )
+      return;
+
+    uint32_t b = iB;
+    uint32_t c = iC;
+    if ( glm::dot(crossN, avgN) < 0.0f )
+      std::swap(b, c);
+
+    const int ia = static_cast<int>(iA);
+    const int ib = static_cast<int>(b);
+    const int ic = static_cast<int>(c);
+    mesh._Indices.push_back(Vec3i(ia, ia, ia));
+    mesh._Indices.push_back(Vec3i(ib, ib, ib));
+    mesh._Indices.push_back(Vec3i(ic, ic, ic));
+  };
+
+  mesh._Indices.reserve(static_cast<size_t>(stacks) * static_cast<size_t>(slices) * 6u);
+  for ( uint32_t st = 0u; st < stacks; ++st )
+  {
+    for ( uint32_t sl = 0u; sl < slices; ++sl )
+    {
+      const uint32_t i00 = st * stride + sl;
+      const uint32_t i01 = i00 + 1u;
+      const uint32_t i10 = ( st + 1u ) * stride + sl;
+      const uint32_t i11 = i10 + 1u;
+
+      if ( st > 0u )
+        emitTri(i00, i01, i11);
+      if ( st < ( stacks - 1u ) )
+        emitTri(i00, i11, i10);
+    }
+  }
+
+  mesh.ComputeBounds();
+  return ioAssets.AddMesh(std::move(mesh), uri);
+}
+
+// ----------------------------------------------------------------------------
 // Metric Grid Texture & Material
 // One texture tile spans iMajorGridM meters (default 5m x 5m = 5x5 sub-squares of 1m).
 // wait: since projectMetricUV emits 1 UV = 1.0 meter, a 1m x 1m repeating tile with
@@ -626,6 +738,15 @@ bool TryResolveProceduralUri( const std::string & iUri, Registry & ioAssets )
                            ParamFloat(params, "oh", 3.2f),
                            ParamUInt(params, "sides", 16u)).IsValid();
   }
+  if ( StartsWith(iUri, "greybox://sphere") )
+  {
+    const Vec2 uvScale(ParamFloat(params, "su", 2.0f), ParamFloat(params, "sv", 1.0f));
+    return GetOrCreateSphere(ioAssets,
+                             ParamFloat(params, "r", 1.0f),
+                             ParamUInt(params, "slices", 64u),
+                             ParamUInt(params, "stacks", 32u),
+                             uvScale).IsValid();
+  }
   if ( StartsWith(iUri, "greybox://grid_tex") )
   {
     const Vec3 col(ParamFloat(params, "r", 0.5f), ParamFloat(params, "g", 0.5f), ParamFloat(params, "b", 0.5f));
@@ -675,6 +796,13 @@ bool SyncEntityGreyboxBrush( World::EntityWorld & ioWorld,
                             brush->_ArchOpeningHeight,
                             brush->_Sides);
     break;
+  case World::GreyboxShapeType::Sphere:
+    meshH = GetOrCreateSphere(ioAssets,
+                              0.5f * brush->_Dimensions.x,
+                              std::max(8u, brush->_Sides),
+                              std::max(4u, brush->_Sides / 2u),
+                              Vec2(2.0f, 1.0f));
+    break;
   case World::GreyboxShapeType::Box:
   default:
     meshH = GetOrCreateBox(ioAssets, brush->_Dimensions);
@@ -711,10 +839,14 @@ bool SyncEntityGreyboxBrush( World::EntityWorld & ioWorld,
     {
       Physics::ColliderComponent newCol;
       newCol._MotionType = Physics::MotionType::Static;
-      newCol._ShapeType  = ( World::GreyboxShapeType::Box == brush->_Shape )
-        ? Physics::ShapeType::Box
-        : Physics::ShapeType::AutoStaticMesh;
+      if ( World::GreyboxShapeType::Box == brush->_Shape )
+        newCol._ShapeType = Physics::ShapeType::Box;
+      else if ( World::GreyboxShapeType::Sphere == brush->_Shape )
+        newCol._ShapeType = Physics::ShapeType::Sphere;
+      else
+        newCol._ShapeType = Physics::ShapeType::AutoStaticMesh;
       newCol._HalfExtents = 0.5f * glm::max(brush->_Dimensions, Vec3(0.02f));
+      newCol._Radius      = std::max(0.02f, 0.5f * brush->_Dimensions.x);
       newCol._Layer       = Physics::CollisionLayer::StaticWorld;
       newCol._Dirty       = true;
       ioWorld.AddComponent<Physics::ColliderComponent>(iEntity, newCol);

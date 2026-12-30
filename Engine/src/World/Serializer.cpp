@@ -3,10 +3,13 @@
 #include <RTRT/Assets/MeshSimplifier.h>
 #include <RTRT/Assets/Vfs.h>
 
+#include "EnvMap.h"
+#include "PathUtils.h"
 #include "stb_image.h"
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <unordered_map>
@@ -172,6 +175,8 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
       m["mediumAnisotropy"] = mat->_MediumAnisotropy;
       m["mediumType"]       = static_cast<int>(mat->_MediumType);
       m["mediumDensity"]    = mat->_MediumDensity;
+      m["useOrmOcclusion"]  = mat->_UseOrmOcclusion;
+      m["occlusionStrength"] = mat->_OcclusionStrength;
 
       if ( const Assets::Texture * t = iAssets.GetTexture(mat->_BaseColorTex) )         m["baseColorTex"]         = TextureKey(*t);
       if ( const Assets::Texture * t = iAssets.GetTexture(mat->_MetallicRoughnessTex) ) m["metallicRoughnessTex"] = TextureKey(*t);
@@ -195,10 +200,28 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
     }
   }
 
+  Json envMapsJson = Json::array();
+  if ( !iIsPrefab )
+  {
+    for ( Core::EnvMapHandle envH : iAssets.EnvMapHandles() )
+    {
+      if ( const Assets::EnvMap * env = iAssets.GetEnvMap(envH) )
+      {
+        const std::string key = !env->_SourcePath.empty() ? env->_SourcePath : env->_Name;
+        envMapsJson.push_back({
+          { "key",        key              },
+          { "name",       env->_Name       },
+          { "sourcePath", env->_SourcePath }
+        });
+      }
+    }
+  }
+
   root["assets"] = {
     { "textures",  texturesJson  },
     { "materials", materialsJson },
-    { "meshes",    meshesJson    }
+    { "meshes",    meshesJson    },
+    { "envMaps",   envMapsJson   }
   };
 
   // Entities section
@@ -501,6 +524,8 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
         mat._MediumAnisotropy = mj.value("mediumAnisotropy", mat._MediumAnisotropy);
         mat._MediumType       = static_cast<MediumType>(mj.value("mediumType", 0));
         mat._MediumDensity    = mj.value("mediumDensity", mat._MediumDensity);
+        mat._UseOrmOcclusion  = mj.value("useOrmOcclusion", mat._UseOrmOcclusion);
+        mat._OcclusionStrength = mj.value("occlusionStrength", mat._OcclusionStrength);
 
         if ( mj.contains("baseColorTex") )         mat._BaseColorTex         = ioAssets.FindTexture(mj["baseColorTex"].get<std::string>());
         if ( mj.contains("metallicRoughnessTex") ) mat._MetallicRoughnessTex = ioAssets.FindTexture(mj["metallicRoughnessTex"].get<std::string>());
@@ -526,6 +551,54 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
         mesh._Name       = mj.value("name", key);
         mesh._SourcePath = mj.value("sourcePath", "");
         ioAssets.AddMesh(std::move(mesh), key);
+      }
+    }
+
+    if ( !iIsPrefab && assetsJson.contains("envMaps") && assetsJson["envMaps"].is_array() )
+    {
+      for ( const Json & ej : assetsJson["envMaps"] )
+      {
+        const std::string key     = ej.value("key", "");
+        const std::string srcPath = ej.value("sourcePath", key);
+        if ( !key.empty() && ioAssets.FindEnvMap(key).IsValid() )
+          continue;
+        if ( srcPath.empty() )
+          continue;
+
+        std::error_code ec;
+        std::string resolvedEnvPath = srcPath;
+        if ( !std::filesystem::exists(resolvedEnvPath, ec) )
+        {
+          const std::string repoCandidate = PathUtils::GetRepoPath(srcPath);
+          if ( std::filesystem::exists(repoCandidate, ec) )
+          {
+            resolvedEnvPath = repoCandidate;
+          }
+          else
+          {
+            const std::string assetCandidate = PathUtils::GetAssetPath(srcPath);
+            if ( std::filesystem::exists(assetCandidate, ec) )
+              resolvedEnvPath = assetCandidate;
+          }
+        }
+
+        RTRT::EnvMap loader;
+        if ( loader.Load(resolvedEnvPath) && loader.IsInitialized() && loader.GetRawData() )
+        {
+          Assets::EnvMap env;
+          env._Name        = ej.value("name", std::filesystem::path(srcPath).filename().string());
+          env._SourcePath  = srcPath;
+          env._Width       = loader.GetWidth();
+          env._Height      = loader.GetHeight();
+          env._TotalWeight = loader.GetTotalWeight();
+          const size_t pxCount = static_cast<size_t>(env._Width) * static_cast<size_t>(env._Height);
+          env._RawRGB.assign(loader.GetRawData(), loader.GetRawData() + pxCount * 3u);
+          if ( loader.GetCDF() )
+            env._CDF.assign(loader.GetCDF(), loader.GetCDF() + pxCount);
+
+          const Core::EnvMapHandle h = ioAssets.AddEnvMap(std::move(env), key);
+          ioAssets.MarkEnvMapDirty(h);
+        }
       }
     }
   }
