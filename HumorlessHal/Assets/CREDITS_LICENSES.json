@@ -907,6 +907,13 @@
       "license": "CC0-1.0",
       "provenance": "Procedurally modeled in Blender 5.3 with clean low-poly PBR & emissive materials.",
       "notes": "5 ammo pickup modules: Ammo_ShellBox, Ammo_BulletBelt, Ammo_RocketPack, Ammo_GrenadePack, Ammo_EnergyBattery (165.5 KB, 284-780 tris each)."
+    },
+    {
+      "path": "Characters/JackalSwarmer.glb",
+      "author": "Animal Animator (https://sketchfab.com/animalanimator)",
+      "license": "CC-BY-4.0",
+      "provenance": "Adapted from Sketchfab CC-BY-4.0 gray_wolf_northwestern_wolf_rigged_animated (Wolf_Fur alpha cards removed, collapse-decimated from 271k to 14.7k tris preserving UVs/weights, textures resized to 1K max, clips renamed).",
+      "notes": "8 in-place clips (Idle, Walk, Trot, Run, Attack, Death, Snarl, Howl), ~1.06m tall, full 1K PBR, 8.11 MB. Licensed under CC-BY-4.0."
     }
   ]
 }
