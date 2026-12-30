@@ -537,13 +537,15 @@ void GetTextureName( const tinygltf::Model & iGltfModel, const tinygltf::Texture
 {
   oTexName = iGltfTex.name;
 
-  if ( iGltfTex.name.empty() )
+  if ( oTexName.empty() )
   {
     const tinygltf::Image & image = iGltfModel.images[iGltfTex.source];
     if ( !image.name.empty() )
       oTexName = image.name;
-    else
+    else if ( !image.uri.empty() )
       oTexName = image.uri;
+    else
+      oTexName = "EmbeddedImage_" + std::to_string(iGltfTex.source);
   }
 }
 

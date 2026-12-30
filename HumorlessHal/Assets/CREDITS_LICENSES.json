@@ -374,7 +374,7 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation YHvagWpVwCQy8kAjBzSV, Voice bUIk5f5Psl7xDfeYppSR: Boots on the sand, guns loaded, and a whole alien army waiting for me! Oh yeah\u2014this is my kind of vacation!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation YHvagWpVwCQy8kAjBzSV, Voice bUIk5f5Psl7xDfeYppSR: Boots on the sand, guns loaded, and a whole alien army waiting for me! Oh yeah—this is my kind of vacation!"
     },
     {
       "path": "Audio/Voice/vox_arena_lock.mp3",
@@ -388,7 +388,7 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation FavsqI5cAwn7I5vOrkyb, Voice bUIk5f5Psl7xDfeYppSR: Knew it was a trap\u2014and I took it anyway! BRING IT ON!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation FavsqI5cAwn7I5vOrkyb, Voice bUIk5f5Psl7xDfeYppSR: Knew it was a trap—and I took it anyway! BRING IT ON!"
     },
     {
       "path": "Audio/Voice/vox_minotaur_spotted.mp3",
@@ -430,14 +430,14 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 1CoJt03ttiTiaeELQTL1, Voice bUIk5f5Psl7xDfeYppSR: Juiced to two hundred percent! Go ahead\u2014hit me with EVERYTHING you've got!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 1CoJt03ttiTiaeELQTL1, Voice bUIk5f5Psl7xDfeYppSR: Juiced to two hundred percent! Go ahead—hit me with EVERYTHING you've got!"
     },
     {
       "path": "Audio/Voice/vox_flyers_spotted.mp3",
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation zY3NJetWtyNv43iWny0K, Voice bUIk5f5Psl7xDfeYppSR: Eyes on the sky! Winged bastards incoming\u2014clip 'em out of the air!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation zY3NJetWtyNv43iWny0K, Voice bUIk5f5Psl7xDfeYppSR: Eyes on the sky! Winged bastards incoming—clip 'em out of the air!"
     },
     {
       "path": "Audio/Voice/vox_boss_spotted.mp3",
@@ -739,6 +739,34 @@
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
       "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 9KZtatw9uW2d64GMXmWm: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Tarnished Bronze Variant (Option 04C: Cast Relic Bronze)"
+    },
+    {
+      "path": "Weapons/Weapon_HeavyPistol.glb",
+      "author": "BarcodeGames (https://sketchfab.com/barcodegames)",
+      "license": "Sketchfab-Standard",
+      "provenance": "https://sketchfab.com/3d-models/mark-23-animated-free-7abebe340aca4f46b36368417b3ca920 (converted from glTF to embedded GLB; clip start times shifted to 0.0s; unused sound/ folder dropped)",
+      "notes": "Title: 'Mark 23 Animated (Free)'. 7,761 tris, 54 joints, 4 clips (Reload, Shoot, Hide, Draw) normalized to 0.0s. BaseColor textures only (no normal/MR maps)."
+    },
+    {
+      "path": "Weapons/Weapon_CoachShotgun.glb",
+      "author": "DJMaesen (https://sketchfab.com/bumstrum)",
+      "license": "CC-BY-4.0",
+      "provenance": "https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2 (converted from glTF to embedded GLB; allanims split into 6 named clips starting at 0.0s)",
+      "notes": "Title: 'shotgun animated'. 16,725 tris, 47 joints, full 2K PBR (bc/mr/nrm/occ), 6 clips (Shoot, Pump, Reload, Draw, Idle, Hide). Attribution: This work is based on 'shotgun animated' by DJMaesen licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Weapons/Weapon_RotaryMinigun.glb",
+      "author": "DJMaesen (https://sketchfab.com/bumstrum)",
+      "license": "CC-BY-4.0",
+      "provenance": "https://sketchfab.com/3d-models/minigun-animated-e5dbbb2d2e594ebfac33d82d65a97380 (converted from glTF to embedded GLB; allanims split into 5 named clips starting at 0.0s)",
+      "notes": "Title: 'Minigun animated'. 19,906 tris, 50 joints, full 2K PBR (bc/mr/nrm/occ), 5 clips (Shoot, Idle, Reload, Draw, Hide). Attribution: This work is based on 'Minigun animated' by DJMaesen licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Weapons/Weapon_RocketLauncher.glb",
+      "author": "TheParaziT (https://sketchfab.com/TheParaziT)",
+      "license": "CC-BY-4.0",
+      "provenance": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5 (converted from glTF to embedded GLB; removed leftover Viewer_Cube__0 mesh and material)",
+      "notes": "Title: 'RPG-7 Animations'. 55,956 tris, 166 joints, 2K weapon PBR + 1K mannequin arms (bc/nrm), 14 clips (MC_RPG7_*). Attribution: This work is based on 'RPG-7 Animations' by TheParaziT licensed under CC-BY-4.0."
     }
   ]
 }
