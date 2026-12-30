@@ -374,7 +374,7 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation YHvagWpVwCQy8kAjBzSV, Voice bUIk5f5Psl7xDfeYppSR: Boots on the sand, guns loaded, and a whole alien army waiting for me! Oh yeah—this is my kind of vacation!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation YHvagWpVwCQy8kAjBzSV, Voice bUIk5f5Psl7xDfeYppSR: Boots on the sand, guns loaded, and a whole alien army waiting for me! Oh yeah\u2014this is my kind of vacation!"
     },
     {
       "path": "Audio/Voice/vox_arena_lock.mp3",
@@ -388,7 +388,7 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation FavsqI5cAwn7I5vOrkyb, Voice bUIk5f5Psl7xDfeYppSR: Knew it was a trap—and I took it anyway! BRING IT ON!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation FavsqI5cAwn7I5vOrkyb, Voice bUIk5f5Psl7xDfeYppSR: Knew it was a trap\u2014and I took it anyway! BRING IT ON!"
     },
     {
       "path": "Audio/Voice/vox_minotaur_spotted.mp3",
@@ -430,14 +430,14 @@
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 1CoJt03ttiTiaeELQTL1, Voice bUIk5f5Psl7xDfeYppSR: Juiced to two hundred percent! Go ahead—hit me with EVERYTHING you've got!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation 1CoJt03ttiTiaeELQTL1, Voice bUIk5f5Psl7xDfeYppSR: Juiced to two hundred percent! Go ahead\u2014hit me with EVERYTHING you've got!"
     },
     {
       "path": "Audio/Voice/vox_flyers_spotted.mp3",
       "author": "ElevenLabs v4 (Voice: Henry - bUIk5f5Psl7xDfeYppSR) (Humorless Hal Project)",
       "license": "ElevenLabs-Commercial",
       "provenance": "Generated via ElevenLabs MCP (eleven_v4)",
-      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation zY3NJetWtyNv43iWny0K, Voice bUIk5f5Psl7xDfeYppSR: Eyes on the sky! Winged bastards incoming—clip 'em out of the air!"
+      "notes": "Flow vawm5eeW2DOyOWufh8br, Generation zY3NJetWtyNv43iWny0K, Voice bUIk5f5Psl7xDfeYppSR: Eyes on the sky! Winged bastards incoming\u2014clip 'em out of the air!"
     },
     {
       "path": "Audio/Voice/vox_boss_spotted.mp3",
@@ -487,6 +487,258 @@
       "license": "OpenAI-Commercial",
       "provenance": "Generated via ChatGPT",
       "notes": "2304x1728 RGBA transparent PNG official game title logo ('HUMORLESS HAL' with crosshair reticle and ink splatter)."
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 8GFX0A58PHo25JxtNXv7: 2048x2048 seamless sRGB albedo map for Weathered Sandstone (Primary M5-PBR-01, Option 01C: Chiseled Ruin Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 8GFX0A58PHo25JxtNXv7: 2048x2048 seamless OpenGL tangent-space normal map for Weathered Sandstone (Primary M5-PBR-01, Option 01C: Chiseled Ruin Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 8GFX0A58PHo25JxtNXv7: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Weathered Sandstone (Primary M5-PBR-01, Option 01C: Chiseled Ruin Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation UZGLa8iJFU1WfyflgOaB: 2048x2048 seamless sRGB albedo map for Desert Sand (Primary M5-PBR-02, Option 02C: Coarse Basin Sand & Chips)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation UZGLa8iJFU1WfyflgOaB: 2048x2048 seamless OpenGL tangent-space normal map for Desert Sand (Primary M5-PBR-02, Option 02C: Coarse Basin Sand & Chips)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation UZGLa8iJFU1WfyflgOaB: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Desert Sand (Primary M5-PBR-02, Option 02C: Coarse Basin Sand & Chips)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation f6jIttBhBpSCkpYuarpm: 2048x2048 seamless sRGB albedo map for Carved Basalt (Primary M5-PBR-03, Option 03C: Monolithic Black Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation f6jIttBhBpSCkpYuarpm: 2048x2048 seamless OpenGL tangent-space normal map for Carved Basalt (Primary M5-PBR-03, Option 03C: Monolithic Black Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation f6jIttBhBpSCkpYuarpm: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Carved Basalt (Primary M5-PBR-03, Option 03C: Monolithic Black Stone)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze/Albedo.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation cArHMCv5j5QCRnF0VA1c: 2048x2048 seamless sRGB albedo map for Tarnished Bronze (Primary M5-PBR-04, Option 04B: Pharaonic Sun-Gold Brass)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze/Normal.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation cArHMCv5j5QCRnF0VA1c: 2048x2048 seamless OpenGL tangent-space normal map for Tarnished Bronze (Primary M5-PBR-04, Option 04B: Pharaonic Sun-Gold Brass)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze/ORM.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation cArHMCv5j5QCRnF0VA1c: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Tarnished Bronze (Primary M5-PBR-04, Option 04B: Pharaonic Sun-Gold Brass)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Ashlar/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 5odlC739tEvOQjkAeXzB: 2048x2048 seamless sRGB albedo map for Weathered Sandstone Variant (Option 01A: Ashlar Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Ashlar/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 5odlC739tEvOQjkAeXzB: 2048x2048 seamless OpenGL tangent-space normal map for Weathered Sandstone Variant (Option 01A: Ashlar Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Ashlar/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 5odlC739tEvOQjkAeXzB: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Weathered Sandstone Variant (Option 01A: Ashlar Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Slabs/Albedo.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 84awZQpammhKhgLtL4fn: 2048x2048 seamless sRGB albedo map for Weathered Sandstone Variant (Option 01B: Sun-Bleached Slabs)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Slabs/Normal.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 84awZQpammhKhgLtL4fn: 2048x2048 seamless OpenGL tangent-space normal map for Weathered Sandstone Variant (Option 01B: Sun-Bleached Slabs)"
+    },
+    {
+      "path": "Environments/Materials/PBR_WeatheredSandstone_Slabs/ORM.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 84awZQpammhKhgLtL4fn: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Weathered Sandstone Variant (Option 01B: Sun-Bleached Slabs)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Dunes/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation wm6fgMJ3P583AG6r7eLX: 2048x2048 seamless sRGB albedo map for Desert Sand Variant (Option 02A: Wind-Rippled Dunes)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Dunes/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation wm6fgMJ3P583AG6r7eLX: 2048x2048 seamless OpenGL tangent-space normal map for Desert Sand Variant (Option 02A: Wind-Rippled Dunes)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Dunes/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation wm6fgMJ3P583AG6r7eLX: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Desert Sand Variant (Option 02A: Wind-Rippled Dunes)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Courtyard/Albedo.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 6uDETCJXT3SqwVFnjUhY: 2048x2048 seamless sRGB albedo map for Desert Sand Variant (Option 02B: Packed Courtyard Grit)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Courtyard/Normal.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 6uDETCJXT3SqwVFnjUhY: 2048x2048 seamless OpenGL tangent-space normal map for Desert Sand Variant (Option 02B: Packed Courtyard Grit)"
+    },
+    {
+      "path": "Environments/Materials/PBR_DesertSand_Courtyard/ORM.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 6uDETCJXT3SqwVFnjUhY: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Desert Sand Variant (Option 02B: Packed Courtyard Grit)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Volcanic/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation pTEPzWB1Cjk0JMBJhFxk: 2048x2048 seamless sRGB albedo map for Carved Basalt Variant (Option 03A: Volcanic Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Volcanic/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation pTEPzWB1Cjk0JMBJhFxk: 2048x2048 seamless OpenGL tangent-space normal map for Carved Basalt Variant (Option 03A: Volcanic Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Volcanic/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation pTEPzWB1Cjk0JMBJhFxk: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Carved Basalt Variant (Option 03A: Volcanic Masonry)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Obsidian/Albedo.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation kvOh6imKm1MQeYR9s138: 2048x2048 seamless sRGB albedo map for Carved Basalt Variant (Option 03B: Alien-Pharaonic Obsidian)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Obsidian/Normal.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation kvOh6imKm1MQeYR9s138: 2048x2048 seamless OpenGL tangent-space normal map for Carved Basalt Variant (Option 03B: Alien-Pharaonic Obsidian)"
+    },
+    {
+      "path": "Environments/Materials/PBR_CarvedBasalt_Obsidian/ORM.png",
+      "author": "ElevenLabs Creative (Seedream 5 Pro) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (bytedance-seedream-5-pro) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation kvOh6imKm1MQeYR9s138: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Carved Basalt Variant (Option 03B: Alien-Pharaonic Obsidian)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_Hammered/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation DxYYrZAPf8Vktl64QaQp: 2048x2048 seamless sRGB albedo map for Tarnished Bronze Variant (Option 04A: Hammered Temple Bronze)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_Hammered/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation DxYYrZAPf8Vktl64QaQp: 2048x2048 seamless OpenGL tangent-space normal map for Tarnished Bronze Variant (Option 04A: Hammered Temple Bronze)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_Hammered/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.6 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.6-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation DxYYrZAPf8Vktl64QaQp: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Tarnished Bronze Variant (Option 04A: Hammered Temple Bronze)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_CastRelic/Albedo.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 9KZtatw9uW2d64GMXmWm: 2048x2048 seamless sRGB albedo map for Tarnished Bronze Variant (Option 04C: Cast Relic Bronze)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_CastRelic/Normal.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 9KZtatw9uW2d64GMXmWm: 2048x2048 seamless OpenGL tangent-space normal map for Tarnished Bronze Variant (Option 04C: Cast Relic Bronze)"
+    },
+    {
+      "path": "Environments/Materials/PBR_TarnishedBronze_CastRelic/ORM.png",
+      "author": "ElevenLabs Creative (GPT Image 2.5 Sunburst) (Humorless Hal Project)",
+      "license": "ElevenLabs-Commercial",
+      "provenance": "Generated via ElevenLabs MCP (gpt-image-2.5-sunburst) + RTRT seamless PBR synthesis",
+      "notes": "Flow LfTxPxaV8aK52HCN31N0, Generation 9KZtatw9uW2d64GMXmWm: 2048x2048 seamless glTF ORM map (R=AO, G=Roughness, B=Metallic) for Tarnished Bronze Variant (Option 04C: Cast Relic Bronze)"
     }
   ]
 }
