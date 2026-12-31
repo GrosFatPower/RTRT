@@ -914,6 +914,27 @@
       "license": "CC-BY-4.0",
       "provenance": "Adapted from Sketchfab CC-BY-4.0 gray_wolf_northwestern_wolf_rigged_animated (Wolf_Fur alpha cards removed, collapse-decimated from 271k to 14.7k tris preserving UVs/weights, textures resized to 1K max, clips renamed).",
       "notes": "8 in-place clips (Idle, Walk, Trot, Run, Attack, Death, Snarl, Howl), ~1.06m tall, full 1K PBR, 8.11 MB. Licensed under CC-BY-4.0."
+    },
+    {
+      "path": "Characters/BronzeMinotaur.glb",
+      "author": "Natan (VaelNTN) (Unreal Fab)",
+      "license": "Fab-Standard",
+      "provenance": "Adapted from Fab Standard asset 'Free Boss - Infernal Demon Lord - Rigged 3D Monster with 17 Animations' (scaled 3.20m -> 2.85m, decimated 39.8k -> 19.1k tris, horizontal Hips root-motion stripped on locomotion clips, 10 canonical clips).",
+      "notes": "10 clips (Idle, Walk, Charge, Roar, Attack, AttackHeavy, SpecialCast, Hit, Recover, Death), 2.73 MB, Mixamo 65-bone rig. Commercial use allowed outside UE under Fab Standard EULA."
+    },
+    {
+      "path": "Characters/SolarCaster.glb",
+      "author": "Unreal Fab Creator (Cursed Pharaoh Demoness — Nefer Sekhem) + Humorless Hal Project",
+      "license": "Fab-Standard",
+      "provenance": "Adapted from Fab Standard asset 'Cursed Pharaoh Demoness — Nefer Sekhem' Idle.glb (scaled to 2.05m, 1K textures, added glowing emerald staff crystal on WPN_R, retargeted Walk/Windup/Attack/Death onto Bip001 rig in Blender 5.3).",
+      "notes": "5 clips (Idle, Walk, Windup, Attack, Death), 11.5k tris, 9.34 MB, Bip001 127-bone rig. Commercial use allowed outside UE under Fab Standard EULA."
+    },
+    {
+      "path": "Characters/OverloadZealot.glb",
+      "author": "Sketchfab/Fab Creator (zombie-number-7-animated) + Humorless Hal Project",
+      "license": "CC-BY-4.0",
+      "provenance": "Adapted from CC-BY asset 'zombie-number-7-animated' zom_7.glb (scaled 1.83m -> 1.75m, decimated ~11k tris, added glowing orange-red solar bombs to LeftHand/RightHand/Spine2, crimson-rust desert visibility tint, horizontal Hips root-motion stripped).",
+      "notes": "6 in-place clips (Idle, Walk, Sprint, Windup, Attack, Death), 5.62 MB, Mixamo 65-bone rig. Licensed under CC-BY-4.0."
     }
   ]
 }
