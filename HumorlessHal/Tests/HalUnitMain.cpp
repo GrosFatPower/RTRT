@@ -635,6 +635,32 @@ bool TestWeaponsHitscanAndAmmoPools()
   wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
   ok &= Check(std::fabs(dVit._Health - 478.0f) < 1e-2f, "Pistol deals 22 dmg");
 
+  inv._DualPistols = true;
+  for ( int shot = 0; shot < 3; ++shot )
+  {
+    Hal::HalCombatFeedbackBuffer effects;
+    inv._FireCooldown = 0.0f;
+    wepSys.FixedTick(kFixedDt, fire, db, dmgSys, player, eye, fwd, right, up, world, assets, physics, &effects);
+    const bool left = shot == 1;
+    ok &= Check(inv._LastDualShot == ( left ? Hal::HalPistolHand::Left : Hal::HalPistolHand::Right ),
+                "Dual pistol firing hand alternates right-left-right");
+    ok &= Check(effects._Tracers.size() == 1u, "One tracer per dual pistol shot");
+    if ( effects._Tracers.empty() )
+      continue;
+    const auto & tracer = effects._Tracers.front();
+    ok &= Check(left ? tracer._Start.x < 0.0f : tracer._Start.x > 0.0f, "Tracer starts on firing side");
+    bool flash = false, sparks = false;
+    for ( const auto & event : effects._Vfx )
+    {
+      if ( event._PresetName == "MuzzleFlash" )
+        flash = glm::length(event._Origin - tracer._Start) < 1e-4f;
+      if ( event._PresetName == "ImpactSparks" )
+        sparks = glm::length(event._Origin - tracer._End) < 1e-4f;
+    }
+    ok &= Check(flash && sparks, "Dual pistol flash and impact match tracer endpoints");
+  }
+  inv._DualPistols = false;
+
   // Switch to Shotgun (0.18 s swap; wait 18 ticks so Pistol's 0.286 s cooldown also clears)
   Hal::HalWeaponInput selSg;
   selSg._SelectSlot = 1;

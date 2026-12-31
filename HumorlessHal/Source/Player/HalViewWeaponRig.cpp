@@ -89,7 +89,6 @@ void HalViewWeaponRig::EnsureCreated( RTRT::World::EntityWorld & ioWorld,
   _WeaponVisible.fill(false);
   _ShotgunPumpPending.fill(false);
   _DualLeftVisible      = false;
-  _DualAlternateLeft    = false;
   _LastActiveWeapon     = HalWeaponId::Count;
   _LastFireCooldown     = 0.0f;
   _MinigunBarrelsEntity = RTRT::Core::EntityHandle::Invalid();
@@ -336,7 +335,7 @@ void HalViewWeaponRig::TriggerDrawClip( HalWeaponId iId,
 }
 
 void HalViewWeaponRig::TriggerShootClip( HalWeaponId iId,
-                                         bool iDualActive,
+                                         bool iLeftPistol,
                                          RTRT::World::EntityWorld & ioWorld )
 {
   const size_t idx = static_cast<size_t>(iId);
@@ -346,7 +345,7 @@ void HalViewWeaponRig::TriggerShootClip( HalWeaponId iId,
 
   if ( iId == HalWeaponId::Pistol )
   {
-    if ( iDualActive && _DualAlternateLeft && _DualLeftInstance._AnimatorEntity.IsValid() )
+    if ( iLeftPistol && _DualLeftInstance._AnimatorEntity.IsValid() )
     {
       SetClip(_DualLeftInstance._AnimatorEntity, clips._Shoot, false, 1.25f, true, true, ioWorld);
     }
@@ -354,8 +353,6 @@ void HalViewWeaponRig::TriggerShootClip( HalWeaponId iId,
     {
       SetClip(_WeaponInstances[idx]._AnimatorEntity, clips._Shoot, false, 1.25f, true, true, ioWorld);
     }
-    if ( iDualActive )
-      _DualAlternateLeft = !_DualAlternateLeft;
   }
   else if ( iId == HalWeaponId::Shotgun )
   {
@@ -409,7 +406,7 @@ void HalViewWeaponRig::Update( float iDeltaTime,
   if ( weaponChanged && iVisible )
     TriggerDrawClip(iInv._ActiveWeapon, dualActive, ioWorld, iAssets);
   else if ( shotFired && iVisible )
-    TriggerShootClip(iInv._ActiveWeapon, dualActive, ioWorld);
+    TriggerShootClip(iInv._ActiveWeapon, dualActive && iInv._LastDualShot == HalPistolHand::Left, ioWorld);
 
   _LastActiveWeapon = iInv._ActiveWeapon;
   _LastFireCooldown = iInv._FireCooldown;

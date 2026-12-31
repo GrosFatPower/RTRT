@@ -262,15 +262,17 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     poolAmt = std::max(0, poolAmt - def._AmmoPerShot);
   }
 
-  const float cadence = ( ( def._Id == HalWeaponId::Pistol ) && inv->_DualPistols )
-    ? def._DualFireRate
-    : def._FireRate;
+  const bool dual = def._Id == HalWeaponId::Pistol && inv->_DualPistols;
+  if ( dual )
+    inv->_LastDualShot = inv->_LastDualShot == HalPistolHand::Right ? HalPistolHand::Left : HalPistolHand::Right;
+  const float cadence = dual ? def._DualFireRate : def._FireRate;
   inv->_FireCooldown     = 1.0f / std::max(0.1f, cadence);
   inv->_RecoilKick       = 1.0f;
   inv->_MuzzleFlashTimer = 0.06f;
 
-  // Visual muzzle origin slightly right/down of eye
-  const Vec3 muzzlePos = iEyePos + iLookFwd * 0.72f + iLookRight * 0.22f - iLookUp * 0.14f;
+  // Mirror the visual origin while keeping the hitscan ray aligned with the crosshair.
+  const float muzzleX = ( dual && inv->_LastDualShot == HalPistolHand::Left ) ? -0.22f : 0.22f;
+  const Vec3 muzzlePos = iEyePos + iLookFwd * 0.72f + iLookRight * muzzleX - iLookUp * 0.14f;
   if ( ioFeedback )
   {
     ioFeedback->PushSfx2D(def._SfxId, 0.85f, 0.96f + 0.08f * ( static_cast<float>(NextSpreadSeed() & 0xFFu) / 255.0f ));

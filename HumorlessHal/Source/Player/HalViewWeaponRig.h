@@ -78,7 +78,7 @@ private:
                         const RTRT::Assets::Registry & iAssets );
 
   void TriggerShootClip( HalWeaponId iId,
-                         bool iDualActive,
+                         bool iLeftPistol,
                          RTRT::World::EntityWorld & ioWorld );
 
   void SetClip( RTRT::Core::EntityHandle iAnimEnt,
@@ -111,7 +111,6 @@ private:
   RTRT::Core::EntityHandle    _DualPistolLeft;
   RTRT::Assets::ModelInstance _DualLeftInstance;
   bool                        _DualLeftVisible   = false;
-  bool                        _DualAlternateLeft = false;
 
   RTRT::Core::EntityHandle    _MinigunBarrelsEntity;
   Vec4                        _MinigunBarrelsBaseRot = Vec4(0.0f, 0.0f, 0.0f, 1.0f);

@@ -124,10 +124,13 @@ struct HalVitalityComponent
 // HalWeaponInventoryComponent
 // Direct-reserve arsenal state (zero magazine reloads, 0.18 s switch).
 // ----------------------------------------------------------------------------
+enum class HalPistolHand : uint8_t { None, Right, Left };
+
 struct HalWeaponInventoryComponent
 {
   uint32_t    _UnlockedMask     = WeaponBit(HalWeaponId::Pistol) | WeaponBit(HalWeaponId::RocketLauncher);
   bool        _DualPistols      = false;
+  HalPistolHand _LastDualShot   = HalPistolHand::None;
   HalWeaponId _ActiveWeapon     = HalWeaponId::Pistol;
   HalWeaponId _PendingWeapon    = HalWeaponId::Pistol;
   HalWeaponId _PreviousWeapon   = HalWeaponId::Pistol;
