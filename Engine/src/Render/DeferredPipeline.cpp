@@ -76,8 +76,9 @@ struct PostProcessPushParams
   uint32_t _SamplerIdx  = 0u;
   float    _Exposure    = 1.0f;
   uint32_t _ToneMapping = 1u;
+  Vec2     _FxaaTexelSize = Vec2(0.0f);
 };
-static_assert(sizeof(PostProcessPushParams) == 16u, "PostProcessPushParams layout check");
+static_assert(sizeof(PostProcessPushParams) == 24u, "PostProcessPushParams layout check");
 
 struct PackDeferredDlssPushParams
 {
@@ -1590,7 +1591,10 @@ void DeferredPipeline::RecordFrame(
     const Gpu::PipelineHandle pipe = _PostProcessPipeline;
     PostProcessPushParams push;
     push._HdrTexIdx   = _Device->GetBindlessTextureIndex(postHdrInput);
-    push._SamplerIdx  = isScaled ? addr._DefaultSamplerIdx : pointSamplerIdx;
+    const bool fxaa = iCamera._FXAA && !dlssEvaluated;
+    push._SamplerIdx  = ( isScaled || fxaa ) ? addr._DefaultSamplerIdx : pointSamplerIdx;
+    if ( fxaa )
+      push._FxaaTexelSize = Vec2(1.0f / iWidth, 1.0f / iHeight);
     push._Exposure    = iCamera._Exposure;
     push._ToneMapping = ( _OutputFormat == Gpu::Format::RGBA32Float ) ? 2u : ( iCamera._ToneMapping ? 1u : 0u );
 

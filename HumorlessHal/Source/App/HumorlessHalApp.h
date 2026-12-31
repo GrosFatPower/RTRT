@@ -132,6 +132,12 @@ private:
   RTRT::Render::GpuAccelStruct     _RtAccel;
   bool                             _RtSceneReady = false;
   RTRT::Render::DeferredPipeline   _Deferred;
+  RTRT::Render::DlssUpscaler       _Dlss;
+  enum class AntiAliasing { Off, FXAA, DLAA, DlssQuality };
+  AntiAliasing _AntiAliasing = AntiAliasing::FXAA;
+  RTRT::DlssMode _LastDlssMode = RTRT::DlssMode::Off;
+  uint32_t _LastOutputWidth = 0u;
+  uint32_t _LastOutputHeight = 0u;
   RTRT::Render::SkyAtmosphere      _SkyAtmosphere;
   RTRT::Render::ParticleSystem     _Particles;
   RTRT::Render::DecalSystem        _Decals;

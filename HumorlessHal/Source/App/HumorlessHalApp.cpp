@@ -673,6 +673,8 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
     return 1;
   }
 
+  _Dlss.Initialize(*ioContext._GpuDevice);
+  _AntiAliasing = _Dlss.IsDlssSrSupported() ? AntiAliasing::DLAA : AntiAliasing::FXAA;
   {
     std::string skyErr;
     if ( !_SkyAtmosphere.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &skyErr) )
@@ -756,6 +758,7 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
   _Decals.Shutdown();
   _Particles.Shutdown();
   _SkyAtmosphere.Shutdown();
+  _Dlss.Shutdown();
   _Deferred.Shutdown();
   _RtAccel.Shutdown();
   _GpuScene.Shutdown();
@@ -1782,7 +1785,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     ImGui::PushFont(_HudBodyFont, 24.0f * menuScale);
 
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(540.0f * menuScale, 720.0f * menuScale), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(540.0f * menuScale, std::min(vpSize.y, 780.0f * menuScale)), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
     ImGui::TextUnformatted("Humorless Hal");
@@ -1839,6 +1842,15 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       UpdateCursorCapture(ioContext);
     }
 #endif
+    ImGui::Separator();
+    static const char * kAaLabels[] = { "Off", "FXAA", "DLAA (Native)", "DLSS (Quality)" };
+    int aa = static_cast<int>(_AntiAliasing);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+    if ( ImGui::Combo("Anti-aliasing", &aa, kAaLabels, _Dlss.IsDlssSrSupported() ? 4 : 2) )
+    {
+      _AntiAliasing = static_cast<AntiAliasing>(aa);
+      _PrevViewProjValid = false;
+    }
     ImGui::Separator();
     ImGui::TextUnformatted("Audio Mixer");
     float masterVol = _Audio.GetMasterVolume();
@@ -1993,9 +2005,45 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   const Mat4x4 viewProj = proj * view;
   _LastViewProj = viewProj;
 
+  const bool resized = w != _LastOutputWidth || h != _LastOutputHeight;
+  if ( resized )
+  {
+    _PrevViewProjValid = false;
+    _LastOutputWidth = w;
+    _LastOutputHeight = h;
+  }
+  RTRT::DlssMode dlssMode = RTRT::DlssMode::Off;
+  if ( _AntiAliasing == AntiAliasing::DLAA )
+    dlssMode = RTRT::DlssMode::DLAA;
+  else if ( _AntiAliasing == AntiAliasing::DlssQuality )
+    dlssMode = RTRT::DlssMode::Quality;
+
+  // Release the previous Streamline viewport before changing mode or target size.
+  if ( _LastDlssMode != RTRT::DlssMode::Off && ( resized || _LastDlssMode != dlssMode ) )
+  {
+    _Dlss.Initialize(*ioContext._GpuDevice);
+    if ( dlssMode != RTRT::DlssMode::Off && !_Dlss.IsDlssSrSupported() )
+    {
+      dlssMode = RTRT::DlssMode::Off;
+      _AntiAliasing = AntiAliasing::FXAA;
+    }
+  }
+  _LastDlssMode = dlssMode;
+  const bool useDlss = dlssMode != RTRT::DlssMode::Off;
+  const auto renderSize = _Dlss.QueryOptimalSettings(w, h, dlssMode);
+  const uint32_t renderW = renderSize._RenderWidth;
+  const uint32_t renderH = renderSize._RenderHeight;
   RTRT::Render::DeferredCameraData cam;
-  cam._ViewProj           = viewProj;
-  cam._InvViewProj        = glm::inverse(viewProj);
+  cam._FXAA = _AntiAliasing == AntiAliasing::FXAA;
+  Mat4x4 jitteredProj = proj;
+  if ( useDlss )
+  {
+    cam._JitterOffsetPixels = RTRT::Render::DlssUpscaler::ComputeHaltonJitter(_PresentedFrames, renderW, w);
+    jitteredProj[2][0] -= 2.0f * cam._JitterOffsetPixels.x / renderW;
+    jitteredProj[2][1] -= 2.0f * cam._JitterOffsetPixels.y / renderH;
+  }
+  cam._ViewProj           = jitteredProj * view;
+  cam._InvViewProj        = glm::inverse(cam._ViewProj);
   cam._PrevViewProj       = _PrevViewProjValid ? _PrevViewProj : viewProj;
   cam._UnjitteredViewProj = viewProj;
   cam._ViewMatrix         = view;
@@ -2053,16 +2101,16 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     ioGraph,
     _GpuScene,
     cam,
-    w,
-    h,
+    renderW,
+    renderH,
     ioContext._SwapchainImage,
     _RtSceneReady ? &_RtAccel : nullptr,
     &hybrid,
     w,
     h,
-    nullptr,
-    RTRT::DlssMode::Off,
-    false,
+    useDlss ? &_Dlss : nullptr,
+    dlssMode,
+    resetGiHistory,
     nullptr,
     false,
     activeSky,

@@ -53,6 +53,7 @@ struct DeferredCameraData
   bool     _EnableSkybox       = true;
   float    _SkyRotationRadians = 0.0f;
   bool     _ShowLights         = false;
+  bool     _FXAA               = false;
 };
 
 struct DeferredHybridSettings

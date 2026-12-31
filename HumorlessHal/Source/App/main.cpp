@@ -1,4 +1,5 @@
 #include "App/HumorlessHalApp.h"
+#include "Core/HalWorld.h"
 
 #include "PathUtils.h"
 
@@ -104,6 +105,8 @@ int main( int iArgc, char ** iArgv )
   hostCfg._FixedStepSeconds = 1.0 / 60.0;
   hostCfg._VSync            = false;
   hostCfg._Visible          = ( smokeFrames == 0u );
+  hostCfg._LoadingBackground = Hal::ResolveHalPath("Assets/UI/LevelCard_Colonnade.png");
+  hostCfg._LoadingLogo       = Hal::ResolveHalPath("Assets/UI/HumorlessHal_Logo.png");
   hostCfg._GraphicsApi      = RTRT::Framework::GraphicsApi::Vulkan13;
 
   RTRT::Framework::AppHost host(hostCfg);

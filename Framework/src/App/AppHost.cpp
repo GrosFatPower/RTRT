@@ -14,6 +14,7 @@
 #include <GLFW/glfw3.h>
 
 #include "imgui.h"
+#include "Texture.h"
 #include "backends/imgui_impl_glfw.h"
 #if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
 #define IMGUI_IMPL_VULKAN_USE_VOLK
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <vector>
@@ -40,6 +42,46 @@ void GlfwErrorCallback( int iError, const char * iDescription )
 }
 
 } // namespace
+
+struct AppHost::LoadingArt
+{
+  ImTextureData _Background;
+  ImTextureData _Logo;
+
+  static void UpdateTexture( ImTextureData & ioTexture )
+  {
+#if defined(RTRT_HAS_VULKAN) && RTRT_HAS_VULKAN
+    ImGui_ImplVulkan_UpdateTexture(&ioTexture);
+#elif defined(RTRT_HAS_METAL) && RTRT_HAS_METAL
+    AppHostMetal_UpdateTexture(&ioTexture);
+#endif
+  }
+
+  static void Load( const std::string & iPath, ImTextureData & oTexture )
+  {
+    Texture image;
+    if ( iPath.empty() || !image.Load(iPath) )
+      return;
+    oTexture.Create(ImTextureFormat_RGBA32, image.GetWidth(), image.GetHeight());
+    std::memcpy(oTexture.Pixels, image.GetUCData(), oTexture.GetSizeInBytes());
+    UpdateTexture(oTexture);
+    oTexture.DestroyPixels();
+  }
+
+  void Release( Gpu::Device & iDevice, uint32_t iImageCount )
+  {
+    iDevice.WaitIdle();
+    for ( auto * texture : { &_Background, &_Logo } )
+    {
+      if ( texture->Status != ImTextureStatus_OK )
+        continue;
+      // The swapchain is idle, so no frame can still reference this texture.
+      texture->UnusedFrames = static_cast<int>(std::max(2u, iImageCount));
+      texture->SetStatus(ImTextureStatus_WantDestroy);
+      UpdateTexture(*texture);
+    }
+  }
+};
 
 // ----------------------------------------------------------------------------
 // CTOR / DTOR
@@ -126,6 +168,12 @@ bool AppHost::InitializeWindowAndContext()
 
   if ( _Config._Visible )
   {
+    if ( _ImGuiVulkanInitialized && !_Config._LoadingBackground.empty() )
+    {
+      _LoadingArt = std::make_unique<LoadingArt>();
+      LoadingArt::Load(_Config._LoadingBackground, _LoadingArt->_Background);
+      LoadingArt::Load(_Config._LoadingLogo, _LoadingArt->_Logo);
+    }
     glfwShowWindow(rawWindow);
     glfwGetFramebufferSize(rawWindow, &_Context._Width, &_Context._Height);
     RenderLoadingFrame(0.02f, "Initializing graphics context...");
@@ -196,22 +244,48 @@ void AppHost::RenderLoadingFrame( float iProgress, const char * iStatus )
   if ( ImGui::Begin("##RTRT_LoadingScreen", nullptr, flags) )
   {
     ImDrawList * drawList = ImGui::GetWindowDrawList();
+    const bool hasArt = _LoadingArt && _LoadingArt->_Background.Status == ImTextureStatus_OK;
+    if ( hasArt )
+    {
+      auto & bg = _LoadingArt->_Background;
+      const float scale = std::max(vpSize.x / bg.Width, vpSize.y / bg.Height);
+      const ImVec2 origin(vpPos.x + (vpSize.x - bg.Width * scale) * 0.5f,
+                          vpPos.y + (vpSize.y - bg.Height * scale) * 0.5f);
+      drawList->AddImage(bg.GetTexRef(), origin, ImVec2(origin.x + bg.Width * scale, origin.y + bg.Height * scale));
+
+      const ImVec2 end(vpPos.x + vpSize.x, vpPos.y + vpSize.y);
+      const ImU32 clear = IM_COL32(0, 0, 0, 0);
+      const ImU32 dark = IM_COL32(0, 0, 0, 225);
+      drawList->AddRectFilledMultiColor(ImVec2(vpPos.x, end.y - vpSize.y * 0.27f), end, clear, clear, dark, dark);
+      auto & logo = _LoadingArt->_Logo;
+      if ( logo.Status == ImTextureStatus_OK )
+      {
+        const float width = std::min(vpSize.x * 0.30f, vpSize.y * 0.55f);
+        const float height = width * logo.Height / logo.Width;
+        const float margin = vpSize.y * 0.035f;
+        const ImVec2 topLeft(end.x - margin - width, vpPos.y + margin - height * 0.18f);
+        drawList->AddImage(logo.GetTexRef(), topLeft, ImVec2(topLeft.x + width, topLeft.y + height));
+      }
+    }
 
     const float barWidth  = std::clamp(vpSize.x * 0.42f, 280.0f, 520.0f);
     const float barHeight = 14.0f;
     const float centerX   = vpPos.x + vpSize.x * 0.5f;
     const float centerY   = vpPos.y + vpSize.y * 0.5f;
     const float barLeft   = centerX - barWidth * 0.5f;
-    const float barTop    = centerY + 8.0f;
+    const float barTop    = hasArt ? vpPos.y + vpSize.y * 0.93f : centerY + 8.0f;
 
     // Application title
-    ImGui::SetWindowFontScale(1.45f);
-    const ImVec2 titleSize = ImGui::CalcTextSize(_Config._Title.c_str());
-    ImGui::SetCursorScreenPos(ImVec2(centerX - titleSize.x * 0.5f, barTop - 58.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.94f, 0.98f, 1.0f));
-    ImGui::TextUnformatted(_Config._Title.c_str());
-    ImGui::PopStyleColor();
-    ImGui::SetWindowFontScale(1.0f);
+    if ( !hasArt )
+    {
+      ImGui::SetWindowFontScale(1.45f);
+      const ImVec2 titleSize = ImGui::CalcTextSize(_Config._Title.c_str());
+      ImGui::SetCursorScreenPos(ImVec2(centerX - titleSize.x * 0.5f, barTop - 58.0f));
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.94f, 0.98f, 1.0f));
+      ImGui::TextUnformatted(_Config._Title.c_str());
+      ImGui::PopStyleColor();
+      ImGui::SetWindowFontScale(1.0f);
+    }
 
     // Status label (left) and percentage (right)
     char pctBuf[16];
@@ -219,7 +293,7 @@ void AppHost::RenderLoadingFrame( float iProgress, const char * iStatus )
     const ImVec2 pctSize = ImGui::CalcTextSize(pctBuf);
 
     ImGui::SetCursorScreenPos(ImVec2(barLeft, barTop - 24.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.68f, 0.74f, 0.84f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, hasArt ? ImVec4(1, 1, 1, 1) : ImVec4(0.68f, 0.74f, 0.84f, 1.0f));
     ImGui::TextUnformatted(statusText);
     ImGui::SetCursorScreenPos(ImVec2(barLeft + barWidth - pctSize.x, barTop - 24.0f));
     ImGui::TextUnformatted(pctBuf);
@@ -237,7 +311,7 @@ void AppHost::RenderLoadingFrame( float iProgress, const char * iStatus )
     {
       const ImVec2 fillMax(barLeft + std::max(fillWidth, barHeight), barTop + barHeight);
       const ImVec2 clampedMax(std::min(fillMax.x, barMax.x), barMax.y);
-      drawList->AddRectFilled(barMin, clampedMax, IM_COL32(66, 142, 245, 255), rounding);
+      drawList->AddRectFilled(barMin, clampedMax, hasArt ? IM_COL32(255, 183, 41, 255) : IM_COL32(66, 142, 245, 255), rounding);
     }
   }
   ImGui::End();
@@ -498,6 +572,11 @@ int AppHost::Run( IApplication & ioApp )
     if ( 0 == exitCode )
       RenderLoadingFrame(1.0f, "Ready");
     _Context._ReportInitProgress = nullptr;
+    if ( _LoadingArt )
+    {
+      _LoadingArt->Release(*_GpuDevice, _GpuSwapchain->GetImageCount());
+      _LoadingArt.reset();
+    }
 
     if ( 0 == exitCode )
     {

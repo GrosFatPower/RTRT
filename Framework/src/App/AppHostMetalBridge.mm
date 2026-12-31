@@ -24,6 +24,11 @@ bool AppHostMetal_InitImGui( void * iMtlDevice )
   return ImGui_ImplMetal_Init(gImGuiMtlDevice);
 }
 
+void AppHostMetal_UpdateTexture( ImTextureData * ioTexture )
+{
+  ImGui_ImplMetal_UpdateTexture(ioTexture);
+}
+
 void AppHostMetal_ShutdownImGui()
 {
   ImGui_ImplMetal_Shutdown();

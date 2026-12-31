@@ -30,6 +30,8 @@ struct AppHostConfig
   bool        _Visible             = true;
   bool        _ManageImGuiInVulkan = true;
   GraphicsApi _GraphicsApi         = GraphicsApi::Vulkan13;
+  std::string _LoadingBackground;
+  std::string _LoadingLogo;
 };
 
 // ----------------------------------------------------------------------------
@@ -48,6 +50,8 @@ public:
   const AppHostConfig & GetConfig() const noexcept { return _Config; }
 
 private:
+  struct LoadingArt;
+  std::unique_ptr<LoadingArt> _LoadingArt;
   bool InitializeWindowAndContext();
   bool InitializeVulkanBackend();
   void RenderLoadingFrame( float iProgress, const char * iStatus );

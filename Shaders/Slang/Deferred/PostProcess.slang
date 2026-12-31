@@ -10,6 +10,7 @@ struct PostProcessPushParams
   uint  _SamplerIdx;
   float _Exposure;
   uint  _ToneMapping;
+  float2 _FxaaTexelSize;
 };
 
 [[vk::push_constant]]
@@ -31,17 +32,49 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   return o;
 }
 
-[shader("fragment")]
-float4 FSMain( VSOut iIn ) : SV_Target0
+float3 DisplayColor( float2 uv )
 {
+  float2 halfPixel = 0.5f * gPush._FxaaTexelSize;
   float3 hdr = GetBindlessTexture(gPush._HdrTexIdx)
-    .Sample(GetBindlessSampler(gPush._SamplerIdx), iIn._Uv).rgb;
+    .SampleLevel(GetBindlessSampler(gPush._SamplerIdx), clamp(uv, halfPixel, 1.0f - halfPixel), 0.0f).rgb;
 
   if ( gPush._ToneMapping == 2u )
-    return float4(hdr, 1.0f);
+    return hdr;
 
   float3 exposed = hdr * gPush._Exposure;
   float3 mapped  = ( gPush._ToneMapping != 0u ) ? ToneMapACES(exposed) : saturate(exposed);
-  float3 srgb    = LinearToSrgb(mapped);
-  return float4(srgb, 1.0f);
+  return LinearToSrgb(mapped);
+}
+
+float Luma( float3 color )
+{
+  return dot(color, float3(0.299f, 0.587f, 0.114f));
+}
+
+[shader("fragment")]
+float4 FSMain( VSOut iIn ) : SV_Target0
+{
+  float2 uv = iIn._Uv;
+  float2 px = gPush._FxaaTexelSize;
+  float3 center = DisplayColor(uv);
+  if ( px.x == 0.0f || gPush._ToneMapping == 2u )
+    return float4(center, 1.0f);
+
+  // FXAA estimates the edge direction from diagonal luminance samples.
+  float nw = Luma(DisplayColor(uv - px));
+  float ne = Luma(DisplayColor(uv + float2(px.x, -px.y)));
+  float sw = Luma(DisplayColor(uv + float2(-px.x, px.y)));
+  float se = Luma(DisplayColor(uv + px));
+  float lo = min(Luma(center), min(min(nw, ne), min(sw, se)));
+  float hi = max(Luma(center), max(max(nw, ne), max(sw, se)));
+  if ( hi - lo < max(0.03125f, hi * 0.125f) )
+    return float4(center, 1.0f);
+
+  float2 dir = float2(sw + se - nw - ne, nw + sw - ne - se);
+  float reduce = max((nw + ne + sw + se) / 32.0f, 1.0f / 128.0f);
+  dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -8.0f, 8.0f) * px;
+  float3 inner = 0.5f * (DisplayColor(uv - dir / 6.0f) + DisplayColor(uv + dir / 6.0f));
+  float3 wide = 0.5f * inner + 0.25f * (DisplayColor(uv - dir * 0.5f) + DisplayColor(uv + dir * 0.5f));
+  float luma = Luma(wide);
+  return float4((luma < lo || luma > hi) ? inner : wide, 1.0f);
 }
