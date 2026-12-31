@@ -1486,6 +1486,19 @@ bool TestM6ProductionAssetsIntegration()
                Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 0.0f, true, world, assets);
     ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Pistol)), "Active pistol subtree visible");
     ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetDualPistolLeftAnchor()), "Dual pistol left subtree visible");
+    world.UpdateTransformHierarchy();
+    const auto * right = world.GetTransform(rig.GetWeaponAnimator(Hal::HalWeaponId::Pistol));
+    const auto * left = world.GetTransform(rig.GetDualPistolLeftAnimator());
+    ok &= Check(right && left, "Both pistol rigs have transforms");
+    if ( right && left )
+    {
+      for ( int col = 0; col < 4; ++col )
+      {
+        Vec4 mirrored = right->_WorldMatrix[col];
+        mirrored.x = -mirrored.x;
+        ok &= Check(glm::length(left->_WorldMatrix[col] - mirrored) < 1e-5f, "Left pistol mirrors right across camera X");
+      }
+    }
     ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Shotgun)), "Inactive shotgun subtree hidden");
 
     inv._ActiveWeapon = Hal::HalWeaponId::Shotgun;
@@ -1494,6 +1507,76 @@ bool TestM6ProductionAssetsIntegration()
     ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Pistol)), "Pistol hidden after swap to shotgun");
     ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetDualPistolLeftAnchor()), "Dual left hidden after swap");
     ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Shotgun)), "Shotgun visible after swap");
+
+    // Sample a full walk loop after the launcher draw, moving the camera with the player.
+    inv._ActiveWeapon = Hal::HalWeaponId::RocketLauncher;
+    RTRT::Core::EntityHandle arms = RTRT::Core::EntityHandle::Invalid();
+    for ( auto ent : world.SkinInstances().Handles() )
+    {
+      const auto * tag = world.GetTag(ent);
+      if ( tag && tag->_Name == "Hal_Arms" )
+        arms = ent;
+    }
+    ok &= Check(arms.IsValid(), "Launcher uses the re-skinned shotgun arms");
+    for ( int frame = 0; arms.IsValid() && frame < 120; ++frame )
+    {
+      const Vec3 eye(10.5f * frame * kFixedDt, 1.6f, 0.0f);
+      rig.Update(kFixedDt, true, inv, eye, Vec3(0, 0, -1), Vec3(1, 0, 0), Vec3(0, 1, 0), 10.5f, true, world, assets);
+      world.UpdateAnimations(kFixedDt, assets);
+      world.UpdateTransformHierarchy();
+      if ( frame < 60 )
+        continue;
+      world.UpdateSkinning(assets);
+      const auto * skin = world.GetSkinInstance(arms);
+      const auto * rend = world.GetRenderable(arms);
+      const auto * mesh = rend ? assets.GetMesh(rend->_Mesh) : nullptr;
+      if ( !Check(mesh && rend->_Visible && skin->_PosedVertices.size() == mesh->_Vertices.size(), "Walking launcher arms remain skinned and visible") )
+      {
+        ok = false;
+        break;
+      }
+      const Mat4x4 & model = world.GetTransform(arms)->_WorldMatrix;
+      bool visible[2] = {};
+      for ( size_t v = 0; v < skin->_PosedVertices.size(); ++v )
+      {
+        const Vec3 p = Vec3(model * Vec4(skin->_PosedVertices[v], 1.0f)) - eye;
+        if ( p.z < -0.1f && std::abs(p.x) < -1.09f * p.z && std::abs(p.y) < -0.61f * p.z )
+          visible[mesh->_Vertices[v].x > 0.0f ? 1 : 0] = true;
+      }
+      ok &= Check(visible[0] && visible[1], "Both launcher arms stay in the 95 degree 16:9 view during movement");
+    }
+
+    // Deferred culling uses the bind bounds before skinning. A point inside both
+    // the unpadded box and the frustum guarantees the renderer cannot reject it.
+    const auto * armsRenderable = world.GetRenderable(arms);
+    const auto * armsMesh = armsRenderable ? assets.GetMesh(armsRenderable->_Mesh) : nullptr;
+    if ( armsMesh )
+    {
+      const auto & box = armsMesh->_LocalBounds;
+      const Vec3 frontTop(0.5f * (box._Low.x + box._High.x), box._High.y, box._High.z);
+      const Vec3 eye(12.0f, 1.6f, -24.0f);
+      const float aspect = 16.0f / 9.0f;
+      const float vFov = 2.0f * std::atan(std::tan(glm::radians(47.5f)) / aspect);
+      const Mat4x4 proj = glm::perspectiveRH_ZO(vFov, aspect, 0.1f, 300.0f);
+      Hal::HalPlayerComponent player;
+      Hal::HalPlayerController controller;
+      player._PitchRad = glm::radians(6.0f);
+      for ( int yaw = 0; yaw < 360; ++yaw )
+      {
+        player._YawRad = glm::radians(static_cast<float>(yaw));
+        const Vec3 fwd = controller.GetLookForward(player);
+        const Vec3 up = controller.GetLookUp(player);
+        rig.Update(kFixedDt, true, inv, eye, fwd, controller.GetLookRight(player), up, 0.0f, true, world, assets);
+        world.UpdateTransformHierarchy();
+        const Mat4x4 & model = world.GetTransform(arms)->_WorldMatrix;
+        const Vec4 clip = proj * glm::lookAt(eye, eye + fwd, up) * model * Vec4(frontTop, 1.0f);
+        if ( !(clip.z > 0 && clip.z < clip.w && std::abs(clip.x) < clip.w && std::abs(clip.y) < clip.w) )
+        {
+          ok &= Check(false, "Launcher arm bind bounds stay in view throughout a stationary turn");
+          break;
+        }
+      }
+    }
     rig.Clear(world);
   }
 

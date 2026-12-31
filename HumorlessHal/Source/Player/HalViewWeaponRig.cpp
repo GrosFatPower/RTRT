@@ -117,8 +117,9 @@ void HalViewWeaponRig::EnsureCreated( RTRT::World::EntityWorld & ioWorld,
   };
 
   // Slot 0: Heavy Service Pistol (cm -> 0.01 scale; right-hand + left-hand Dual twin)
+  const Vec3 pistolOffset(0.04f, -1.56f, -0.26f);
   if ( setupGlbWeapon(HalWeaponId::Pistol, "ViewWep_Pistol", "Assets/Weapons/Weapon_HeavyPistol.glb",
-                      Vec3(0.04f, -1.56f, -0.26f), Vec3(0.01f),
+                      pistolOffset, Vec3(0.01f),
                       Vec3(0.06f, 0.11f, 0.30f), Vec3(0.28f, 0.30f, 0.34f)) )
   {
     const auto & pPrefab = _WeaponPrefabs[static_cast<size_t>(HalWeaponId::Pistol)];
@@ -136,14 +137,16 @@ void HalViewWeaponRig::EnsureCreated( RTRT::World::EntityWorld & ioWorld,
       ioWorld.EvaluateAnimatorPose(_WeaponInstances[static_cast<size_t>(HalWeaponId::Pistol)]._AnimatorEntity, ioAssets, false);
     }
 
-    // Second instance for left-hand Dual Pistol (positive scale preserves face winding)
+    // Reflect the entire animated rig, including its offset, in camera space.
     const RTRT::Core::EntityHandle leftAnchor = SpawnAnchor(ioWorld, "ViewWep_PistolL");
     _DualPistolLeft = leftAnchor;
+    if ( auto * tr = ioWorld.GetTransform(leftAnchor) )
+      tr->_LocalScale.x = -1.0f;
 
     RTRT::Assets::ModelInstantiateDesc lDesc;
     lDesc._Parent         = leftAnchor;
     lDesc._RootName       = "ViewWep_PistolL_Model";
-    lDesc._LocalPos       = Vec3(-0.24f, -1.56f, -0.26f);
+    lDesc._LocalPos       = pistolOffset;
     lDesc._LocalRot       = kRotY180;
     lDesc._LocalScale     = Vec3(0.01f);
     lDesc._EntityFlags    = RTRT::World::EntityFlag_Transient;

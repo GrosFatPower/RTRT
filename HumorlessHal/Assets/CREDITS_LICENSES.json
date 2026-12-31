@@ -766,7 +766,7 @@
       "author": "TheParaziT (https://sketchfab.com/TheParaziT)",
       "license": "CC-BY-4.0",
       "provenance": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5 (converted from glTF to embedded GLB; removed leftover Viewer_Cube__0 mesh and material)",
-      "notes": "Title: 'RPG-7 Animations'. 55,956 tris, 166 joints, 2K weapon PBR + 1K mannequin arms (bc/nrm), 14 clips (MC_RPG7_*). Attribution: This work is based on 'RPG-7 Animations' by TheParaziT licensed under CC-BY-4.0."
+      "notes": "Based on 'RPG-7 Animations' by TheParaziT and 'Shotgun animated' by DJMaesen (https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2), both CC-BY-4.0. Replaced mannequin geometry and materials with trimmed shotgun arms and textures, re-skinned to the launcher skeleton. 25,180 triangles, 166 joints, 14 original clips."
     },
     {
       "path": "Environments/Desert/Desert_Cliff.glb",

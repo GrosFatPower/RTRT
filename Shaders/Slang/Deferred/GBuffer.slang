@@ -73,7 +73,8 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   o._ClipPos       = ClipPosToApi(clipPos);
   o._CurClip       = unjitClipPos;
   o._PrevClip      = prevClipPos;
-  o._WorldNormal   = worldNrm;
+  // Reflections reverse winding. Compensate before the two-sided face flip in FSMain.
+  o._WorldNormal   = ( determinant((float3x3)inst._WorldMatrix) < 0.0f ) ? -worldNrm : worldNrm;
   o._Uv            = float2(v._U, v._V);
   o._LinearViewZ   = clipPos.w;
   o._WorldPos      = worldPos.xyz;
