@@ -179,6 +179,10 @@ Core::EntityHandle SceneEditor::SpawnGreyboxEntity( World::EntityWorld & ioWorld
     brush._ArchOpeningHeight = 3.0f;
     brush._Sides             = 16u;
     break;
+  case World::GreyboxShapeType::Sphere:
+    brush._Dimensions = Vec3(2.0f, 2.0f, 2.0f);
+    brush._Sides      = 24u;
+    break;
   }
 
   ioWorld.AddComponent<World::GreyboxBrushComponent>(entity, brush);
