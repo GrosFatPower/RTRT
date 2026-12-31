@@ -1,6 +1,6 @@
 # HUMORLESS HAL — Development Roadmap, Asset Provenance, License Compliance & itch.io Shipping Plan
 
-**Status:** Locked Execution, Legal Compliance & Production Specification (Phase 0 `E1–E4` & Phase 1 `G1–G3` **Completed** — Ready for Phase 2 `M5`)  
+**Status:** Locked Execution, Legal Compliance & Production Specification (Phase 0 `E1–E4`, Phase 1 `G1–G3` & `M5` **Completed** — Phase 2 `M6` **Work in Progress**)  
 **Core Execution Principle:** **Foundations First → Greybox Gameplay Validation Second → Production Art & Content Third → Commercial Polish & itch.io Launch Fourth.**  
 **Companion Documents:** `GDD_v1.0.md` • `TDD_v1.0.md`
 
@@ -91,13 +91,17 @@ flowchart LR
 
 ---
 
-### Phase 2 — Asset Integration & Public itch.io Vertical-Slice Demo
+### Phase 2 — Asset Integration & Public itch.io Vertical-Slice Demo — **WORK IN PROGRESS**
 
-#### **Milestone M5 — Production Asset Pipeline Integration (4 Demo Weapons, 4 Demo Enemies, Recorded Audio)**
+#### **Milestone M5 — Production Asset Pipeline Integration (4 Demo Weapons, 4 Demo Enemies, Recorded Audio)** *(Completed — commit `c5cde55`)*
 - **Scope:** Import, rig-verify (in `AnimationEditorPanel`), and license-audit (`CREDITS_LICENSES.json`) stylized production `.glb` assets, PBR ORM materials, `.vfx.json` effects, recorded SFX, Peace/War music stems, and Hal's initial dry deadpan voice lines for the Demo roster (Pistol, Coach Shotgun, Minigun, Rocket Launcher; Jackal Swarmer, Solar Caster, Overload Zealot, Bronze Minotaur).
+- **Exit Gate (PASS — `55/55` M5 assets in `M5_Asset_Tracker.xlsx`, `133` entries in `CREDITS_LICENSES.json`, `15/15` `HalUnitTests`):** All Demo `.glb` weapons, enemies, pickups, environments, PBR materials, VFX/decals, UI assets, and 56 ElevenLabs audio files verified and license-audited.
 
-#### **Milestone M6 — Level 1 (*The Sunlit Colonnade*), Commercial UX & Public itch.io Demo Launch**
+#### **Milestone M6 — Level 1 (*The Sunlit Colonnade*), Commercial UX & Public itch.io Demo Launch** *(Work in progress)*
 - **Scope:** Assemble **Level 1 (*The Sunlit Colonnade*)** + **1 Endless Survival Arena (*Sandstone Arena*)** with modular Sandstone `.glb` kit, 6 secrets, checkpoints, custom vector Title/Options/Pause/Tally screens, **H.A.L.-TAC Field Dossier (`Tab`)**, Save/Profile persistence, and `RTRT_SHIPPING` package → **Publish Free Public Demo (`v0.5`) on itch.io**.
+- **Progress:**
+  - **M6.1 — Runtime Production Asset Integration** *(Completed — commit `182b178`, polish/fixes pending playtest)*: Reusable `RTRT::Assets::Loader` prefab/texture/subtree API, 2×2 VFX sprite atlas + textured decals (`BulletHole`/`ScorchCrater`), 4 animated M5 view weapons (Pistol + Dual twin, Shotgun, Minigun with barrel spin, Rocket Launcher), 4 skinned/animated `1.5×` enemy rigs with FSM crossfading & Death linger, 15 3D pickup kit meshes, and `GpuScene`/animation-LOD performance fixes (`HalUnitTests 16/16`, `RenderRegression --unit 91/91`, `HORDE_BENCH 200: p50=3.61ms, p99=6.71ms`).
+  - **M6.2–M6.5** *(Pending)*: M6.1 playtest fixes, Level 1 (*The Sunlit Colonnade*), *Sandstone Arena* Survival, commercial Title/Options/Pause/Tally UX & H.A.L.-TAC Dossier (`Tab`), Save/Profile persistence, and `RTRT_SHIPPING` itch.io Demo (`v0.5`) package.
 
 ---
 
