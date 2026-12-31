@@ -8,6 +8,7 @@
 #include "UI/HalHudIcons.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/Loader.h>
 #include <RTRT/Gpu/Swapchain.h>
 #include <RTRT/Render/FramePacket.h>
 #include <RTRT/World/Serializer.h>
@@ -158,6 +159,14 @@ void HumorlessHalApp::LoadUiFonts()
 
 void HumorlessHalApp::LoadVfxPresets()
 {
+  const char * spriteAtlasKey = "Assets/Vfx/Sprites_SmokeSparkRing.png";
+  RTRT::Assets::Loader::LoadTextureFromFile(ResolveHalPath(spriteAtlasKey), _Assets, spriteAtlasKey);
+
+  _BulletHoleDecalTex = RTRT::Assets::Loader::LoadTextureFromFile(
+    ResolveHalPath("Assets/Vfx/Decal_BulletHole.png"), _Assets, "Assets/Vfx/Decal_BulletHole.png");
+  _ScorchCraterDecalTex = RTRT::Assets::Loader::LoadTextureFromFile(
+    ResolveHalPath("Assets/Vfx/Decal_ScorchCrater.png"), _Assets, "Assets/Vfx/Decal_ScorchCrater.png");
+
   const char * files[4] = {
     "Assets/Vfx/MuzzleFlash.vfx.json",
     "Assets/Vfx/ImpactSparks.vfx.json",
@@ -183,6 +192,30 @@ void HumorlessHalApp::LoadVfxPresets()
       std::cerr << "HumorlessHalApp: VFX preset load warning (" << rel << "): " << err << std::endl;
     }
   }
+
+  // Runtime secondary shockwave ring preset using Tile 2 (Bottom-Left) of the 2x2 VFX atlas
+  RTRT::Render::ParticlePresetDesc ring;
+  ring._Name                  = "ExplosionRing";
+  ring._RenderMode            = RTRT::Render::ParticleRenderMode::Billboard;
+  ring._BlendMode             = RTRT::Render::ParticleBlendMode::Additive;
+  ring._EmitRate              = 0.0f;
+  ring._BurstCount            = 4u;
+  ring._LifetimeRange         = Vec2(0.18f, 0.28f);
+  ring._SpeedRange            = Vec2(0.2f, 1.0f);
+  ring._SpreadConeDegrees     = 180.0f;
+  ring._Gravity               = Vec3(0.0f);
+  ring._LinearDrag            = 2.0f;
+  ring._StartSizeRange        = Vec2(0.8f, 1.2f);
+  ring._EndSizeScale          = 4.5f;
+  ring._StartColorHdr         = Vec4(6.0f, 3.0f, 0.8f, 0.95f);
+  ring._EndColorHdr           = Vec4(2.5f, 0.6f, 0.05f, 0.0f);
+  ring._SoftDepthFadeDistance = 0.50f;
+  ring._SpinSpeedRange        = Vec2(-2.0f, 2.0f);
+  ring._AtlasCols             = 2u;
+  ring._AtlasRows             = 2u;
+  ring._AtlasTileIndex        = 2;
+  ring._TextureAssetKey       = spriteAtlasKey;
+  _Particles.RegisterPreset(ring);
 }
 
 void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
@@ -198,11 +231,24 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
     for ( const HalDecalEvent & ev : _Feedback._Decals )
     {
       RTRT::Render::DecalDesc dd;
-      dd._Center      = ev._Center;
-      dd._Normal      = ev._Normal;
-      dd._HalfExtents = Vec3(ev._Radius, ev._Radius, 0.25f);
-      dd._AlbedoColor = ev._Color;
-      dd._Opacity     = ev._Opacity;
+      dd._Center          = ev._Center;
+      dd._Normal          = ev._Normal;
+      const bool isScorch = ( ev._Kind == HalDecalKind::ScorchCrater );
+      const float radius  = isScorch ? ev._Radius : std::max(ev._Radius, 0.13f);
+      dd._HalfExtents     = Vec3(radius, radius, 0.25f);
+      dd._AlbedoTexture   = isScorch ? _ScorchCraterDecalTex : _BulletHoleDecalTex;
+      if ( dd._AlbedoTexture.IsValid() )
+      {
+        const bool isTinted = ( std::fabs(ev._Color.b - ev._Color.r) > 0.04f );
+        dd._AlbedoColor = isTinted
+          ? glm::max(ev._Color * 6.0f, Vec3(0.55f))
+          : Vec3(0.90f, 0.88f, 0.85f);
+      }
+      else
+      {
+        dd._AlbedoColor = ev._Color;
+      }
+      dd._Opacity         = ev._Opacity;
       dd._LifetimeSeconds = 20.0f;
       dd._FadeOutSeconds  = 4.0f;
       _Decals.SpawnDecal(dd);
@@ -357,10 +403,12 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   }
 
   _EnemySys.ResetCaches();
+  _PickupSys.ResetCaches();
   _WaveDirector.Reset();
   _FlowField.Clear();
   _TotalKills       = 0u;
   _TotalScore       = 0u;
+  _BenchWarmupFrames = 0u;
   _ActiveMusicState = HalMusicState::Peace;
   _ViewWeapons.Clear(_World);
   _World.Clear();
@@ -426,6 +474,8 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   _PrevViewProjValid = false;
 
   SyncPhysicsAndSpawnPlayer();
+  _PickupSys.BindPickupVisuals(_World, _Assets);
+  _World.UpdateTransformHierarchy();
 
   _NextCheckpointIdx = 0u;
   _TotalCheckpoints  = 0u;
@@ -515,6 +565,7 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
     _GateSys.SetAllGatesLocked(_World, false);
     _TotalKills = 0u;
     _TotalScore = 0u;
+    _BenchWarmupFrames = 0u;
     if ( auto * trigPool = _World.TryGetPool<HalEncounterTriggerComponent>() )
     {
       for ( auto & t : trigPool->Data() )
@@ -817,7 +868,7 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
 
   _ProjectileSys.FixedTick(iFixedDt, _Config, _DamageSys, _World, _Physics, &_Feedback);
   _DamageSys.TickVitalityAndDummies(iFixedDt, _World, &_Physics);
-  _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, &_Feedback);
+  _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, _Assets, &_Feedback);
   UpdateKitingTrackAndStations(iFixedDt);
 
   // Peace / War / Climax music crossfade via HalAudioDirector
@@ -1059,6 +1110,8 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     _PrevPiePlaying = pieNow;
     _EditorWorkspace._ShowDockspace = ( _EditorMode && !pieNow );
     SyncPhysicsAndSpawnPlayer();
+  _PickupSys.BindPickupVisuals(_World, _Assets);
+  _World.UpdateTransformHierarchy();
     UpdateCursorCapture(ioContext);
   }
   _EditorWorkspace._ShowDockspace = ( _EditorMode && !pieNow );
@@ -1073,9 +1126,13 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   UpdateEditorFreeCamera(ioContext, _LastDeltaTime);
 
-  // Sync 1st-person view weapon silhouettes
+  // Sync 1st-person view weapon silhouettes & drive animation LOD + GPU compute skinning
+  Vec3 viewerPos = _EditorCamPos;
   if ( const auto * player = _World.GetComponent<HalPlayerComponent>(_PlayerEntity) )
   {
+    if ( !_EditorMode || pieNow )
+      viewerPos = _PlayerController.GetEyePosition(*player);
+
     if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
     {
       const bool showViewWep = ( !_EditorMode || pieNow );
@@ -1087,11 +1144,19 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
         _PlayerController.GetLookUp(*player),
         player->_LastHorizontalSpeed,
         player->_Grounded,
-        _World);
+        _World,
+        _Assets);
     }
   }
 
+  if ( playActive )
+    _World.UpdateAnimationsLod(_LastDeltaTime, _Assets, viewerPos, _PrevViewProjValid ? &_PrevViewProj : nullptr);
+  if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+    _ViewWeapons.PostAnimationTick(*inv, _World);
   _World.UpdateTransformHierarchy();
+  _World.UpdateLodGroups(viewerPos);
+  if ( !_World.SkinInstances().Empty() )
+    _World.UpdateSkinning(_Assets, false);
 
   RTRT::Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
@@ -1111,7 +1176,12 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   _InputPolledThisFrame = false;
 
   if ( ( _HordeBenchCount > 0u ) && ( _WaveDirector.GetPendingSpawns() == 0u ) )
-    _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
+  {
+    if ( _BenchWarmupFrames < 4u )
+      ++_BenchWarmupFrames;
+    else
+      _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
+  }
 
   ++_PresentedFrames;
   if ( ( _SmokeFrameLimit > 0u ) && ( _PresentedFrames >= _SmokeFrameLimit ) )
@@ -1665,6 +1735,8 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
       _GpuScene.ClearScene();
       _PrevViewProjValid = false;
       SyncPhysicsAndSpawnPlayer();
+  _PickupSys.BindPickupVisuals(_World, _Assets);
+  _World.UpdateTransformHierarchy();
       _NextCheckpointIdx = 0u;
       _TotalCheckpoints  = 0u;
       _LapActive         = false;

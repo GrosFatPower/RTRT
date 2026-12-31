@@ -32,8 +32,8 @@ struct GpuBillboardParticle
   float4 _AxisUp;     // worldUp.xyz, pad
   float4 _ColorHdr;   // linear HDR rgb, opacity
   uint   _TexIdx;
-  uint   _Flags;      // bit 0: Additive
-  uint   _Pad0;
+  uint   _Flags;       // bit 0: Additive
+  uint   _AtlasPacked; // cols[0..7] | rows[8..15] | tile[16..31]
   uint   _Pad1;
 };
 
@@ -105,10 +105,22 @@ BillboardVSOut BillboardVSMain( uint iVertexId : SV_VertexID )
   float3 worldPos = p._PosAndSize.xyz + p._AxisRight.xyz * s.x + p._AxisUp.xyz * s.y;
   float4 clipPos  = mul(fp._ViewProj, float4(worldPos, 1.0f));
 
+  float2 uv = uvs[cornerIdx];
+  uint cols = p._AtlasPacked & 0xFFu;
+  uint rows = ( p._AtlasPacked >> 8u ) & 0xFFu;
+  uint tile = p._AtlasPacked >> 16u;
+  if ( ( cols > 1u ) || ( rows > 1u ) )
+  {
+    cols = max(cols, 1u);
+    rows = max(rows, 1u);
+    float2 cell = float2(float(tile % cols), float(tile / cols));
+    uv = ( cell + clamp(uv, 0.004f, 0.996f) ) / float2(float(cols), float(rows));
+  }
+
   BillboardVSOut o;
   o._ClipPos  = ClipPosToApi(clipPos);
   o._WorldPos = worldPos;
-  o._Uv       = uvs[cornerIdx];
+  o._Uv       = uv;
   o._ColorHdr = p._ColorHdr;
   o._SoftInv  = p._AxisRight.w;
   o._TexIdx   = p._TexIdx;

@@ -88,8 +88,9 @@ void HalProjectileSystem::FixedTick( float iFixedDt,
         if ( ioFeedback )
         {
           ioFeedback->PushVfx("Explosion", iPos + iNormal * 0.15f, iNormal, 38u);
+          ioFeedback->PushVfx("ExplosionRing", iPos + iNormal * 0.25f, iNormal, 4u);
           ioFeedback->PushSfx3D("sfx_explosion", iPos, 1.0f, 0.95f);
-          ioFeedback->PushDecal(iPos, iNormal, 1.35f, Vec3(0.05f, 0.04f, 0.03f), 0.92f);
+          ioFeedback->PushDecal(iPos, iNormal, 1.35f, Vec3(0.85f, 0.80f, 0.75f), 0.92f, HalDecalKind::ScorchCrater);
         }
       }
       toDestroy.push_back(ent);

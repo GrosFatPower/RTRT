@@ -18,6 +18,8 @@ struct HalEnemyDef
   HalEnemyArchetype _Archetype         = HalEnemyArchetype::JackalSwarmer;
   std::string       _Id;
   std::string       _DisplayName;
+  std::string       _ModelPath;
+  float             _ModelScale        = 1.5f;
   Vec3              _Color             = Vec3(0.92f, 0.90f, 0.84f);
   Vec3              _Size              = Vec3(0.75f, 1.05f, 1.15f);
   float             _Radius            = 0.45f;

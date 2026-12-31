@@ -8,6 +8,7 @@
 
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/AI/SpatialHashGrid.h>
+#include <RTRT/Assets/Loader.h>
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Core/Handle.h>
 #include <RTRT/Physics/PhysicsWorld.h>
@@ -62,6 +63,10 @@ private:
   void EnsureCachedAssets( const HalEnemyDatabase & iDb,
                            RTRT::Assets::Registry & ioAssets );
 
+  void SyncEnemyAnimation( HalEnemyComponent & ioEnemy,
+                           const RTRT::Assets::ModelPrefab & iPrefab,
+                           RTRT::World::EntityWorld & ioWorld ) const;
+
   void SpawnEnemyProjectile( RTRT::Core::EntityHandle iOwner,
                              const Vec3 & iOrigin,
                              const Vec3 & iDir,
@@ -78,6 +83,8 @@ private:
 
   std::array<RTRT::Core::MeshHandle, static_cast<size_t>(HalEnemyArchetype::Count)>     _CachedMeshes;
   std::array<RTRT::Core::MaterialHandle, static_cast<size_t>(HalEnemyArchetype::Count)> _CachedMaterials;
+  std::array<RTRT::Assets::ModelPrefab, static_cast<size_t>(HalEnemyArchetype::Count)>  _CachedPrefabs;
+  std::array<bool, static_cast<size_t>(HalEnemyArchetype::Count)>                       _PrefabLoadAttempted{};
   RTRT::Core::MeshHandle     _OrbMesh;
   RTRT::Core::MaterialHandle _GreenOrbMat;
   RTRT::Core::MaterialHandle _AmberOrbMat;

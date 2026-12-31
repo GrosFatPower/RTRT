@@ -190,6 +190,7 @@ struct HalPickupComponent
   float       _BaseY          = 0.0f;
   bool        _HasBaseY       = false;
   bool        _Available      = true;
+  bool        _VisualBound    = false;
   std::string _BaitTriggerId;
 };
 
@@ -260,8 +261,11 @@ struct HalEnemyComponent
   float             _StrafeSign     = 1.0f;
   uint32_t          _WaveId         = 0u;
   uint32_t          _ScoreValue     = 100u;
-  bool              _ChainDetonated = false;
-  bool              _DropSpawned    = false;
+  bool                     _ChainDetonated  = false;
+  bool                     _DropSpawned     = false;
+  RTRT::Core::EntityHandle _AnimatorEntity;
+  HalEnemyState            _AnimState       = HalEnemyState::SpawnIn;
+  float                    _AttackAnimTimer = 0.0f;
 };
 
 struct HalFlyingComponent

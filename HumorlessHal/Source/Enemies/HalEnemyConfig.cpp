@@ -38,9 +38,9 @@ void HalEnemyDatabase::PopulateDefaults()
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::JackalSwarmer)];
     e._Archetype = HalEnemyArchetype::JackalSwarmer;
     e._Id = "jackal_swarmer"; e._DisplayName = "Jackal Swarmer";
-    e._Color = Vec3(0.92f, 0.90f, 0.84f); e._Size = Vec3(0.75f, 1.05f, 1.15f);
-    e._Radius = 0.45f; e._MaxHealth = 45.0f; e._MoveSpeed = 8.8f; e._ChargeSpeed = 8.8f;
-    e._StaggerThreshold = 35.0f; e._PreferredMaxRange = 2.6f; e._AttackRange = 2.6f;
+    e._Color = Vec3(0.92f, 0.90f, 0.84f); e._Size = Vec3(1.125f, 1.575f, 1.725f);
+    e._Radius = 0.68f; e._MaxHealth = 45.0f; e._MoveSpeed = 8.8f; e._ChargeSpeed = 8.8f;
+    e._StaggerThreshold = 35.0f; e._PreferredMaxRange = 3.0f; e._AttackRange = 3.0f;
     e._WindupSec = 0.40f; e._CooldownSec = 1.25f; e._RecoverSec = 0.25f;
     e._Damage = 12.0f; e._ScoreValue = 100u;
   }
@@ -49,8 +49,8 @@ void HalEnemyDatabase::PopulateDefaults()
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::SolarCaster)];
     e._Archetype = HalEnemyArchetype::SolarCaster;
     e._Id = "solar_caster"; e._DisplayName = "Solar Caster";
-    e._Color = Vec3(0.18f, 0.95f, 0.35f); e._Size = Vec3(0.85f, 2.05f, 0.85f);
-    e._Radius = 0.50f; e._MaxHealth = 80.0f; e._MoveSpeed = 5.0f; e._ChargeSpeed = 5.0f;
+    e._Color = Vec3(0.18f, 0.95f, 0.35f); e._Size = Vec3(1.275f, 3.075f, 1.275f);
+    e._Radius = 0.75f; e._MaxHealth = 80.0f; e._MoveSpeed = 5.0f; e._ChargeSpeed = 5.0f;
     e._StaggerThreshold = 45.0f; e._PreferredMinRange = 18.0f; e._PreferredMaxRange = 30.0f;
     e._AttackRange = 38.0f; e._WindupSec = 0.85f; e._CooldownSec = 2.9f; e._RecoverSec = 0.30f;
     e._Damage = 14.0f; e._ProjectileSpeed = 18.0f; e._BurstCount = 1u; e._ScoreValue = 200u;
@@ -60,9 +60,9 @@ void HalEnemyDatabase::PopulateDefaults()
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::OverloadZealot)];
     e._Archetype = HalEnemyArchetype::OverloadZealot;
     e._Id = "overload_zealot"; e._DisplayName = "Overload Zealot";
-    e._Color = Vec3(1.00f, 0.32f, 0.08f); e._Size = Vec3(0.80f, 1.75f, 0.70f);
-    e._Radius = 0.48f; e._MaxHealth = 40.0f; e._MoveSpeed = 11.6f; e._ChargeSpeed = 11.6f;
-    e._StaggerThreshold = 30.0f; e._PreferredMaxRange = 2.3f; e._AttackRange = 2.3f;
+    e._Color = Vec3(1.00f, 0.32f, 0.08f); e._Size = Vec3(1.20f, 2.625f, 1.05f);
+    e._Radius = 0.72f; e._MaxHealth = 40.0f; e._MoveSpeed = 11.6f; e._ChargeSpeed = 11.6f;
+    e._StaggerThreshold = 30.0f; e._PreferredMaxRange = 2.7f; e._AttackRange = 2.7f;
     e._WindupSec = 0.0f; e._CooldownSec = 0.5f; e._RecoverSec = 0.0f;
     e._Damage = 40.0f; e._SplashRadius = 2.8f; e._ChainDamage = 90.0f; e._ChainRadius = 4.5f;
     e._ScoreValue = 175u;
@@ -72,8 +72,8 @@ void HalEnemyDatabase::PopulateDefaults()
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::BronzeMinotaur)];
     e._Archetype = HalEnemyArchetype::BronzeMinotaur;
     e._Id = "bronze_minotaur"; e._DisplayName = "Bronze Minotaur";
-    e._Color = Vec3(0.72f, 0.18f, 0.14f); e._Size = Vec3(1.65f, 2.85f, 1.55f);
-    e._Radius = 0.90f; e._MaxHealth = 420.0f; e._MoveSpeed = 6.8f; e._ChargeSpeed = 15.0f;
+    e._Color = Vec3(0.72f, 0.18f, 0.14f); e._Size = Vec3(2.475f, 4.275f, 2.325f);
+    e._Radius = 1.35f; e._MaxHealth = 420.0f; e._MoveSpeed = 6.8f; e._ChargeSpeed = 15.0f;
     e._StaggerThreshold = 140.0f; e._PreferredMinRange = 11.0f; e._PreferredMaxRange = 28.0f;
     e._AttackRange = 28.0f; e._WindupSec = 0.90f; e._CooldownSec = 2.8f; e._RecoverSec = 1.35f;
     e._Damage = 35.0f; e._ScoreValue = 500u;
@@ -83,8 +83,8 @@ void HalEnemyDatabase::PopulateDefaults()
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::SandGargoyle)];
     e._Archetype = HalEnemyArchetype::SandGargoyle;
     e._Id = "sand_gargoyle"; e._DisplayName = "Winged Sand-Gargoyle";
-    e._Color = Vec3(0.64f, 0.24f, 0.95f); e._Size = Vec3(2.20f, 0.65f, 1.15f);
-    e._Radius = 0.70f; e._MaxHealth = 70.0f; e._MoveSpeed = 8.5f; e._ChargeSpeed = 8.5f;
+    e._Color = Vec3(0.64f, 0.24f, 0.95f); e._Size = Vec3(3.30f, 0.975f, 1.725f);
+    e._Radius = 1.05f; e._MaxHealth = 70.0f; e._MoveSpeed = 8.5f; e._ChargeSpeed = 8.5f;
     e._StaggerThreshold = 40.0f; e._PreferredMinRange = 14.0f; e._PreferredMaxRange = 32.0f;
     e._AttackRange = 40.0f; e._WindupSec = 0.45f; e._CooldownSec = 3.1f; e._RecoverSec = 0.25f;
     e._Damage = 10.0f; e._ProjectileSpeed = 20.0f; e._BurstCount = 2u;
@@ -125,6 +125,8 @@ bool HalEnemyDatabase::LoadEnemiesJson( const std::string & iPath )
       e._Archetype         = static_cast<HalEnemyArchetype>(arch);
       e._Id                = ej.value("id", e._Id);
       e._DisplayName       = ej.value("displayName", e._DisplayName);
+      e._ModelPath         = ej.value("modelPath", e._ModelPath);
+      e._ModelScale        = ej.value("modelScale", e._ModelScale);
       e._Color             = ReadVec3(ej, "color", e._Color);
       e._Size              = ReadVec3(ej, "size", e._Size);
       e._Radius            = ej.value("radius", e._Radius);

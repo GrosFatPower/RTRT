@@ -40,13 +40,20 @@ struct HalVfxEvent
   uint32_t    _Count     = 0u; // 0 = preset default burst count
 };
 
+enum class HalDecalKind : uint8_t
+{
+  BulletHole   = 0,
+  ScorchCrater = 1
+};
+
 struct HalDecalEvent
 {
-  Vec3  _Center  = Vec3(0.0f);
-  Vec3  _Normal  = Vec3(0.0f, 1.0f, 0.0f);
-  float _Radius  = 0.14f;
-  Vec3  _Color   = Vec3(0.08f, 0.08f, 0.08f);
-  float _Opacity = 0.85f;
+  Vec3         _Center  = Vec3(0.0f);
+  Vec3         _Normal  = Vec3(0.0f, 1.0f, 0.0f);
+  float        _Radius  = 0.14f;
+  Vec3         _Color   = Vec3(0.08f, 0.08f, 0.08f);
+  float        _Opacity = 0.85f;
+  HalDecalKind _Kind    = HalDecalKind::BulletHole;
 };
 
 // ----------------------------------------------------------------------------
@@ -116,9 +123,14 @@ struct HalCombatFeedbackBuffer
     _Vfx.push_back(HalVfxEvent{ iPreset, iOrigin, iDir, iCount });
   }
 
-  void PushDecal( const Vec3 & iCenter, const Vec3 & iNormal, float iRadius, const Vec3 & iColor, float iOpacity = 0.85f )
+  void PushDecal( const Vec3 & iCenter,
+                  const Vec3 & iNormal,
+                  float iRadius,
+                  const Vec3 & iColor,
+                  float iOpacity = 0.85f,
+                  HalDecalKind iKind = HalDecalKind::BulletHole )
   {
-    _Decals.push_back(HalDecalEvent{ iCenter, iNormal, iRadius, iColor, iOpacity });
+    _Decals.push_back(HalDecalEvent{ iCenter, iNormal, iRadius, iColor, iOpacity, iKind });
   }
 
   void PushTracer( const Vec3 & iStart, const Vec3 & iEnd, const Vec4 & iColor, float iDuration = 0.08f )

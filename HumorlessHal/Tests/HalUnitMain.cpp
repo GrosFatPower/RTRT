@@ -15,14 +15,17 @@
 #include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 #include "Player/HalPlayerController.h"
+#include "Player/HalViewWeaponRig.h"
 #include "UI/HalHudIcons.h"
 
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/Loader.h>
 #include <RTRT/Assets/Registry.h>
 #include <RTRT/Framework/Audio/AudioEngine.h>
 #include <RTRT/Framework/Editor/SceneEditor.h>
 #include <RTRT/Physics/PhysicsWorld.h>
+#include <RTRT/Render/ParticleSystem.h>
 #include <RTRT/World/EntityWorld.h>
 #include <RTRT/World/Serializer.h>
 
@@ -553,18 +556,19 @@ bool TestArmorOverchargeAndGibMath()
   // Pickup caps: standard medkit stops at 100, overcharge pill & ankh reach 200
   Hal::HalWeaponSystem wepSys;
   Hal::HalPickupSystem pkSys;
+  RTRT::Assets::Registry assets;
   const auto medEnt = world.CreateEntity("Medkit");
   world.GetTransform(medEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
   auto & medPk = world.AddComponent<Hal::HalPickupComponent>(medEnt);
   medPk._PickupId = "medkit";
-  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
+  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, assets, &fb);
   ok &= Check(std::fabs(vit._Health - 100.0f) < 1e-3f, "Medkit caps cleanly at 100 HP");
 
   const auto ankhEnt = world.CreateEntity("Ankh");
   world.GetTransform(ankhEnt)->_LocalPos = Vec3(0.0f, 0.9f, 0.0f);
   auto & ankhPk = world.AddComponent<Hal::HalPickupComponent>(ankhEnt);
   ankhPk._PickupId = "ankh_heart";
-  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, &fb);
+  pkSys.FixedTick(kFixedDt, db, wepSys, player, world, assets, &fb);
   ok &= Check(std::fabs(vit._Health - 200.0f) < 1e-3f, "Ankh Heart overcharges to 200 HP");
 
   // Stagger & Overkill Gib on target dummy (55 HP)
@@ -1377,6 +1381,223 @@ bool DumpHudIconsJson( const std::string & iOutPath )
   return true;
 }
 
+// ----------------------------------------------------------------------------
+// 16. Milestone M6.1 Production Assets Integration (Textures, VFX, Weapons, Enemies, Pickups)
+// ----------------------------------------------------------------------------
+bool TestM6ProductionAssetsIntegration()
+{
+  bool ok = true;
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+
+  // 1. Standalone VFX & Decal Textures
+  const auto atlasH = RTRT::Assets::Loader::LoadTextureFromFile(
+    Hal::ResolveHalPath("Assets/Vfx/Sprites_SmokeSparkRing.png"), assets, "Assets/Vfx/Sprites_SmokeSparkRing.png");
+  const auto bulletH = RTRT::Assets::Loader::LoadTextureFromFile(
+    Hal::ResolveHalPath("Assets/Vfx/Decal_BulletHole.png"), assets, "Assets/Vfx/Decal_BulletHole.png");
+  const auto scorchH = RTRT::Assets::Loader::LoadTextureFromFile(
+    Hal::ResolveHalPath("Assets/Vfx/Decal_ScorchCrater.png"), assets, "Assets/Vfx/Decal_ScorchCrater.png");
+
+  ok &= Check(atlasH.IsValid() && assets.GetTexture(atlasH)->_Width == 1024 && assets.GetTexture(atlasH)->_Height == 1024,
+              "Sprites_SmokeSparkRing.png loaded as 1024x1024");
+  ok &= Check(bulletH.IsValid() && assets.GetTexture(bulletH)->_Width == 512 && assets.GetTexture(bulletH)->_Height == 512,
+              "Decal_BulletHole.png loaded as 512x512");
+  ok &= Check(scorchH.IsValid() && assets.GetTexture(scorchH)->_Width == 512 && assets.GetTexture(scorchH)->_Height == 512,
+              "Decal_ScorchCrater.png loaded as 512x512");
+
+  // 2. ParticlePresetDesc atlas JSON round-trip & Hal presets
+  {
+    RTRT::Render::ParticlePresetDesc p;
+    p._Name           = "AtlasRoundTrip";
+    p._AtlasCols      = 2u;
+    p._AtlasRows      = 2u;
+    p._AtlasTileIndex = 2;
+    const std::string json = RTRT::Render::ParticlePresetDesc::SaveToJsonString(p);
+    RTRT::Render::ParticlePresetDesc rt;
+    ok &= Check(RTRT::Render::ParticlePresetDesc::LoadFromJsonString(json, rt), "ParticlePresetDesc round-trip parse");
+    ok &= Check(rt._AtlasCols == 2u && rt._AtlasRows == 2u && rt._AtlasTileIndex == 2, "Atlas fields round-tripped");
+
+    auto checkPreset = [&]( const char * iRel, int32_t iTile ) {
+      RTRT::Render::ParticlePresetDesc pr;
+      ok &= Check(RTRT::Render::ParticlePresetDesc::LoadFromFile(Hal::ResolveHalPath(iRel), pr), iRel);
+      ok &= Check(pr._AtlasCols == 2u && pr._AtlasRows == 2u && pr._AtlasTileIndex == iTile, "Preset atlas tile matches");
+      ok &= Check(pr._TextureAssetKey == "Assets/Vfx/Sprites_SmokeSparkRing.png", "Preset references VFX atlas");
+    };
+    checkPreset("Assets/Vfx/Explosion.vfx.json", 0);
+    checkPreset("Assets/Vfx/ImpactSparks.vfx.json", 1);
+    checkPreset("Assets/Vfx/MuzzleFlash.vfx.json", 3);
+  }
+
+  // Helper to check if any descendant entity in subtree is visible
+  auto hasVisibleRenderable = [&]( auto && self, RTRT::Core::EntityHandle iRoot ) -> bool {
+    if ( const auto * r = world.GetRenderable(iRoot) )
+    {
+      if ( r->_Visible )
+        return true;
+    }
+    for ( RTRT::Core::EntityHandle ch : world.GetChildren(iRoot) )
+    {
+      if ( self(self, ch) )
+        return true;
+    }
+    return false;
+  };
+  auto hasAnyRenderable = [&]( auto && self, RTRT::Core::EntityHandle iRoot ) -> bool {
+    if ( world.GetRenderable(iRoot) != nullptr )
+      return true;
+    for ( RTRT::Core::EntityHandle ch : world.GetChildren(iRoot) )
+    {
+      if ( self(self, ch) )
+        return true;
+    }
+    return false;
+  };
+
+  // 3. View Weapons (4 Demo .glb rigs + Dual Pistol twin + Minigun barrels + visibility toggle)
+  {
+    Hal::HalViewWeaponRig rig;
+    rig.EnsureCreated(world, assets);
+
+    const Hal::HalWeaponId demoWeps[4] = {
+      Hal::HalWeaponId::Pistol,
+      Hal::HalWeaponId::Shotgun,
+      Hal::HalWeaponId::Minigun,
+      Hal::HalWeaponId::RocketLauncher
+    };
+    std::unordered_set<uint64_t> seenClips;
+    for ( Hal::HalWeaponId wid : demoWeps )
+    {
+      const auto aEnt = rig.GetWeaponAnimator(wid);
+      ok &= Check(aEnt.IsValid() && world.GetAnimator(aEnt) != nullptr, "Demo view weapon has AnimatorComponent");
+      if ( const auto * anim = world.GetAnimator(aEnt) )
+      {
+        ok &= Check(anim->_Clip.IsValid(), "Demo view weapon has valid clip handle");
+        ok &= Check(seenClips.insert(anim->_Clip.ToU64()).second, "Demo view weapon clip handles do not collide across GLBs");
+      }
+    }
+    ok &= Check(rig.GetDualPistolLeftAnimator().IsValid(), "Dual pistol left twin has AnimatorComponent");
+    ok &= Check(rig.GetMinigunBarrelsEntity().IsValid(), "RotaryMinigun exposes 'barrels' node entity");
+
+    Hal::HalWeaponInventoryComponent inv;
+    inv._DualPistols = true;
+    inv._ActiveWeapon = Hal::HalWeaponId::Pistol;
+    rig.Update(kFixedDt, true, inv, Vec3(0.0f, 1.6f, 0.0f), Vec3(0.0f, 0.0f, -1.0f),
+               Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 0.0f, true, world, assets);
+    ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Pistol)), "Active pistol subtree visible");
+    ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetDualPistolLeftAnchor()), "Dual pistol left subtree visible");
+    ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Shotgun)), "Inactive shotgun subtree hidden");
+
+    inv._ActiveWeapon = Hal::HalWeaponId::Shotgun;
+    rig.Update(kFixedDt, true, inv, Vec3(0.0f, 1.6f, 0.0f), Vec3(0.0f, 0.0f, -1.0f),
+               Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 0.0f, true, world, assets);
+    ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Pistol)), "Pistol hidden after swap to shotgun");
+    ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, rig.GetDualPistolLeftAnchor()), "Dual left hidden after swap");
+    ok &= Check(hasVisibleRenderable(hasVisibleRenderable, rig.GetWeaponAnchor(Hal::HalWeaponId::Shotgun)), "Shotgun visible after swap");
+    rig.Clear(world);
+  }
+
+  // 4. Enemies (4 Demo .glb skinned rigs, clip crossfading, death linger vs gib/Zealot instant destroy)
+  {
+    Hal::HalEnemyDatabase enemyDb;
+    ok &= Check(enemyDb.LoadEnemiesJson(Hal::ResolveHalPath("Config/Enemies.json")), "Load Enemies.json with modelPaths");
+    RTRT::Physics::PhysicsWorld physics;
+    Hal::HalMovementConfig movCfg;
+    physics.Initialize(Vec3(0.0f, -movCfg._Gravity, 0.0f));
+    MakeFlatFloor(physics);
+
+    const auto player = world.CreateEntity("M6TestPlayer");
+    world.AddComponent<Hal::HalPlayerComponent>(player)._Position = Vec3(0.0f, 0.0f, 30.0f);
+    world.AddComponent<Hal::HalVitalityComponent>(player)._Team = Hal::HalTeam::Player;
+
+    Hal::HalEnemySystem enemySys;
+    Hal::HalDamageSystem dmgSys;
+    RTRT::AI::FlowField2D flow;
+    Hal::HalCombatFeedbackBuffer fb;
+
+    const Hal::HalEnemyArchetype demoArchs[4] = {
+      Hal::HalEnemyArchetype::JackalSwarmer,
+      Hal::HalEnemyArchetype::SolarCaster,
+      Hal::HalEnemyArchetype::OverloadZealot,
+      Hal::HalEnemyArchetype::BronzeMinotaur
+    };
+    const uint32_t skinBefore = world.SkinInstances().Size();
+    std::vector<RTRT::Core::EntityHandle> spawned;
+    for ( int i = 0; i < 4; ++i )
+    {
+      const auto e = enemySys.SpawnEnemy(demoArchs[i], Vec3(static_cast<float>(i) * 6.0f - 9.0f, 0.0f, 0.0f), 1u, enemyDb, world, assets, physics);
+      spawned.push_back(e);
+      const auto * ec = world.GetComponent<Hal::HalEnemyComponent>(e);
+      ok &= Check(ec && ec->_AnimatorEntity.IsValid() && world.GetAnimator(ec->_AnimatorEntity) != nullptr, "Demo enemy has AnimatorComponent");
+    }
+    ok &= Check(world.SkinInstances().Size() >= skinBefore + 4u, "All 4 demo enemies attached SkinInstanceComponents");
+
+    // Non-gibbed Jackal lingers in Dead state playing Death clip while CountAliveEnemies drops immediately
+    const auto jackal = spawned[0];
+    const auto jAnimEnt = world.GetComponent<Hal::HalEnemyComponent>(jackal)->_AnimatorEntity;
+    const auto jAliveClip = world.GetAnimator(jAnimEnt)->_Clip;
+    auto & jVit = *world.GetComponent<Hal::HalVitalityComponent>(jackal);
+    jVit._Dead = true;
+    jVit._Gibbed = false;
+    enemySys.FixedTick(kFixedDt, enemyDb, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+    ok &= Check(world.IsAlive(jackal), "Non-gibbed Jackal lingers for Death animation");
+    ok &= Check(world.GetComponent<Hal::HalEnemyComponent>(jackal)->_State == Hal::HalEnemyState::Dead, "Jackal state == Dead");
+    ok &= Check(world.GetAnimator(jAnimEnt)->_Clip != jAliveClip, "Jackal crossfaded to Death clip");
+    ok &= Check(enemySys.CountAliveEnemies(world) == 3u, "CountAliveEnemies excludes lingering corpse");
+
+    // Overload Zealot is destroyed immediately on death
+    const auto zealot = spawned[2];
+    world.GetComponent<Hal::HalVitalityComponent>(zealot)->_Dead = true;
+    enemySys.FixedTick(kFixedDt, enemyDb, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+    ok &= Check(!world.IsAlive(zealot), "OverloadZealot destroyed immediately on death");
+
+    // Gibbed SolarCaster is destroyed immediately on death
+    const auto caster = spawned[1];
+    auto & cVit = *world.GetComponent<Hal::HalVitalityComponent>(caster);
+    cVit._Dead = true;
+    cVit._Gibbed = true;
+    enemySys.FixedTick(kFixedDt, enemyDb, movCfg, dmgSys, player, flow, world, assets, physics, &fb);
+    ok &= Check(!world.IsAlive(caster), "Gibbed SolarCaster destroyed immediately on death");
+
+    enemySys.ClearAllEnemies(world, physics);
+  }
+
+  // 5. All 15 3D Pickup Kit Meshes & Subtree Respawn Visibility
+  {
+    const char * kAll15Pickups[15] = {
+      "vitality_pill", "field_stim", "medkit", "large_field_kit", "ankh_heart",
+      "scarab_shard", "light_vest", "heavy_plate", "pharaonic_aegis", "titan_carapace",
+      "shell_box", "bullet_belt", "rocket_pack", "grenade_pack", "energy_battery"
+    };
+    Hal::HalPickupSystem pkSys;
+    std::vector<RTRT::Core::EntityHandle> pkEnts;
+    for ( const char * id : kAll15Pickups )
+    {
+      const auto ent = world.CreateEntity(std::string("Pk_") + id);
+      auto & pk = world.AddComponent<Hal::HalPickupComponent>(ent);
+      pk._PickupId       = id;
+      pk._RespawnSeconds = 5.0f;
+      pk._Available      = true;
+      pkEnts.push_back(ent);
+    }
+    pkSys.BindPickupVisuals(world, assets);
+    for ( size_t i = 0u; i < pkEnts.size(); ++i )
+    {
+      ok &= Check(world.GetRenderable(pkEnts[i]) == nullptr, "Placeholder box removed from pickup root");
+      ok &= Check(hasAnyRenderable(hasAnyRenderable, pkEnts[i]), "Pickup upgraded to 3D kit mesh subtree");
+      ok &= Check(hasVisibleRenderable(hasVisibleRenderable, pkEnts[i]), "Pickup subtree visible");
+    }
+
+    // Verify SetSubtreeVisible hides & restores
+    RTRT::Assets::Loader::SetSubtreeVisible(world, pkEnts[0], false);
+    ok &= Check(!hasVisibleRenderable(hasVisibleRenderable, pkEnts[0]), "SetSubtreeVisible hides pickup subtree");
+    RTRT::Assets::Loader::SetSubtreeVisible(world, pkEnts[0], true);
+    ok &= Check(hasVisibleRenderable(hasVisibleRenderable, pkEnts[0]), "SetSubtreeVisible restores pickup subtree");
+  }
+
+  return ok;
+}
+
 } // namespace
 
 int main( int iArgc, char ** iArgv )
@@ -1402,6 +1623,7 @@ int main( int iArgc, char ** iArgv )
   RunTest("unit_hal_200_enemy_horde_cpu_budget", Test200EnemyHordeCpuBudget);
   RunTest("unit_hal_audio_director_and_sound_bank", TestAudioDirectorAndSoundBank);
   RunTest("unit_hal_hud_vector_icons", TestHudVectorIcons);
+  RunTest("unit_hal_m6_production_assets_integration", TestM6ProductionAssetsIntegration);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;

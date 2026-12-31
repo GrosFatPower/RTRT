@@ -1,4 +1,5 @@
 #include "Enemies/HalEnemySystem.h"
+#include "Core/HalWorld.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Physics/PhysicsComponents.h>
@@ -13,6 +14,8 @@ namespace Hal
 
 namespace
 {
+
+const Vec4 kEnemyRotY180(0.0f, 1.0f, 0.0f, 0.0f);
 
 Vec4 YawOnlyQuat( const Vec3 & iDirXZ ) noexcept
 {
@@ -30,7 +33,7 @@ Vec4 YawOnlyQuat( const Vec3 & iDirXZ ) noexcept
 // CTOR & Cache Management
 // ----------------------------------------------------------------------------
 HalEnemySystem::HalEnemySystem()
-  : _SpatialGrid(3.0f)
+  : _SpatialGrid(4.0f)
 {
   _SpatialGrid.Reserve(512u);
   _AgentScratch.reserve(512u);
@@ -40,8 +43,10 @@ HalEnemySystem::HalEnemySystem()
 
 void HalEnemySystem::ResetCaches() noexcept
 {
-  for ( auto & m : _CachedMeshes )     m = RTRT::Core::MeshHandle::Invalid();
-  for ( auto & m : _CachedMaterials )  m = RTRT::Core::MaterialHandle::Invalid();
+  for ( auto & m : _CachedMeshes )        m = RTRT::Core::MeshHandle::Invalid();
+  for ( auto & m : _CachedMaterials )     m = RTRT::Core::MaterialHandle::Invalid();
+  for ( auto & p : _CachedPrefabs )       p = RTRT::Assets::ModelPrefab{};
+  _PrefabLoadAttempted.fill(false);
   _OrbMesh     = RTRT::Core::MeshHandle::Invalid();
   _GreenOrbMat = RTRT::Core::MaterialHandle::Invalid();
   _AmberOrbMat = RTRT::Core::MaterialHandle::Invalid();
@@ -57,6 +62,12 @@ void HalEnemySystem::EnsureCachedAssets( const HalEnemyDatabase & iDb,
       _CachedMeshes[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, def._Size);
     if ( !_CachedMaterials[i].IsValid() )
       _CachedMaterials[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, def._Color, 0.5f, 2.0f);
+
+    if ( !def._ModelPath.empty() && !_PrefabLoadAttempted[i] )
+    {
+      _PrefabLoadAttempted[i] = true;
+      RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath(def._ModelPath), ioAssets, _CachedPrefabs[i]);
+    }
   }
 
   if ( !_OrbMesh.IsValid() )
@@ -65,6 +76,76 @@ void HalEnemySystem::EnsureCachedAssets( const HalEnemyDatabase & iDb,
     _GreenOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.15f, 1.0f, 0.35f), 0.25f, 1.0f);
   if ( !_AmberOrbMat.IsValid() )
     _AmberOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(1.0f, 0.68f, 0.12f), 0.25f, 1.0f);
+}
+
+void HalEnemySystem::SyncEnemyAnimation( HalEnemyComponent & ioEnemy,
+                                         const RTRT::Assets::ModelPrefab & iPrefab,
+                                         RTRT::World::EntityWorld & ioWorld ) const
+{
+  if ( !iPrefab.IsValid() || !ioEnemy._AnimatorEntity.IsValid() || !ioWorld.IsAlive(ioEnemy._AnimatorEntity) )
+    return;
+  auto * anim = ioWorld.GetAnimator(ioEnemy._AnimatorEntity);
+  if ( !anim )
+    return;
+
+  const char * clipName = nullptr;
+  bool  loop  = true;
+  float speed = 1.0f;
+  float blend = 0.12f;
+
+  switch ( ioEnemy._Archetype )
+  {
+  case HalEnemyArchetype::JackalSwarmer:
+    if ( ioEnemy._State == HalEnemyState::Dead )         { clipName = "Death";  loop = false; speed = 1.15f; blend = 0.08f; }
+    else if ( ioEnemy._State == HalEnemyState::Windup )  { clipName = "Attack"; loop = false; speed = 1.55f; blend = 0.08f; }
+    else if ( ioEnemy._State == HalEnemyState::Stunned ) { clipName = "Snarl";  loop = false; speed = 1.30f; blend = 0.08f; }
+    else                                                 { clipName = "Run";    loop = true;  speed = 1.18f; blend = 0.12f; }
+    break;
+
+  case HalEnemyArchetype::SolarCaster:
+    if ( ioEnemy._State == HalEnemyState::Dead )         { clipName = "Death";  loop = false; speed = 1.10f; blend = 0.08f; }
+    else if ( ioEnemy._State == HalEnemyState::Windup )  { clipName = "Windup"; loop = false; speed = 1.35f; blend = 0.10f; }
+    else if ( ioEnemy._AttackAnimTimer > 0.0f )          { clipName = "Attack"; loop = false; speed = 1.60f; blend = 0.08f; }
+    else if ( ioEnemy._State == HalEnemyState::Stunned ) { clipName = "Idle";   loop = true;  speed = 1.50f; blend = 0.08f; }
+    else                                                 { clipName = "Walk";   loop = true;  speed = 1.10f; blend = 0.12f; }
+    break;
+
+  case HalEnemyArchetype::OverloadZealot:
+    if ( ioEnemy._State == HalEnemyState::Dead )         { clipName = "Death";  loop = false; speed = 1.25f; blend = 0.06f; }
+    else                                                 { clipName = "Sprint"; loop = true;  speed = 1.25f; blend = 0.12f; }
+    break;
+
+  case HalEnemyArchetype::BronzeMinotaur:
+    if ( ioEnemy._State == HalEnemyState::Dead )         { clipName = "Death";   loop = false; speed = 1.35f; blend = 0.08f; }
+    else if ( ioEnemy._State == HalEnemyState::Windup )  { clipName = "Roar";    loop = false; speed = 2.40f; blend = 0.10f; }
+    else if ( ioEnemy._State == HalEnemyState::Charge )  { clipName = "Charge";  loop = true;  speed = 1.35f; blend = 0.10f; }
+    else if ( ioEnemy._State == HalEnemyState::Recover ) { clipName = "Recover"; loop = false; speed = 1.30f; blend = 0.12f; }
+    else if ( ioEnemy._State == HalEnemyState::Stunned ) { clipName = "Hit";     loop = false; speed = 1.35f; blend = 0.08f; }
+    else                                                 { clipName = "Walk";    loop = true;  speed = 1.20f; blend = 0.14f; }
+    break;
+
+  default:
+    return;
+  }
+
+  if ( !clipName )
+    return;
+
+  const RTRT::Core::AnimClipHandle want = iPrefab.FindClip(clipName);
+  if ( !want.IsValid() )
+    return;
+
+  if ( anim->_Clip != want )
+  {
+    anim->CrossfadeTo(want, blend, loop, speed);
+    anim->_Playing = true;
+  }
+  else
+  {
+    anim->_Loop    = loop;
+    anim->_Speed   = speed;
+    anim->_Playing = true;
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -102,12 +183,32 @@ RTRT::Core::EntityHandle HalEnemySystem::SpawnEnemy( HalEnemyArchetype iArchetyp
     ioWorld.MarkTransformDirty(ent);
   }
 
-  RTRT::World::RenderableComponent rend;
-  rend._Mesh           = _CachedMeshes[archIdx];
-  rend._Material       = _CachedMaterials[archIdx];
-  rend._CastShadow     = true;
-  rend._ReceivesDecals = false;
-  ioWorld.AddRenderable(ent, rend);
+  RTRT::Core::EntityHandle animEnt;
+  if ( _CachedPrefabs[archIdx].IsValid() )
+  {
+    RTRT::Assets::ModelInstantiateDesc desc;
+    desc._Parent         = ent;
+    desc._RootName       = "HalEnemyVisual_" + def._Id;
+    desc._LocalPos       = Vec3(0.0f, -halfH, 0.0f);
+    desc._LocalRot       = kEnemyRotY180;
+    desc._LocalScale     = Vec3(def._ModelScale);
+    desc._EntityFlags    = RTRT::World::EntityFlag_Transient;
+    desc._Visible        = true;
+    desc._CastShadow     = true;
+    desc._ReceivesDecals = false;
+    const RTRT::Assets::ModelInstance inst =
+      RTRT::Assets::Loader::InstantiateModelPrefab(_CachedPrefabs[archIdx], ioWorld, ioAssets, desc);
+    animEnt = inst._AnimatorEntity;
+  }
+  else
+  {
+    RTRT::World::RenderableComponent rend;
+    rend._Mesh           = _CachedMeshes[archIdx];
+    rend._Material       = _CachedMaterials[archIdx];
+    rend._CastShadow     = true;
+    rend._ReceivesDecals = false;
+    ioWorld.AddRenderable(ent, rend);
+  }
 
   RTRT::Physics::ColliderComponent col;
   col._MotionType  = RTRT::Physics::MotionType::Kinematic;
@@ -147,6 +248,27 @@ RTRT::Core::EntityHandle HalEnemySystem::SpawnEnemy( HalEnemyArchetype iArchetyp
   enemy._StrafeSign     = ( rng01 >= 0.5f ) ? 1.0f : -1.0f;
   enemy._WaveId         = iWaveId;
   enemy._ScoreValue     = def._ScoreValue;
+  enemy._AnimatorEntity = animEnt;
+  enemy._AnimState      = HalEnemyState::Approach;
+
+  if ( animEnt.IsValid() )
+  {
+    SyncEnemyAnimation(enemy, _CachedPrefabs[archIdx], ioWorld);
+    if ( auto * anim = ioWorld.GetAnimator(animEnt) )
+    {
+      if ( const auto * clip = ioAssets.GetAnimClip(anim->_Clip) )
+      {
+        if ( anim->_Loop && ( clip->_Duration > 0.05f ) )
+        {
+          anim->_Time          = rng01 * clip->_Duration;
+          anim->_PrevClip      = RTRT::Core::AnimClipHandle::Invalid();
+          anim->_BlendDuration = 0.0f;
+          anim->_BlendElapsed  = 0.0f;
+          ioWorld.EvaluateAnimatorPose(animEnt, ioAssets, false);
+        }
+      }
+    }
+  }
   ioWorld.AddComponent<HalEnemyComponent>(ent, enemy);
 
   if ( def._Flying )
@@ -295,60 +417,90 @@ void HalEnemySystem::FixedTick( float iFixedDt,
 
     if ( vit->_Dead )
     {
-      // Overload Zealot chain-explosion! (Shooting it detonates nearby enemies for 90 dmg!)
-      if ( ( enemy._Archetype == HalEnemyArchetype::OverloadZealot ) && !enemy._ChainDetonated )
+      if ( enemy._State != HalEnemyState::Dead )
       {
-        enemy._ChainDetonated = true;
-        const HalEnemyDef & zDef = iDb.GetEnemy(HalEnemyArchetype::OverloadZealot);
-        iDamageSys.ApplyRadialSplash(
-          ioWorld, ioPhysics, tr->_LocalPos,
-          zDef._ChainRadius, zDef._ChainDamage, 10.0f,
-          HalDamageType::Explosive, 95.0f, 0.35f,
-          iPlayerEntity, iMoveConfig, ioFeedback,
-          0.5f * zDef._ChainRadius);
+        // Overload Zealot chain-explosion! (Shooting it detonates nearby enemies for 90 dmg!)
+        if ( ( enemy._Archetype == HalEnemyArchetype::OverloadZealot ) && !enemy._ChainDetonated )
+        {
+          enemy._ChainDetonated = true;
+          const HalEnemyDef & zDef = iDb.GetEnemy(HalEnemyArchetype::OverloadZealot);
+          iDamageSys.ApplyRadialSplash(
+            ioWorld, ioPhysics, tr->_LocalPos,
+            zDef._ChainRadius, zDef._ChainDamage, 10.0f,
+            HalDamageType::Explosive, 95.0f, 0.35f,
+            iPlayerEntity, iMoveConfig, ioFeedback,
+            0.5f * zDef._ChainRadius);
+          if ( ioFeedback )
+          {
+            ioFeedback->PushVfx("Explosion", tr->_LocalPos, Vec3(0.0f, 1.0f, 0.0f), 32u);
+            ioFeedback->PushVfx("ExplosionRing", tr->_LocalPos + Vec3(0.0f, 0.15f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 4u);
+            ioFeedback->PushSfx3D("sfx_explosion", tr->_LocalPos, 0.95f, 1.05f);
+            float floorY = 0.0f;
+            if ( iFlowField.IsValid() )
+              iFlowField.SampleFlow(tr->_LocalPos, &floorY, nullptr);
+            ioFeedback->PushDecal(Vec3(tr->_LocalPos.x, floorY + 0.02f, tr->_LocalPos.z),
+                                  Vec3(0.0f, 1.0f, 0.0f), 1.45f, Vec3(0.85f, 0.80f, 0.75f), 0.92f, HalDecalKind::ScorchCrater);
+          }
+        }
+
+        // Bronze Minotaur bonus pickup drop
+        if ( ( enemy._Archetype == HalEnemyArchetype::BronzeMinotaur ) && !enemy._DropSpawned )
+        {
+          enemy._DropSpawned = true;
+          const RTRT::Core::EntityHandle drop = ioWorld.CreateEntity("HalMinotaurDrop");
+          if ( auto * tag = ioWorld.GetTag(drop) )
+            tag->_Flags |= RTRT::World::EntityFlag_Transient;
+          ioWorld.GetTransform(drop)->_LocalPos = Vec3(tr->_LocalPos.x, 0.75f, tr->_LocalPos.z);
+          HalPickupComponent pk;
+          pk._PickupId       = "vitality_pill";
+          pk._RespawnSeconds = 0.0f;
+          pk._Available      = true;
+          ioWorld.AddComponent<HalPickupComponent>(drop, pk);
+          RTRT::World::RenderableComponent dr;
+          dr._Mesh           = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.45f, 0.45f, 0.45f));
+          dr._Material       = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.18f, 0.92f, 0.48f), 0.25f, 1.0f);
+          dr._CastShadow     = false;
+          dr._ReceivesDecals = false;
+          ioWorld.AddRenderable(drop, dr);
+        }
+
         if ( ioFeedback )
         {
-          ioFeedback->PushVfx("Explosion", tr->_LocalPos, Vec3(0.0f, 1.0f, 0.0f), 32u);
-          ioFeedback->PushSfx3D("sfx_explosion", tr->_LocalPos, 0.95f, 1.05f);
+          ioFeedback->_EnemiesKilled += 1u;
+          ioFeedback->_ScoreEarned   += enemy._ScoreValue;
         }
-      }
 
-      // Bronze Minotaur bonus pickup drop
-      if ( ( enemy._Archetype == HalEnemyArchetype::BronzeMinotaur ) && !enemy._DropSpawned )
-      {
-        enemy._DropSpawned = true;
-        const RTRT::Core::EntityHandle drop = ioWorld.CreateEntity("HalMinotaurDrop");
-        if ( auto * tag = ioWorld.GetTag(drop) )
-          tag->_Flags |= RTRT::World::EntityFlag_Transient;
-        ioWorld.GetTransform(drop)->_LocalPos = Vec3(tr->_LocalPos.x, 0.75f, tr->_LocalPos.z);
-        HalPickupComponent pk;
-        pk._PickupId       = "vitality_pill";
-        pk._RespawnSeconds = 0.0f;
-        pk._Available      = true;
-        ioWorld.AddComponent<HalPickupComponent>(drop, pk);
-        RTRT::World::RenderableComponent dr;
-        dr._Mesh           = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.45f, 0.45f, 0.45f));
-        dr._Material       = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.18f, 0.92f, 0.48f), 0.25f, 1.0f);
-        dr._CastShadow     = false;
-        dr._ReceivesDecals = false;
-        ioWorld.AddRenderable(drop, dr);
-      }
-
-      if ( ioFeedback )
-      {
-        ioFeedback->_EnemiesKilled += 1u;
-        ioFeedback->_ScoreEarned   += enemy._ScoreValue;
-      }
-
-      if ( auto * col = ioWorld.GetComponent<RTRT::Physics::ColliderComponent>(ent) )
-      {
-        if ( col->_RuntimeBody.IsValid() )
+        if ( auto * col = ioWorld.GetComponent<RTRT::Physics::ColliderComponent>(ent) )
         {
-          ioPhysics.RemoveBody(col->_RuntimeBody);
-          col->_RuntimeBody = RTRT::Physics::BodyId{};
+          if ( col->_RuntimeBody.IsValid() )
+          {
+            ioPhysics.RemoveBody(col->_RuntimeBody);
+            col->_RuntimeBody = RTRT::Physics::BodyId{};
+          }
+        }
+
+        const bool destroyImmediately =
+          vit->_Gibbed ||
+          ( enemy._Archetype == HalEnemyArchetype::OverloadZealot ) ||
+          !enemy._AnimatorEntity.IsValid();
+
+        if ( destroyImmediately )
+        {
+          _DestroyScratch.push_back(ent);
+        }
+        else
+        {
+          enemy._State      = HalEnemyState::Dead;
+          enemy._StateTimer = 2.0f;
+          SyncEnemyAnimation(enemy, _CachedPrefabs[static_cast<size_t>(enemy._Archetype)], ioWorld);
         }
       }
-      _DestroyScratch.push_back(ent);
+      else
+      {
+        enemy._StateTimer -= iFixedDt;
+        if ( enemy._StateTimer <= 0.0f )
+          _DestroyScratch.push_back(ent);
+      }
       continue;
     }
 
@@ -383,11 +535,13 @@ void HalEnemySystem::FixedTick( float iFixedDt,
       continue;
 
     const HalEnemyDef & def = iDb.GetEnemy(enemy._Archetype);
-    enemy._AttackCooldown = std::max(0.0f, enemy._AttackCooldown - iFixedDt);
+    enemy._AttackCooldown  = std::max(0.0f, enemy._AttackCooldown - iFixedDt);
+    enemy._AttackAnimTimer = std::max(0.0f, enemy._AttackAnimTimer - iFixedDt);
 
     if ( vit->_StaggerTimer > 0.0f )
     {
       enemy._State = HalEnemyState::Stunned;
+      SyncEnemyAnimation(enemy, _CachedPrefabs[static_cast<size_t>(enemy._Archetype)], ioWorld);
       continue;
     }
     if ( enemy._State == HalEnemyState::Stunned )
@@ -464,7 +618,7 @@ void HalEnemySystem::FixedTick( float iFixedDt,
         enemy._StateTimer -= iFixedDt;
         if ( enemy._StateTimer <= 0.0f )
         {
-          const Vec3 muzzle = pos + Vec3(0.0f, 0.5f, 0.0f) + dirToPlXZ * 0.6f;
+          const Vec3 muzzle = pos + Vec3(0.0f, 0.45f * enemy._HalfHeight, 0.0f) + dirToPlXZ * ( enemy._Radius + 0.35f );
           const Vec3 baseDir = glm::normalize(playerCenter - muzzle);
           const Vec3 right = glm::normalize(glm::cross(baseDir, Vec3(0.0f, 1.0f, 0.0f)));
           for ( uint32_t b = 0u; b < def._BurstCount; ++b )
@@ -474,8 +628,9 @@ void HalEnemySystem::FixedTick( float iFixedDt,
           }
           if ( ioFeedback )
             ioFeedback->PushSfx3D("sfx_enemy_fire", pos, 0.45f, 1.0f);
-          enemy._AttackCooldown = def._CooldownSec;
-          enemy._State          = HalEnemyState::Approach;
+          enemy._AttackAnimTimer = 0.50f;
+          enemy._AttackCooldown  = def._CooldownSec;
+          enemy._State           = HalEnemyState::Approach;
         }
       }
       else
@@ -531,7 +686,10 @@ void HalEnemySystem::FixedTick( float iFixedDt,
         if ( ioFeedback )
         {
           ioFeedback->PushVfx("Explosion", pos, Vec3(0.0f, 1.0f, 0.0f), 32u);
+          ioFeedback->PushVfx("ExplosionRing", pos + Vec3(0.0f, 0.15f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 4u);
           ioFeedback->PushSfx3D("sfx_explosion", pos, 0.95f, 1.0f);
+          ioFeedback->PushDecal(Vec3(pos.x, floorY + 0.02f, pos.z),
+                                Vec3(0.0f, 1.0f, 0.0f), 1.45f, Vec3(0.85f, 0.80f, 0.75f), 0.92f, HalDecalKind::ScorchCrater);
         }
         continue;
       }
@@ -585,7 +743,7 @@ void HalEnemySystem::FixedTick( float iFixedDt,
           nextPos.z += enemy._ChargeDir.z * step;
           nextPos.y  = floorY + enemy._HalfHeight;
 
-          if ( distXZ <= 2.35f )
+          if ( distXZ <= std::max(2.35f, enemy._Radius + 1.45f) )
           {
             iDamageSys.ApplyDamage(ioWorld, iPlayerEntity, def._Damage, HalDamageType::Melee, 0.0f, pos, -dirToPlXZ, ent, false, 0.0f, ioFeedback, &ioPhysics);
             if ( auto * pl = ioWorld.GetComponent<HalPlayerComponent>(iPlayerEntity) )
@@ -682,6 +840,8 @@ void HalEnemySystem::FixedTick( float iFixedDt,
     default:
       break;
     }
+
+    SyncEnemyAnimation(enemy, _CachedPrefabs[static_cast<size_t>(enemy._Archetype)], ioWorld);
 
     // Clamp to arena interior bounds so crowd separation never pushes agents outside walls
     nextPos.x = std::clamp(nextPos.x, -56.0f, 56.0f);

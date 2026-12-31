@@ -67,6 +67,9 @@ struct ParticlePresetDesc
   float               _BounceFriction        = 0.75f;
 
   float               _MeshRoughness         = 0.60f;
+  uint32_t            _AtlasCols             = 1u;
+  uint32_t            _AtlasRows             = 1u;
+  int32_t             _AtlasTileIndex        = -1; // -1 = animate across tiles over lifetime
   std::string         _TextureAssetKey;
   Core::TextureHandle _TextureHandle;
   std::string         _MeshAssetKey;
@@ -99,7 +102,7 @@ struct alignas(16) GpuBillboardParticle
   float    _ColorHdr[4]   = { 1.0f, 1.0f, 1.0f, 1.0f }; // linear HDR rgb, opacity
   uint32_t _TexIdx        = 0xFFFFFFFFu;
   uint32_t _Flags         = 0u; // bit 0: Additive
-  uint32_t _Pad0          = 0u;
+  uint32_t _AtlasPacked   = 0u; // cols[0..7] | rows[8..15] | tile[16..31]
   uint32_t _Pad1          = 0u;
 };
 static_assert(sizeof(GpuBillboardParticle) == 80u, "GpuBillboardParticle must be 80 bytes");
@@ -239,6 +242,7 @@ private:
   std::vector<uint8_t>  _RenderMode;
   std::vector<uint8_t>  _BlendMode;
   std::vector<uint8_t>  _FloorBounce;
+  std::vector<uint32_t> _AtlasPacked; // cols[0..7] | rows[8..15] | (tile+1)[16..31] (0 = auto animate)
   std::vector<uint64_t> _TexHandleU64;
   std::vector<uint64_t> _MeshHandleU64;
 

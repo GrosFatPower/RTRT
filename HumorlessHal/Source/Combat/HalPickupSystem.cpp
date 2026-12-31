@@ -1,5 +1,8 @@
 #include "Combat/HalPickupSystem.h"
 #include "Core/HalTypes.h"
+#include "Core/HalWorld.h"
+
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +10,135 @@
 
 namespace Hal
 {
+
+namespace
+{
+
+enum class PickupKitKind : uint8_t
+{
+  Health = 0,
+  Armor,
+  Ammo
+};
+
+struct PickupMeshMapping
+{
+  const char *  _PickupId;
+  PickupKitKind _Kit;
+  const char *  _NodeName;
+};
+
+const PickupMeshMapping kPickupMappings[] = {
+  { "vitality_pill",   PickupKitKind::Health, "Health_VitalityPill"  },
+  { "field_stim",      PickupKitKind::Health, "Health_FieldStim"     },
+  { "medkit",          PickupKitKind::Health, "Health_Medkit"        },
+  { "large_field_kit", PickupKitKind::Health, "Health_LargeFieldKit" },
+  { "ankh_heart",      PickupKitKind::Health, "Health_AnkhHeart"     },
+
+  { "scarab_shard",    PickupKitKind::Armor,  "Armor_ScarabShard"     },
+  { "light_vest",      PickupKitKind::Armor,  "Armor_LightVest"       },
+  { "heavy_plate",     PickupKitKind::Armor,  "Armor_HeavyPlate"      },
+  { "pharaonic_aegis", PickupKitKind::Armor,  "Armor_PharaonicAegis"  },
+  { "titan_carapace",  PickupKitKind::Armor,  "Armor_TitanCarapace"   },
+
+  { "shell_box",       PickupKitKind::Ammo,   "Ammo_ShellBox"      },
+  { "bullet_belt",     PickupKitKind::Ammo,   "Ammo_BulletBelt"    },
+  { "rocket_pack",     PickupKitKind::Ammo,   "Ammo_RocketPack"    },
+  { "grenade_pack",    PickupKitKind::Ammo,   "Ammo_GrenadePack"   },
+  { "energy_battery",  PickupKitKind::Ammo,   "Ammo_EnergyBattery" }
+};
+
+const PickupMeshMapping * FindPickupMapping( const std::string & iPickupId ) noexcept
+{
+  for ( const PickupMeshMapping & m : kPickupMappings )
+  {
+    if ( iPickupId == m._PickupId )
+      return &m;
+  }
+  return nullptr;
+}
+
+} // namespace
+
+// ----------------------------------------------------------------------------
+// Cache Management & 3D Kit Visual Binding
+// ----------------------------------------------------------------------------
+void HalPickupSystem::ResetCaches() noexcept
+{
+  _HealthKitPrefab   = RTRT::Assets::ModelPrefab{};
+  _ArmorKitPrefab    = RTRT::Assets::ModelPrefab{};
+  _AmmoKitPrefab     = RTRT::Assets::ModelPrefab{};
+  _KitsLoadAttempted = false;
+}
+
+void HalPickupSystem::EnsureKitsLoaded( RTRT::Assets::Registry & ioAssets )
+{
+  if ( _KitsLoadAttempted )
+    return;
+  _KitsLoadAttempted = true;
+
+  RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath("Assets/Pickups/Pickup_HealthPack_Kit.glb"), ioAssets, _HealthKitPrefab);
+  RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath("Assets/Pickups/Pickup_Armor_Kit.glb"),      ioAssets, _ArmorKitPrefab);
+  RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath("Assets/Pickups/Pickup_Ammo_Kit.glb"),       ioAssets, _AmmoKitPrefab);
+}
+
+bool HalPickupSystem::BindSinglePickup( RTRT::Core::EntityHandle iEnt,
+                                        HalPickupComponent & ioPickup,
+                                        RTRT::World::EntityWorld & ioWorld,
+                                        RTRT::Assets::Registry & ioAssets )
+{
+  if ( ioPickup._VisualBound )
+    return true;
+  ioPickup._VisualBound = true;
+
+  const PickupMeshMapping * mapping = FindPickupMapping(ioPickup._PickupId);
+  if ( !mapping )
+    return false;
+
+  const RTRT::Assets::ModelPrefab * prefab = nullptr;
+  switch ( mapping->_Kit )
+  {
+  case PickupKitKind::Health: prefab = &_HealthKitPrefab; break;
+  case PickupKitKind::Armor:  prefab = &_ArmorKitPrefab;  break;
+  case PickupKitKind::Ammo:   prefab = &_AmmoKitPrefab;   break;
+  }
+  if ( !prefab || !prefab->IsValid() )
+    return false;
+
+  const int nodeIdx = prefab->FindNodeIndex(mapping->_NodeName);
+  if ( nodeIdx < 0 )
+    return false;
+
+  ioWorld.RemoveRenderable(iEnt);
+
+  RTRT::Assets::ModelInstantiateDesc desc;
+  desc._Parent                     = iEnt;
+  desc._RootName                   = std::string("PickupVisual_") + mapping->_NodeName;
+  desc._LocalPos                   = Vec3(0.0f, -0.22f, 0.0f);
+  desc._LocalScale                 = Vec3(1.25f);
+  desc._EntityFlags                = RTRT::World::EntityFlag_Transient;
+  desc._Visible                    = ioPickup._Available;
+  desc._CastShadow                 = true;
+  desc._ReceivesDecals             = false;
+  desc._OnlySubtreeNodeIndex       = nodeIdx;
+  desc._ZeroSubtreeRootTranslation = true;
+  RTRT::Assets::Loader::InstantiateModelPrefab(*prefab, ioWorld, ioAssets, desc);
+  return true;
+}
+
+void HalPickupSystem::BindPickupVisuals( RTRT::World::EntityWorld & ioWorld,
+                                         RTRT::Assets::Registry & ioAssets )
+{
+  auto * pool = ioWorld.TryGetPool<HalPickupComponent>();
+  if ( !pool || pool->Empty() )
+    return;
+
+  EnsureKitsLoaded(ioAssets);
+  const auto & handles = pool->Handles();
+  auto & data          = pool->Data();
+  for ( size_t i = 0u; i < handles.size(); ++i )
+    BindSinglePickup(handles[i], data[i], ioWorld, ioAssets);
+}
 
 // ----------------------------------------------------------------------------
 // FixedTick
@@ -16,11 +148,14 @@ void HalPickupSystem::FixedTick( float iFixedDt,
                                  const HalWeaponSystem & iWeaponSys,
                                  RTRT::Core::EntityHandle iPlayerEntity,
                                  RTRT::World::EntityWorld & ioWorld,
-                                 HalCombatFeedbackBuffer * ioFeedback ) const
+                                 RTRT::Assets::Registry & ioAssets,
+                                 HalCombatFeedbackBuffer * ioFeedback )
 {
   auto * pool = ioWorld.TryGetPool<HalPickupComponent>();
   if ( !pool || pool->Empty() )
     return;
+
+  EnsureKitsLoaded(ioAssets);
 
   auto * player = ioWorld.GetComponent<HalPlayerComponent>(iPlayerEntity);
   auto * vit    = ioWorld.GetComponent<HalVitalityComponent>(iPlayerEntity);
@@ -37,6 +172,9 @@ void HalPickupSystem::FixedTick( float iFixedDt,
     if ( !pk || !tr )
       continue;
 
+    if ( !pk->_VisualBound )
+      BindSinglePickup(ent, *pk, ioWorld, ioAssets);
+
     if ( !pk->_HasBaseY )
     {
       pk->_BaseY    = tr->_LocalPos.y;
@@ -51,19 +189,17 @@ void HalPickupSystem::FixedTick( float iFixedDt,
         if ( pk->_RespawnTimer <= 0.0f )
         {
           pk->_Available = true;
-          if ( auto * rend = ioWorld.GetRenderable(ent) )
-          {
-            rend->_Visible = true;
-            ioWorld.MarkRenderableDirty(ent);
-          }
+          RTRT::Assets::Loader::SetSubtreeVisible(ioWorld, ent, true);
         }
       }
       continue;
     }
 
-    // Subtle arcade hover bob
+    // Subtle arcade hover bob + Y spin
     pk->_BobPhase += iFixedDt * 2.8f;
     tr->_LocalPos.y = pk->_BaseY + std::sin(pk->_BobPhase) * 0.14f;
+    const glm::quat qSpin = glm::angleAxis(pk->_BobPhase * 0.65f, Vec3(0.0f, 1.0f, 0.0f));
+    tr->_LocalRot = Vec4(qSpin.x, qSpin.y, qSpin.z, qSpin.w);
     ioWorld.MarkTransformDirty(ent);
 
     if ( !player || !vit || !inv )
@@ -155,11 +291,7 @@ void HalPickupSystem::FixedTick( float iFixedDt,
     {
       pk->_Available    = false;
       pk->_RespawnTimer = pk->_RespawnSeconds;
-      if ( auto * rend = ioWorld.GetRenderable(ent) )
-      {
-        rend->_Visible = false;
-        ioWorld.MarkRenderableDirty(ent);
-      }
+      RTRT::Assets::Loader::SetSubtreeVisible(ioWorld, ent, false);
     }
     else
     {

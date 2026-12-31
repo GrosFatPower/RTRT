@@ -139,6 +139,8 @@ private:
     Gpu::BufferUsage    iUsage,
     Gpu::MemoryUsage    iMemUsage );
 
+  bool EnsureVertexBufferCapacityPreservingGpu( uint64_t iRequiredBytes );
+
   bool UploadRingBuffer(
     RingBuffer &     ioRing,
     const void *     iData,
@@ -198,6 +200,20 @@ private:
   std::unordered_map<uint64_t, uint32_t> _EntityToInstanceSlot;
   std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexOffset;
   std::unordered_map<uint64_t, uint32_t> _EntityToSkinnedVertexCapacity;
+
+  struct FreeSkinnedSlice
+  {
+    uint32_t _Offset   = 0u;
+    uint32_t _Capacity = 0u;
+  };
+  struct VertexUploadSpan
+  {
+    uint32_t _Offset = 0u;
+    uint32_t _Count  = 0u;
+  };
+  std::vector<FreeSkinnedSlice> _FreeSkinnedSlices;
+  std::vector<VertexUploadSpan> _DirtyVertexSpans;
+  uint64_t                      _RequiredVertexBufferBytes = 0u;
 
   // Legacy Scene incremental sync state
   std::vector<uint8_t>  _LegacyMeshSingleIndexed;

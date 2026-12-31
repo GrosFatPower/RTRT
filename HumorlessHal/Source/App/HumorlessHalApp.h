@@ -184,7 +184,10 @@ private:
   ImFont *            _HudBodyFont              = nullptr;
   ImFont *            _HudDisplayFont           = nullptr;
   int32_t             _HudFontPreset            = 1; // 0 = Small (1.0x), 1 = Standard (1.20x), 2 = Large (1.35x)
-  std::vector<float>  _BenchFrameMs;
+  RTRT::Core::TextureHandle        _BulletHoleDecalTex;
+  RTRT::Core::TextureHandle        _ScorchCraterDecalTex;
+  uint32_t                         _BenchWarmupFrames = 0u;
+  std::vector<float>               _BenchFrameMs;
 
   // Active station callout & timed figure-8 kiting track state
   std::string _ActiveStationTitle;

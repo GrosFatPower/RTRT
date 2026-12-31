@@ -22,6 +22,9 @@
   "bounceRestitution": 0.4,
   "bounceFriction": 0.8,
   "meshRoughness": 0.6,
-  "textureAssetKey": "",
+  "atlasCols": 2,
+  "atlasRows": 2,
+  "atlasTileIndex": 3,
+  "textureAssetKey": "Assets/Vfx/Sprites_SmokeSparkRing.png",
   "meshAssetKey": ""
 }

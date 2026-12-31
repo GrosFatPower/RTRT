@@ -248,6 +248,9 @@ void GpuScene::ClearScene()
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
   _EntityToSkinnedVertexCapacity.clear();
+  _FreeSkinnedSlices.clear();
+  _DirtyVertexSpans.clear();
+  _RequiredVertexBufferBytes = 0u;
 
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
@@ -329,6 +332,9 @@ void GpuScene::Shutdown()
   _EntityToInstanceSlot.clear();
   _EntityToSkinnedVertexOffset.clear();
   _EntityToSkinnedVertexCapacity.clear();
+  _FreeSkinnedSlices.clear();
+  _DirtyVertexSpans.clear();
+  _RequiredVertexBufferBytes = 0u;
 
   _LegacyMeshSingleIndexed.clear();
   _LegacyMeshIndexCounts.clear();
@@ -394,12 +400,25 @@ bool GpuScene::SyncFromFramePacket(
   // 5. Instances -> GpuInstanceData SSBO + per-entity GPU skinning jobs
   for ( Core::EntityHandle removed : iPacket._RemovedInstances )
   {
-    auto it = _EntityToInstanceSlot.find(removed.ToU64());
+    const uint64_t entityKey = removed.ToU64();
+    auto it = _EntityToInstanceSlot.find(entityKey);
     if ( it != _EntityToInstanceSlot.end() )
     {
       _CpuInstances[it->second]._Visible = 0u;
       _EntityToInstanceSlot.erase(it);
       _InstancesDirty = true;
+    }
+
+    auto skinIt = _EntityToSkinnedVertexOffset.find(entityKey);
+    if ( skinIt != _EntityToSkinnedVertexOffset.end() )
+    {
+      auto capIt = _EntityToSkinnedVertexCapacity.find(entityKey);
+      const uint32_t cap = ( capIt != _EntityToSkinnedVertexCapacity.end() ) ? capIt->second : 0u;
+      if ( cap > 0u )
+        _FreeSkinnedSlices.push_back(FreeSkinnedSlice{ skinIt->second, cap });
+      _EntityToSkinnedVertexOffset.erase(skinIt);
+      if ( capIt != _EntityToSkinnedVertexCapacity.end() )
+        _EntityToSkinnedVertexCapacity.erase(capIt);
     }
   }
 
@@ -462,11 +481,41 @@ bool GpuScene::SyncFromFramePacket(
         }
         else
         {
-          skinnedOffset = static_cast<uint32_t>(_CpuVertices.size());
-          _CpuVertices.resize(_CpuVertices.size() + header._VertexCount);
-          _EntityToSkinnedVertexOffset[entityKey]   = skinnedOffset;
-          _EntityToSkinnedVertexCapacity[entityKey] = header._VertexCount;
-          _VerticesDirty = true;
+          if ( ( skinIt != _EntityToSkinnedVertexOffset.end() ) && ( existingCap > 0u ) )
+            _FreeSkinnedSlices.push_back(FreeSkinnedSlice{ skinIt->second, existingCap });
+
+          // Best-fit reuse from recycled skinned output slices before growing the mega-buffer
+          size_t bestIdx = _FreeSkinnedSlices.size();
+          uint32_t bestCap = 0xFFFFFFFFu;
+          for ( size_t fi = 0u; fi < _FreeSkinnedSlices.size(); ++fi )
+          {
+            const uint32_t fc = _FreeSkinnedSlices[fi]._Capacity;
+            if ( ( fc >= header._VertexCount ) && ( fc < bestCap ) )
+            {
+              bestCap = fc;
+              bestIdx = fi;
+            }
+          }
+
+          if ( bestIdx < _FreeSkinnedSlices.size() )
+          {
+            const FreeSkinnedSlice reused = _FreeSkinnedSlices[bestIdx];
+            _FreeSkinnedSlices[bestIdx]   = _FreeSkinnedSlices.back();
+            _FreeSkinnedSlices.pop_back();
+            skinnedOffset = reused._Offset;
+            _EntityToSkinnedVertexOffset[entityKey]   = reused._Offset;
+            _EntityToSkinnedVertexCapacity[entityKey] = reused._Capacity;
+          }
+          else
+          {
+            skinnedOffset = static_cast<uint32_t>(_CpuVertices.size());
+            _CpuVertices.resize(_CpuVertices.size() + header._VertexCount);
+            _EntityToSkinnedVertexOffset[entityKey]   = skinnedOffset;
+            _EntityToSkinnedVertexCapacity[entityKey] = header._VertexCount;
+            _RequiredVertexBufferBytes = std::max<uint64_t>(
+              _RequiredVertexBufferBytes,
+              static_cast<uint64_t>(_CpuVertices.size()) * sizeof(GpuVertex));
+          }
         }
 
         if ( !( hadExistingSlice && delta._SkipGpuSkinThisFrame ) )
@@ -1404,7 +1453,11 @@ void GpuScene::AppendMeshAsset( Core::MeshHandle iHandle, const Assets::Mesh & i
     _MeshToIndex[iHandle.ToU64()] = meshIndex;
   }
 
-  _VerticesDirty    = true;
+  if ( vertexCount > 0u )
+    _DirtyVertexSpans.push_back(VertexUploadSpan{ vertexOffset, vertexCount });
+  _RequiredVertexBufferBytes = std::max<uint64_t>(
+    _RequiredVertexBufferBytes,
+    static_cast<uint64_t>(_CpuVertices.size()) * sizeof(GpuVertex));
   _IndicesDirty     = true;
   _MeshHeadersDirty = true;
 }
@@ -1513,6 +1566,45 @@ bool GpuScene::EnsureBufferCapacity(
   return true;
 }
 
+bool GpuScene::EnsureVertexBufferCapacityPreservingGpu( uint64_t iRequiredBytes )
+{
+  if ( iRequiredBytes == 0u )
+    return true;
+
+  if ( _VertexBuffer.IsValid() && ( _VertexCapacityBytes >= iRequiredBytes ) )
+    return true;
+
+  uint64_t newCap = std::max<uint64_t>(16ull * 1024ull * 1024ull, _VertexCapacityBytes * 2u);
+  while ( newCap < iRequiredBytes )
+    newCap *= 2u;
+
+  Gpu::BufferDesc desc;
+  desc._Size        = newCap;
+  desc._Usage       = Gpu::BufferUsage::Storage | Gpu::BufferUsage::Vertex | Gpu::BufferUsage::AccelStructInput
+                    | Gpu::BufferUsage::TransferSrc | Gpu::BufferUsage::TransferDst | Gpu::BufferUsage::ShaderDeviceAddress;
+  desc._MemoryUsage = Gpu::MemoryUsage::GpuOnly;
+
+  const Gpu::BufferHandle newBuf = _Device->CreateBuffer(desc);
+  if ( !newBuf.IsValid() )
+    return false;
+
+  if ( _VertexBuffer.IsValid() )
+  {
+    const uint64_t copyBytes = std::min(_VertexCapacityBytes, newCap);
+    _Device->WaitIdle();
+    _Device->ExecuteImmediate([&]( Gpu::CommandList & ioCmd )
+    {
+      ioCmd.CopyBuffer(_VertexBuffer, newBuf, copyBytes, 0u, 0u);
+      ioCmd.FullMemoryBarrier();
+    });
+    _Device->DestroyBuffer(_VertexBuffer);
+  }
+
+  _VertexBuffer        = newBuf;
+  _VertexCapacityBytes = newCap;
+  return true;
+}
+
 bool GpuScene::UploadRingBuffer(
   RingBuffer &     ioRing,
   const void *     iData,
@@ -1559,6 +1651,52 @@ void GpuScene::FlushGpuBuffers()
     if ( EnsureBufferCapacity(_VertexBuffer, _VertexCapacityBytes, bytes, geomUsage, Gpu::MemoryUsage::GpuOnly) )
       _Device->UploadBuffer(_VertexBuffer, _CpuVertices.data(), static_cast<size_t>(bytes));
     _VerticesDirty = false;
+    _DirtyVertexSpans.clear();
+    _RequiredVertexBufferBytes = bytes;
+  }
+  else
+  {
+    const uint64_t reqBytes = std::max<uint64_t>(
+      _RequiredVertexBufferBytes,
+      static_cast<uint64_t>(_CpuVertices.size()) * sizeof(GpuVertex));
+    if ( ( reqBytes > _VertexCapacityBytes ) || !_DirtyVertexSpans.empty() )
+    {
+      if ( EnsureVertexBufferCapacityPreservingGpu(reqBytes) && !_DirtyVertexSpans.empty() )
+      {
+        std::sort(_DirtyVertexSpans.begin(), _DirtyVertexSpans.end(),
+          []( const VertexUploadSpan & iA, const VertexUploadSpan & iB ) { return iA._Offset < iB._Offset; });
+
+        uint32_t curOff = _DirtyVertexSpans[0]._Offset;
+        uint32_t curCnt = _DirtyVertexSpans[0]._Count;
+        for ( size_t si = 1u; si < _DirtyVertexSpans.size(); ++si )
+        {
+          const VertexUploadSpan & next = _DirtyVertexSpans[si];
+          const uint32_t curEnd = curOff + curCnt;
+          if ( next._Offset <= curEnd )
+          {
+            const uint32_t nextEnd = next._Offset + next._Count;
+            if ( nextEnd > curEnd )
+              curCnt = nextEnd - curOff;
+          }
+          else
+          {
+            _Device->UploadBuffer(
+              _VertexBuffer,
+              &_CpuVertices[curOff],
+              static_cast<size_t>(curCnt) * sizeof(GpuVertex),
+              static_cast<size_t>(curOff) * sizeof(GpuVertex));
+            curOff = next._Offset;
+            curCnt = next._Count;
+          }
+        }
+        _Device->UploadBuffer(
+          _VertexBuffer,
+          &_CpuVertices[curOff],
+          static_cast<size_t>(curCnt) * sizeof(GpuVertex),
+          static_cast<size_t>(curOff) * sizeof(GpuVertex));
+        _DirtyVertexSpans.clear();
+      }
+    }
   }
 
   if ( _IndicesDirty && !_CpuIndices.empty() )

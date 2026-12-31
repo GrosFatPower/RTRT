@@ -1073,15 +1073,45 @@ void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
     else
       ++_LastAnimLodStats._Tier15HzCount;
 
-    if ( SkinInstanceComponent * skin = _SkinInstances.TryGet(entity) )
+    const bool scheduledThisFrame = ( ( ( _AnimLodFrameCounter + entity._Index ) % evalPeriod ) == 0u );
+    const bool evaluatedPose      = scheduledThisFrame || justFinished || ( animator._LastPoseEvalFrame == 0u );
+    const bool skipOffFrustum     = ( !inFrustum && iSettings._SkipOffFrustumGpuSkinning && !justFinished );
+    const bool skipThisFrame      = skipOffFrustum || !evaluatedPose;
+
+    auto applySkipToSkin = [&]( Core::EntityHandle iEnt )
     {
-      skin->_SkipGpuSkinThisFrame = ( !inFrustum && iSettings._SkipOffFrustumGpuSkinning && !justFinished );
-      if ( skin->_SkipGpuSkinThisFrame )
-        ++_LastAnimLodStats._SkippedGpuSkinCount;
+      if ( SkinInstanceComponent * skin = _SkinInstances.TryGet(iEnt) )
+      {
+        skin->_SkipGpuSkinThisFrame = ( skipThisFrame && !skin->_SkinningDirty );
+        if ( skin->_SkipGpuSkinThisFrame )
+          ++_LastAnimLodStats._SkippedGpuSkinCount;
+      }
+    };
+
+    applySkipToSkin(entity);
+    for ( Core::EntityHandle tgt : animator._TargetEntities )
+    {
+      if ( !tgt.IsValid() || ( tgt == entity ) )
+        continue;
+      applySkipToSkin(tgt);
+      if ( _Renderables.Has(tgt) )
+      {
+        if ( const TransformComponent * tTr = _Transforms.TryGet(tgt) )
+        {
+          Core::EntityHandle child = tTr->_FirstChild;
+          while ( child.IsValid() )
+          {
+            applySkipToSkin(child);
+            const TransformComponent * cTr = _Transforms.TryGet(child);
+            if ( !cTr )
+              break;
+            child = cTr->_NextSibling;
+          }
+        }
+      }
     }
 
-    const bool scheduledThisFrame = ( ( ( _AnimLodFrameCounter + entity._Index ) % evalPeriod ) == 0u );
-    if ( scheduledThisFrame || justFinished || ( animator._LastPoseEvalFrame == 0u ) )
+    if ( evaluatedPose )
     {
       animator._LastPoseEvalFrame = _AnimLodFrameCounter;
       ++_LastAnimLodStats._EvaluatedThisFrame;
@@ -1244,6 +1274,17 @@ void EntityWorld::UpdateSkinning( const Assets::Registry & iAssets, bool iComput
   {
     const Core::EntityHandle entity = skinHandles[idx];
     SkinInstanceComponent  & skin   = skinData[idx];
+
+    if ( !iComputeCpuVertices )
+    {
+      if ( const RenderableComponent * rend = _Renderables.TryGet(entity) )
+      {
+        if ( !rend->_Visible )
+          continue;
+      }
+      if ( skin._SkipGpuSkinThisFrame && !skin._SkinningDirty && !skin._JointMatrices.empty() )
+        continue;
+    }
 
     const Assets::Skeleton * skeleton = iAssets.GetSkeleton(skin._Skeleton);
     if ( !skeleton )

@@ -109,6 +109,9 @@ std::string ParticlePresetDesc::SaveToJsonString( const ParticlePresetDesc & iPr
   j["bounceRestitution"]     = iPreset._BounceRestitution;
   j["bounceFriction"]        = iPreset._BounceFriction;
   j["meshRoughness"]         = iPreset._MeshRoughness;
+  j["atlasCols"]             = iPreset._AtlasCols;
+  j["atlasRows"]             = iPreset._AtlasRows;
+  j["atlasTileIndex"]        = iPreset._AtlasTileIndex;
   j["textureAssetKey"]       = iPreset._TextureAssetKey;
   j["meshAssetKey"]          = iPreset._MeshAssetKey;
   return j.dump(2);
@@ -166,6 +169,9 @@ bool ParticlePresetDesc::LoadFromJsonString(
   p._BounceRestitution     = j.value("bounceRestitution", p._BounceRestitution);
   p._BounceFriction        = j.value("bounceFriction", p._BounceFriction);
   p._MeshRoughness         = j.value("meshRoughness", p._MeshRoughness);
+  p._AtlasCols             = std::max(1u, j.value("atlasCols", p._AtlasCols));
+  p._AtlasRows             = std::max(1u, j.value("atlasRows", p._AtlasRows));
+  p._AtlasTileIndex        = j.value("atlasTileIndex", p._AtlasTileIndex);
   p._TextureAssetKey       = j.value("textureAssetKey", std::string());
   p._MeshAssetKey          = j.value("meshAssetKey", std::string());
 
@@ -431,6 +437,7 @@ void ParticleSystem::Reserve( uint32_t iMaxParticles )
   _RenderMode.resize(_MaxParticles, 0u);
   _BlendMode.resize(_MaxParticles, 0u);
   _FloorBounce.resize(_MaxParticles, 0u);
+  _AtlasPacked.resize(_MaxParticles, 0u);
   _TexHandleU64.resize(_MaxParticles, 0u);
   _MeshHandleU64.resize(_MaxParticles, 0u);
 }
@@ -553,7 +560,13 @@ uint32_t ParticleSystem::SpawnBurst(
     _Roughness[slot]     = std::clamp(iPreset._MeshRoughness, 0.05f, 1.0f);
     _RenderMode[slot]    = static_cast<uint8_t>(iPreset._RenderMode);
     _BlendMode[slot]     = static_cast<uint8_t>(iPreset._BlendMode);
+    const uint32_t aCols = std::clamp(iPreset._AtlasCols, 1u, 255u);
+    const uint32_t aRows = std::clamp(iPreset._AtlasRows, 1u, 255u);
+    const uint32_t aTileEnc = ( iPreset._AtlasTileIndex >= 0 )
+      ? ( std::min(static_cast<uint32_t>(iPreset._AtlasTileIndex), aCols * aRows - 1u) + 1u )
+      : 0u;
     _FloorBounce[slot]   = iPreset._FloorBounceEnabled ? 1u : 0u;
+    _AtlasPacked[slot]   = aCols | ( aRows << 8u ) | ( aTileEnc << 16u );
     _TexHandleU64[slot]  = texH.ToU64();
     _MeshHandleU64[slot] = meshH.ToU64();
   }
@@ -744,6 +757,7 @@ void ParticleSystem::Step( float iDeltaTime )
         _RenderMode[i]    = _RenderMode[last];
         _BlendMode[i]     = _BlendMode[last];
         _FloorBounce[i]   = _FloorBounce[last];
+        _AtlasPacked[i]   = _AtlasPacked[last];
         _TexHandleU64[i]  = _TexHandleU64[last];
         _MeshHandleU64[i] = _MeshHandleU64[last];
       }
@@ -901,6 +915,22 @@ void ParticleSystem::RecordPasses(
     bp._ColorHdr[2]   = cb;
     bp._ColorHdr[3]   = ca;
     bp._TexIdx        = texIdx;
+    {
+      const uint32_t packed   = _AtlasPacked[i];
+      const uint32_t cols     = std::max(1u, packed & 0xFFu);
+      const uint32_t rows     = std::max(1u, ( packed >> 8u ) & 0xFFu);
+      const uint32_t tileEnc  = packed >> 16u;
+      const uint32_t total    = cols * rows;
+      uint32_t       tileIdx  = 0u;
+      if ( total > 1u )
+      {
+        if ( tileEnc > 0u )
+          tileIdx = std::min(total - 1u, tileEnc - 1u);
+        else
+          tileIdx = std::min(total - 1u, static_cast<uint32_t>(t * static_cast<float>(total)));
+      }
+      bp._AtlasPacked = cols | ( rows << 8u ) | ( tileIdx << 16u );
+    }
 
     if ( static_cast<ParticleBlendMode>(_BlendMode[i]) == ParticleBlendMode::Additive )
     {
