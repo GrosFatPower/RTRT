@@ -1771,6 +1771,10 @@ bool TestM6ProductionAssetsIntegration()
       Hal::HalEnemyArchetype::OverloadZealot,
       Hal::HalEnemyArchetype::BronzeMinotaur
     };
+    enemySys.PreloadAssets(enemyDb, assets);
+    assets.ConsumeDirtyMeshes();
+    assets.ConsumeDirtyMaterials();
+    assets.ConsumeDirtyTextures();
     const uint32_t skinBefore = world.SkinInstances().Size();
     std::vector<RTRT::Core::EntityHandle> spawned;
     for ( int i = 0; i < 4; ++i )
@@ -1781,6 +1785,8 @@ bool TestM6ProductionAssetsIntegration()
       ok &= Check(ec && ec->_AnimatorEntity.IsValid() && world.GetAnimator(ec->_AnimatorEntity) != nullptr, "Demo enemy has AnimatorComponent");
     }
     ok &= Check(world.SkinInstances().Size() >= skinBefore + 4u, "All 4 demo enemies attached SkinInstanceComponents");
+    ok &= Check(assets.ConsumeDirtyMeshes().empty() && assets.ConsumeDirtyMaterials().empty()
+             && assets.ConsumeDirtyTextures().empty(), "Preloaded enemy spawns require no new asset uploads");
 
     // Non-gibbed Jackal lingers in Dead state playing Death clip while CountAliveEnemies drops immediately
     const auto jackal = spawned[0];

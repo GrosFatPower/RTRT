@@ -33,6 +33,7 @@ public:
   ~HalEnemySystem() = default;
 
   void ResetCaches() noexcept;
+  void PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::Registry & ioAssets );
 
   RTRT::Core::EntityHandle SpawnEnemy( HalEnemyArchetype iArchetype,
                                        const Vec3 & iFeetPos,
@@ -60,9 +61,6 @@ public:
                   HalCombatFeedbackBuffer * ioFeedback );
 
 private:
-  void EnsureCachedAssets( const HalEnemyDatabase & iDb,
-                           RTRT::Assets::Registry & ioAssets );
-
   void SyncEnemyAnimation( HalEnemyComponent & ioEnemy,
                            const RTRT::Assets::ModelPrefab & iPrefab,
                            RTRT::World::EntityWorld & ioWorld ) const;
@@ -84,7 +82,9 @@ private:
   std::array<RTRT::Core::MeshHandle, static_cast<size_t>(HalEnemyArchetype::Count)>     _CachedMeshes;
   std::array<RTRT::Core::MaterialHandle, static_cast<size_t>(HalEnemyArchetype::Count)> _CachedMaterials;
   std::array<RTRT::Assets::ModelPrefab, static_cast<size_t>(HalEnemyArchetype::Count)>  _CachedPrefabs;
-  std::array<bool, static_cast<size_t>(HalEnemyArchetype::Count)>                       _PrefabLoadAttempted{};
+  bool                       _AssetsReady = false;
+  RTRT::Core::MeshHandle     _DropMesh;
+  RTRT::Core::MaterialHandle _DropMaterial;
   RTRT::Core::MeshHandle     _OrbMesh;
   RTRT::Core::MaterialHandle _GreenOrbMat;
   RTRT::Core::MaterialHandle _AmberOrbMat;

@@ -516,6 +516,14 @@ void HumorlessHalApp::SwitchMapPreset( const std::string & iPreset )
 
 void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
 {
+  // Queue shared meshes and textures for the level's initial GPU upload and BLAS build.
+  const auto * triggers = _World.TryGetPool<HalEncounterTriggerComponent>();
+  const auto * pickups = _World.TryGetPool<HalPickupComponent>();
+  const bool hasBait = pickups && std::any_of(pickups->Data().begin(), pickups->Data().end(),
+    []( const HalPickupComponent & iPickup ) { return !iPickup._BaitTriggerId.empty(); });
+  if ( _MapPreset == "colonnade" || _MapPreset == "crucible" || ( triggers && !triggers->Empty() ) || hasBait )
+    _EnemySys.PreloadAssets(_EnemyDb, _Assets);
+
   _Physics.Shutdown();
   _Physics.Initialize(Vec3(0.0f, -_Config._Gravity, 0.0f));
   _World.UpdateTransformHierarchy();
@@ -1889,6 +1897,7 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
       _EditorWorkspace.DrawWorkspace(_World, _Assets, &_Particles, _LastDeltaTime);
     if ( edRes._WorldLoaded )
     {
+      _EnemySys.ResetCaches();
       _CurrentWorldPath  = _EditorWorkspace.SceneEd().GetWorldFilePath();
       _GpuScene.ClearScene();
       _RtSceneReady = false;

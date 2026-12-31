@@ -46,36 +46,37 @@ void HalEnemySystem::ResetCaches() noexcept
   for ( auto & m : _CachedMeshes )        m = RTRT::Core::MeshHandle::Invalid();
   for ( auto & m : _CachedMaterials )     m = RTRT::Core::MaterialHandle::Invalid();
   for ( auto & p : _CachedPrefabs )       p = RTRT::Assets::ModelPrefab{};
-  _PrefabLoadAttempted.fill(false);
+  _AssetsReady = false;
+  _DropMesh = RTRT::Core::MeshHandle::Invalid();
+  _DropMaterial = RTRT::Core::MaterialHandle::Invalid();
   _OrbMesh     = RTRT::Core::MeshHandle::Invalid();
   _GreenOrbMat = RTRT::Core::MaterialHandle::Invalid();
   _AmberOrbMat = RTRT::Core::MaterialHandle::Invalid();
 }
 
-void HalEnemySystem::EnsureCachedAssets( const HalEnemyDatabase & iDb,
-                                         RTRT::Assets::Registry & ioAssets )
+void HalEnemySystem::PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::Registry & ioAssets )
 {
+  if ( _AssetsReady )
+    return;
+
   for ( size_t i = 0u; i < static_cast<size_t>(HalEnemyArchetype::Count); ++i )
   {
     const HalEnemyDef & def = iDb.GetEnemy(static_cast<HalEnemyArchetype>(i));
-    if ( !_CachedMeshes[i].IsValid() )
-      _CachedMeshes[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, def._Size);
-    if ( !_CachedMaterials[i].IsValid() )
-      _CachedMaterials[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, def._Color, 0.5f, 2.0f);
-
-    if ( !def._ModelPath.empty() && !_PrefabLoadAttempted[i] )
-    {
-      _PrefabLoadAttempted[i] = true;
+    if ( !def._ModelPath.empty() )
       RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath(def._ModelPath), ioAssets, _CachedPrefabs[i]);
+    if ( !_CachedPrefabs[i].IsValid() )
+    {
+      _CachedMeshes[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, def._Size);
+      _CachedMaterials[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, def._Color, 0.5f, 2.0f);
     }
   }
 
-  if ( !_OrbMesh.IsValid() )
-    _OrbMesh = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.32f, 0.32f, 0.32f));
-  if ( !_GreenOrbMat.IsValid() )
-    _GreenOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.15f, 1.0f, 0.35f), 0.25f, 1.0f);
-  if ( !_AmberOrbMat.IsValid() )
-    _AmberOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(1.0f, 0.68f, 0.12f), 0.25f, 1.0f);
+  _OrbMesh = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.32f, 0.32f, 0.32f));
+  _GreenOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.15f, 1.0f, 0.35f), 0.25f, 1.0f);
+  _AmberOrbMat = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(1.0f, 0.68f, 0.12f), 0.25f, 1.0f);
+  _DropMesh = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.45f, 0.45f, 0.45f));
+  _DropMaterial = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.18f, 0.92f, 0.48f), 0.25f, 1.0f);
+  _AssetsReady = true;
 }
 
 void HalEnemySystem::SyncEnemyAnimation( HalEnemyComponent & ioEnemy,
@@ -159,7 +160,7 @@ RTRT::Core::EntityHandle HalEnemySystem::SpawnEnemy( HalEnemyArchetype iArchetyp
                                                      RTRT::Assets::Registry & ioAssets,
                                                      RTRT::Physics::PhysicsWorld & ioPhysics )
 {
-  EnsureCachedAssets(iDb, ioAssets);
+  PreloadAssets(iDb, ioAssets);
   const HalEnemyDef & def = iDb.GetEnemy(iArchetype);
   const size_t archIdx = static_cast<size_t>(iArchetype);
   const float halfH = 0.5f * def._Size.y;
@@ -385,7 +386,7 @@ void HalEnemySystem::FixedTick( float iFixedDt,
   if ( !pool || pool->Empty() )
     return;
 
-  EnsureCachedAssets(iDb, ioAssets);
+  PreloadAssets(iDb, ioAssets);
 
   Vec3 playerPos(0.0f);
   Vec3 playerCenter(0.0f, 1.0f, 0.0f);
@@ -457,8 +458,8 @@ void HalEnemySystem::FixedTick( float iFixedDt,
           pk._Available      = true;
           ioWorld.AddComponent<HalPickupComponent>(drop, pk);
           RTRT::World::RenderableComponent dr;
-          dr._Mesh           = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.45f, 0.45f, 0.45f));
-          dr._Material       = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.18f, 0.92f, 0.48f), 0.25f, 1.0f);
+          dr._Mesh           = _DropMesh;
+          dr._Material       = _DropMaterial;
           dr._CastShadow     = false;
           dr._ReceivesDecals = false;
           ioWorld.AddRenderable(drop, dr);
