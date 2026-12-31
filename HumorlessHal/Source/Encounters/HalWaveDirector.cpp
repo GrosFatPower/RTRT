@@ -14,6 +14,7 @@ void HalWaveDirector::Reset()
   _Active                = false;
   _Victory               = false;
   _BenchmarkMode         = false;
+  _CourtMode             = false;
   _CurrentWaveIndex      = 0u;
   _CurrentWaveSize       = 0u;
   _WaveElapsedSec        = 0.0f;
@@ -114,6 +115,19 @@ void HalWaveDirector::StartCrucibleEncounter( RTRT::World::EntityWorld & ioWorld
   EnqueueWave(0u);
 }
 
+void HalWaveDirector::StartCourt( std::vector<HalWaveDef> iWaves, const Vec3 & iCenter )
+{
+  Reset();
+  if ( iWaves.empty() )
+    return;
+  _Waves = std::move(iWaves);
+  _CourtMode = true;
+  _CourtCenter = iCenter;
+  _Active = true;
+  _MusicState = HalMusicState::War;
+  EnqueueWave(0u);
+}
+
 void HalWaveDirector::StartBenchmarkHorde( uint32_t iCount )
 {
   Reset();
@@ -198,7 +212,13 @@ void HalWaveDirector::FixedTick( float iFixedDt,
   if ( !_PendingQueue.empty() )
   {
     std::vector<Vec3> alcovePositions;
-    if ( const auto * alcoves = ioWorld.TryGetPool<HalSpawnAlcoveComponent>() )
+    if ( _CourtMode )
+    {
+      for ( float x : { -24.0f, 24.0f } )
+        for ( float z : { -26.0f, 26.0f } )
+          alcovePositions.push_back(_CourtCenter + Vec3(x, 0, z));
+    }
+    else if ( const auto * alcoves = ioWorld.TryGetPool<HalSpawnAlcoveComponent>() )
     {
       for ( RTRT::Core::EntityHandle aEnt : alcoves->Handles() )
       {
@@ -277,7 +297,7 @@ void HalWaveDirector::FixedTick( float iFixedDt,
       const float angle = static_cast<float>(_AlcoveCursor) * 2.39996f;
       const float rad   = 2.5f + static_cast<float>(_AlcoveCursor % 4u) * 1.4f;
       const Vec3 offset(std::cos(angle) * rad, 0.0f, std::sin(angle) * rad);
-      const Vec3 spawnPos(
+      const Vec3 spawnPos = _CourtMode ? base + offset : Vec3(
         std::clamp(base.x + offset.x, -52.0f, 52.0f),
         0.0f,
         std::clamp(base.z + offset.z, -52.0f, 52.0f));
@@ -317,7 +337,8 @@ void HalWaveDirector::FixedTick( float iFixedDt,
     _Active     = false;
     _Victory    = true;
     _MusicState = HalMusicState::Victory;
-    iGates.SetAllGatesLocked(ioWorld, false);
+    if ( !_CourtMode )
+      iGates.SetAllGatesLocked(ioWorld, false);
     if ( ioFeedback )
     {
       ioFeedback->PushSfx2D("sfx_victory_sting", 0.90f, 1.0f);

@@ -12,6 +12,7 @@
 #include "Enemies/HalEnemyConfig.h"
 #include "Enemies/HalEnemySystem.h"
 #include "Levels/HalArenaCrucibleBuilder.h"
+#include "Levels/HalColonnade.h"
 #include "Levels/HalFiringRangeBuilder.h"
 #include "Levels/HalMovementGymBuilder.h"
 #include "Player/HalPlayerController.h"
@@ -1400,6 +1401,112 @@ bool DumpHudIconsJson( const std::string & iOutPath )
 }
 
 // ----------------------------------------------------------------------------
+// 17. Sunlit Colonnade progression
+// ----------------------------------------------------------------------------
+bool TestSunlitColonnade()
+{
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Assets::Registry assets;
+  Hal::HalColonnade level;
+  if ( !Check(level.Build(world, assets), "Build the sandstone kit and level") )
+    return false;
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0, -22, 0));
+  physics.SyncCollidersFromWorld(world, assets);
+  RTRT::AI::FlowField2D flow;
+  bool ok = Check(level.BakeNavigation(physics, flow), "Bake navigation across all three courts");
+  Hal::HalCombatDatabase db;
+  db.LoadWeaponsJson(Hal::ResolveHalPath("Config/Weapons.json"));
+  Hal::HalEnemyDatabase enemies;
+  enemies.LoadEnemiesJson(Hal::ResolveHalPath("Config/Enemies.json"));
+  Hal::HalEnemySystem horde;
+  Hal::HalArenaGateSystem gates;
+  Hal::HalWaveDirector waves;
+  Hal::HalWeaponSystem weapons;
+  Hal::HalCombatFeedbackBuffer feedback;
+  Hal::HalMovementConfig movement;
+  Hal::HalPlayerController controller;
+  RTRT::Core::EntityHandle player;
+  if ( !Check(controller.SpawnPlayer(level.SpawnPosition(), 0, movement, world, physics, player), "Spawn at the south seal") )
+    return false;
+  world.AddComponent<Hal::HalVitalityComponent>(player);
+  auto & inv = world.AddComponent<Hal::HalWeaponInventoryComponent>(player);
+  uint32_t kills = 0, score = 0;
+  level.Restore(world, inv, kills, score);
+  ok &= Check(inv._UnlockedMask == Hal::WeaponBit(Hal::HalWeaponId::Pistol), "Campaign starts with one pistol");
+  auto visit = [&]( Vec3 pos ) {
+    world.GetComponent<Hal::HalPlayerComponent>(player)->_Position = pos;
+    level.Tick(player, world, waves, weapons, db, feedback, kills, score);
+    score += feedback._ScoreEarned;
+    feedback.ClearFrameEvents();
+  };
+  const uint32_t totals[] = { 20, 60, 120 };
+  for ( int i = 0; i < 3; ++i )
+  {
+    const float z = -96.0f * i;
+    RTRT::Physics::RaycastHit hit;
+    auto closed = [&]() { return physics.Raycast(Vec3(0, 1, z-36), Vec3(0, 0, -1), 8, hit); };
+    ok &= Check(closed(), "Exit blocks the player before victory");
+    visit(Vec3(0, 0, z));
+    ok &= Check(waves.IsActive() && flow.SolveToTarget(Vec3(0, 0, z)), "Court activates with a reachable center");
+    if ( i == 1 )
+    {
+      gates.FixedTick(1, world, physics);
+      auto entryClosed = [&]() { return physics.Raycast(Vec3(0, 1, z+36), Vec3(0, 0, 1), 8, hit); };
+      ok &= Check(entryClosed(), "The Hall of Kings entrance seals during the fight");
+      visit(Vec3(-37, 0, z));
+      const auto stray = world.CreateEntity("Test projectile");
+      world.AddComponent<Hal::HalProjectileComponent>(stray);
+      waves.Reset();
+      level.Restore(world, inv, kills, score);
+      gates.FixedTick(1, world, physics);
+      ok &= Check(!entryClosed() && !world.IsAlive(stray), "Retry clears projectiles and reopens the entrance");
+      ok &= Check(kills == 20 && level.Secrets() == 2 && score == 2000 && level.SpawnPosition().z == -48 &&
+                  (inv._UnlockedMask & Hal::WeaponBit(Hal::HalWeaponId::Shotgun)), "Recover at the first saved gate");
+      visit(Vec3(0, 0, z));
+    }
+    const float side = i == 1 ? -1.0f : 1.0f;
+    visit(Vec3(37*side, 0, z + (i-1)*6));
+    visit(Vec3(-36*side, 3.8f, z + (i-1)*6 - 6));
+    visit(Vec3(-36*side, 3.8f, z + (i-1)*6 - 6));
+    ok &= Check(level.Secrets() == 2u*(i+1) && score == 1000*level.Secrets(), "Secrets award points only once");
+    visit(Vec3(0, 0, z));
+    gates.FixedTick(1, world, physics);
+    const auto before = kills;
+    for ( int step = 0; step < 300 && waves.IsActive(); ++step )
+    {
+      waves.FixedTick(1, enemies, horde, gates, player, world, assets, physics, &feedback);
+      if ( step == 0 )
+      {
+        Hal::HalDamageSystem damage;
+        for ( int frame = 0; frame < 60; ++frame )
+          horde.FixedTick(kFixedDt, enemies, movement, damage, player, flow, world, assets, physics, &feedback);
+      }
+      if ( auto * pool = world.TryGetPool<Hal::HalEnemyComponent>() )
+        for ( auto ent : pool->Handles() )
+          ok &= Check(std::abs(world.GetTransform(ent)->_LocalPos.z - z) < 39, "Enemy spawns in the active court");
+      kills += horde.CountAliveEnemies(world);
+      horde.ClearAllEnemies(world, physics);
+    }
+    visit(Vec3(0, 0, z));
+    gates.FixedTick(1, world, physics);
+    ok &= Check(kills - before == totals[i] && !closed(), "Full encounter opens the physical exit");
+    controller.RespawnPlayer(Vec3(0, 0.05f, z-35), 0, movement, world, physics, player);
+    Hal::HalMoveInput forward;
+    forward._MoveForward = 1;
+    for ( int frame = 0; frame < 80; ++frame )
+      controller.FixedTick(kFixedDt, forward, movement, world, physics, player);
+    ok &= Check(world.GetComponent<Hal::HalPlayerComponent>(player)->_Position.z < z-46, "Hal crosses the open gate");
+  }
+  visit(Vec3(0, 0, -240));
+  ok &= Check(level.Complete() && kills == 200 && inv._DualPistols &&
+              (inv._UnlockedMask & Hal::WeaponBit(Hal::HalWeaponId::RocketLauncher)) &&
+              (inv._UnlockedMask & Hal::WeaponBit(Hal::HalWeaponId::Minigun)), "Exit with all demo weapons");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
 // 16. Milestone M6.1 Production Assets Integration (Textures, VFX, Weapons, Enemies, Pickups)
 // ----------------------------------------------------------------------------
 bool TestM6ProductionAssetsIntegration()
@@ -1767,6 +1874,7 @@ int main( int iArgc, char ** iArgv )
   RunTest("unit_hal_audio_director_and_sound_bank", TestAudioDirectorAndSoundBank);
   RunTest("unit_hal_hud_vector_icons", TestHudVectorIcons);
   RunTest("unit_hal_m6_production_assets_integration", TestM6ProductionAssetsIntegration);
+  RunTest("unit_hal_sunlit_colonnade", TestSunlitColonnade);
 
   std::cout << "\nHalUnitTests Summary: " << gPassed << " passed, " << gFailed << " failed." << std::endl;
   return ( gFailed == 0 ) ? 0 : 1;

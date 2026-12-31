@@ -45,6 +45,7 @@ public:
   ~HalWaveDirector() = default;
 
   void Reset();
+  void StartCourt( std::vector<HalWaveDef> iWaves, const Vec3 & iCenter );
   void StartCrucibleEncounter( RTRT::World::EntityWorld & ioWorld,
                                const HalArenaGateSystem & iGates );
   void StartBenchmarkHorde( uint32_t iCount );
@@ -81,6 +82,8 @@ private:
   bool                      _Active            = false;
   bool                      _Victory           = false;
   bool                      _BenchmarkMode     = false;
+  bool                      _CourtMode         = false;
+  Vec3                      _CourtCenter       = Vec3(0.0f);
   uint32_t                  _CurrentWaveIndex  = 0u; // 1-based display index
   uint32_t                  _CurrentWaveSize       = 0u;
   float                     _WaveElapsedSec        = 0.0f;

@@ -17,7 +17,7 @@ void PrintUsage( const char * iExeName )
   const char * exeName = ( iExeName && iExeName[0] ) ? iExeName : "HumorlessHal";
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
-  std::cout << "  --map <gym|range|crucible> Select built-in Greybox map (default: gym)" << std::endl;
+  std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
   std::cout << "  --world <PATH>             Load a specific .world.json map" << std::endl;
   std::cout << "  --rebuild-gym              Regenerate and save the active Greybox map JSON" << std::endl;
@@ -86,6 +86,8 @@ int main( int iArgc, char ** iArgv )
       ? "Humorless Hal — Greybox Firing Range"
       : "Humorless Hal — Greybox Movement Gym" );
   hostCfg._Width            = 1280;
+  if ( mapPreset == "colonnade" )
+    hostCfg._Title = "Humorless Hal - The Sunlit Colonnade";
   hostCfg._Height           = 720;
   hostCfg._FixedStepSeconds = 1.0 / 60.0;
   hostCfg._VSync            = false;

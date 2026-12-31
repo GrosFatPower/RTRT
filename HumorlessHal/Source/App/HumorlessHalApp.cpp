@@ -372,6 +372,12 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
 bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
 {
   std::string defaultRel = "Assets/Greybox/Greybox_01_MovementGym.world.json";
+  const bool campaign = _MapPreset == "colonnade";
+  if ( campaign && !iPath.empty() )
+  {
+    std::cerr << "The built-in colonnade map cannot be combined with --world." << std::endl;
+    return false;
+  }
   std::string flowRel    = "Assets/Greybox/Greybox_03_ArenaCrucible.rtrt_flow";
   if ( _MapPreset == "range" )
     defaultRel = "Assets/Greybox/Greybox_02_FiringRange.world.json";
@@ -382,13 +388,13 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
     ? ResolveHalPath(defaultRel)
     : ResolveHalPath(iPath);
   const std::string resolvedFlow = ResolveHalPath(flowRel);
-  _CurrentWorldPath = resolvedPath;
+  _CurrentWorldPath = campaign ? "" : resolvedPath;
 
   std::error_code ec;
   const bool fileExists = std::filesystem::exists(resolvedPath, ec);
   const bool flowExists = std::filesystem::exists(resolvedFlow, ec);
 
-  if ( _RebuildGym || ( iPath.empty() && !fileExists ) || ( ( _MapPreset == "crucible" ) && !flowExists ) )
+  if ( !campaign && ( _RebuildGym || ( iPath.empty() && !fileExists ) || ( ( _MapPreset == "crucible" ) && !flowExists ) ) )
   {
     bool saved = false;
     if ( _MapPreset == "range" )
@@ -421,7 +427,12 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   _Particles.ClearParticles();
   _Feedback._Tracers.clear();
 
-  if ( !RTRT::World::Serializer::LoadWorld(resolvedPath, _World, _Assets) )
+  if ( campaign )
+  {
+    if ( !_Colonnade.Build(_World, _Assets) )
+      return false;
+  }
+  else if ( !RTRT::World::Serializer::LoadWorld(resolvedPath, _World, _Assets) )
   {
     std::cerr << "HumorlessHalApp: Failed to load '" << resolvedPath << "', building map in memory." << std::endl;
     bool built = false;
@@ -436,6 +447,8 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   }
 
   _AudioDirector.ResetEncounterState(_Audio);
+  if ( campaign )
+    _AudioDirector.TriggerVoiceLine(_Audio, "vox_level_start", 0.45f);
   _PrevStationTitle.clear();
   _PrevPlayerHealth       = 100.0f;
   _PrevPlayerDead         = false;
@@ -474,6 +487,8 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   _PrevViewProjValid = false;
 
   SyncPhysicsAndSpawnPlayer();
+  if ( campaign && !_Colonnade.BakeNavigation(_Physics, _FlowField) )
+    return false;
   _PickupSys.BindPickupVisuals(_World, _Assets);
   _World.UpdateTransformHierarchy();
 
@@ -530,6 +545,8 @@ void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
   inv = HalWeaponInventoryComponent{};
   if ( ( _MapPreset == "range" ) || ( _MapPreset == "crucible" ) )
     _WeaponSys.GrantAllWeaponsAndAmmo(inv, _CombatDb);
+  else if ( _MapPreset == "colonnade" )
+    _Colonnade.Restore(_World, inv, _TotalKills, _TotalScore);
   else
     _WeaponSys.GrantWeaponWithAmmo(inv, HalWeaponId::RocketLauncher, 30, _CombatDb);
 
@@ -549,10 +566,27 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
     if ( const auto * sp = _World.GetComponent<HalPlayerSpawnComponent>(spawnEnt) )
       spawnYawDeg = sp->_SpawnYawDeg;
   }
+  if ( _MapPreset == "colonnade" )
+  {
+    spawnPos = _Colonnade.SpawnPosition();
+    _EnemySys.ClearAllEnemies(_World, _Physics);
+    _WaveDirector.Reset();
+    if ( auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
+      _Colonnade.Restore(_World, *inv, _TotalKills, _TotalScore);
+    _GateSys.FixedTick(1.0f, _World, _Physics);
+    _Particles.ClearParticles();
+    _Feedback.ClearFrameEvents();
+    _Feedback._Tracers.clear();
+  }
   _PlayerController.RespawnPlayer(spawnPos, spawnYawDeg, _Config, _World, _Physics, _PlayerEntity);
 
   if ( auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
   {
+    if ( _MapPreset == "colonnade" )
+    {
+      *vit = HalVitalityComponent{};
+      vit->_Team = HalTeam::Player;
+    }
     vit->_Health = 100.0f;
     vit->_Armor  = ( ( _MapPreset == "range" ) || ( _MapPreset == "crucible" ) ) ? 100.0f : 0.0f;
     vit->_Dead   = false;
@@ -671,7 +705,7 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   _EditorWorkspace.SceneEd().BindFlowField(&_FlowField);
   _EditorWorkspace._ShowDockspace = false;
 
-  ioContext.ReportInitProgress(0.85f, "Loading Greybox test map...");
+  ioContext.ReportInitProgress(0.85f, "Loading level...");
   if ( !LoadOrBuildWorld(_InitialWorldPath) )
     return 1;
 
@@ -721,7 +755,7 @@ void HumorlessHalApp::UpdateCursorCapture( RTRT::Framework::AppContext & ioConte
   if ( !ioContext._Window || ( _SmokeFrameLimit > 0u ) )
     return;
 
-  const bool wantCapture = ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) );
+  const bool wantCapture = ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) && !IsGameOver() );
   if ( wantCapture != _CursorCaptured )
   {
     glfwSetInputMode(ioContext._Window.get(), GLFW_CURSOR, wantCapture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -791,6 +825,16 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   if ( _Input.IsActionPressed("Respawn") )
     RespawnAtDefaultSpawn();
 
+  if ( IsGameOver() || ( _MapPreset == "colonnade" && _Colonnade.Complete() ) )
+  {
+    _PendingLookYawRad = _PendingLookPitchRad = 0.0f;
+    _PendingWeaponSlot = -1;
+    _PendingWeaponCycle = 0;
+    _AudioDirector.Update(_Audio, iFixedDt);
+    _Audio.Update(iFixedDt);
+    return;
+  }
+
   HalMoveInput move;
   move._MoveForward           = _Input.GetAxis("MoveForward");
   move._MoveRight             = _Input.GetAxis("MoveRight");
@@ -843,7 +887,7 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
       iFixedDt, wepIn, _CombatDb, _DamageSys, _PlayerEntity,
       eyePos, fwd, right, up, _World, _Assets, _Physics, &_Feedback);
 
-    if ( ( _MapPreset == "range" ) && !_RangeHeavyCalloutPlayed )
+    if ( ( _MapPreset == "range" || _MapPreset == "colonnade" ) && !_RangeHeavyCalloutPlayed )
     {
       if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
       {
@@ -870,6 +914,8 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   _ProjectileSys.FixedTick(iFixedDt, _Config, _DamageSys, _World, _Physics, &_Feedback);
   _DamageSys.TickVitalityAndDummies(iFixedDt, _World, &_Physics);
   _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, _Assets, &_Feedback);
+  if ( _MapPreset == "colonnade" )
+    _Colonnade.Tick(_PlayerEntity, _World, _WaveDirector, _WeaponSys, _CombatDb, _Feedback, _TotalKills, _TotalScore);
   UpdateKitingTrackAndStations(iFixedDt);
 
   // Peace / War / Climax music crossfade via HalAudioDirector
@@ -1055,7 +1101,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   if ( !io.WantTextInput )
   {
     // Weapon slot keys [1..6] & scroll wheel during active play
-    if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) )
+    if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) && !IsGameOver() )
     {
       for ( int k = 0; k < 6; ++k )
       {
@@ -1368,7 +1414,8 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   dl->AddRectFilled(barMin, ImVec2(barMin.x + ( barMax.x - barMin.x ) * std::min(1.0f, barFrac), barMax.y), IM_COL32(43, 196, 217, 255), 4.0f * uiScale);
 
   char fpsBuf[64];
-  const char * mapLabel = ( _MapPreset == "range" ) ? "FIRING RANGE"
+  const char * mapLabel = ( _MapPreset == "colonnade" ) ? "THE SUNLIT COLONNADE"
+    : ( _MapPreset == "range" ) ? "FIRING RANGE"
     : ( ( _MapPreset == "crucible" ) ? "ARENA CRUCIBLE" : "MOVEMENT GYM" );
   std::snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f | FOV %.0f | %s",
                 1.0f / std::max(1e-4f, _LastDeltaTime), _Config._DefaultFovDeg, mapLabel);
@@ -1504,18 +1551,29 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
     }
   }
 
-  // Top-center Encounter Banner (Crucible Waves / Victory / Dead)
+  // Top-center encounter banner
   float topY = 18.0f * uiScale;
-  if ( _MapPreset == "crucible" )
+  if ( _MapPreset == "crucible" || _MapPreset == "colonnade" )
   {
     const uint32_t alive = _EnemySys.CountAliveEnemies(_World);
-    const auto * pVit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity);
     char bannerBuf[128];
     ImU32 bannerCol = IM_COL32(250, 200, 90, 255);
-    if ( pVit && pVit->_Dead )
+    if ( _MapPreset == "colonnade" )
     {
-      std::snprintf(bannerBuf, sizeof(bannerBuf), "HAL IS DOWN  |  KILLS: %u  |  Press [R] to Retry", _TotalKills);
-      bannerCol = IM_COL32(255, 85, 70, 255);
+      if ( _WaveDirector.IsActive() )
+      {
+        std::snprintf(bannerBuf, sizeof(bannerBuf), "COURT %u/3   WAVE %u/%u   HOSTILES %u   SECRETS %u/6",
+                      _Colonnade.Cleared()+1, _WaveDirector.GetCurrentWaveIndex(), _WaveDirector.GetTotalWaves(),
+                      alive + _WaveDirector.GetPendingSpawns(), _Colonnade.Secrets());
+        bannerCol = IM_COL32(255, 145, 70, 255);
+      }
+      else
+      {
+        std::snprintf(bannerBuf, sizeof(bannerBuf), "%s   |   KILLS %u   |   SECRETS %u/6   |   SCORE %u",
+                      _Colonnade.Objective(), _TotalKills, _Colonnade.Secrets(), _TotalScore);
+        if ( _Colonnade.Complete() )
+          bannerCol = IM_COL32(95, 245, 150, 255);
+      }
     }
     else if ( _WaveDirector.IsVictory() )
     {
@@ -1606,6 +1664,73 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   }
 }
 
+bool HumorlessHalApp::IsGameOver() const
+{
+  const auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity);
+  return _HordeBenchCount == 0u && vit && vit->_Dead;
+}
+
+void HumorlessHalApp::DrawGameOver( RTRT::Framework::AppContext & ioContext )
+{
+  const ImGuiViewport * vp = ImGui::GetMainViewport();
+  const ImVec2 center = vp->GetCenter();
+  const float scale = std::min({ GetHudFontScaleFactor(_HudFontPreset) / 1.2f *
+    std::clamp(std::min(vp->Size.x / 1280.0f, vp->Size.y / 720.0f), 0.8f, 2.0f),
+    vp->Size.x / 500.0f, vp->Size.y / 320.0f });
+  if ( scale <= 0.0f )
+    return;
+
+  ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                                                IM_COL32(12, 5, 9, 165));
+  ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(460.0f * scale, 286.0f * scale));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(19, 23, 31, 246));
+  ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(235, 153, 49, 255));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
+  bool retry = false;
+  if ( ImGui::Begin("##HalGameOver", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking) )
+  {
+    auto line = [scale]( float y, const char * text, ImU32 color )
+    {
+      ImGui::SetCursorPos(ImVec2(( ImGui::GetWindowWidth() - ImGui::CalcTextSize(text).x ) * 0.5f, y * scale));
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(color), "%s", text);
+    };
+    ImGui::PushFont(_HudDisplayFont, 52.0f * scale);
+    line(24.0f, "GAME OVER", IM_COL32(255, 100, 72, 255));
+    ImGui::PopFont();
+    ImGui::PushFont(_HudBodyFont, 20.0f * scale);
+    char stats[96];
+    std::snprintf(stats, sizeof(stats), "KILLS   %u      |      SCORE   %u", _TotalKills, _TotalScore);
+    line(91.0f, stats, IM_COL32(255, 213, 135, 255));
+    const char * destination = "Respawn at start";
+    if ( _MapPreset == "colonnade" )
+      destination = _Colonnade.Cleared() ? "Return to last checkpoint" : "Restart level";
+    else if ( _MapPreset == "crucible" )
+      destination = "Restart arena";
+    line(134.0f, destination, IM_COL32(232, 237, 244, 255));
+    ImGui::SetCursorPos(ImVec2(70.0f * scale, 170.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(23, 20, 17, 255));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(245, 169, 57, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 207, 106, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(221, 130, 32, 255));
+    retry = ImGui::Button("RETRY   [R]", ImVec2(320.0f * scale, 48.0f * scale));
+    ImGui::PopStyleColor(4);
+    line(239.0f, "[Esc]  Pause menu", IM_COL32(184, 197, 212, 255));
+    ImGui::PopFont();
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(2);
+  if ( retry )
+  {
+    _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.68f, 1.0f);
+    RespawnAtDefaultSpawn();
+    UpdateCursorCapture(ioContext);
+  }
+}
+
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
   const ImGuiViewport * mainVp = ImGui::GetMainViewport();
@@ -1626,7 +1751,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
   ImGui::SetNextWindowSize(ImVec2(540.0f * menuScale, 720.0f * menuScale), ImGuiCond_Always);
   if ( ImGui::Begin("PAUSED##HalPause", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize) )
   {
-    ImGui::TextUnformatted("Humorless Hal — Phase 1 Greybox");
+    ImGui::TextUnformatted("Humorless Hal");
     ImGui::Separator();
     if ( ImGui::Button("Resume", ImVec2(-1.0f, btnH)) )
     {
@@ -1638,6 +1763,12 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
       RespawnAtDefaultSpawn();
+      _Paused = false;
+      UpdateCursorCapture(ioContext);
+    }
+    if ( ImGui::Button("Level 1: The Sunlit Colonnade", ImVec2(-1.0f, btnH)) )
+    {
+      SwitchMapPreset("colonnade");
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
@@ -1780,7 +1911,13 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
 #endif
 
   if ( !_EditorMode || _EditorWorkspace.History().IsPlaying() )
-    DrawCombatHud(ioContext, _LastViewProj);
+  {
+    UpdateCursorCapture(ioContext);
+    if ( !IsGameOver() )
+      DrawCombatHud(ioContext, _LastViewProj);
+    else if ( !_Paused )
+      DrawGameOver(ioContext);
+  }
 
   if ( _Paused )
     DrawPauseMenu(ioContext);
@@ -1913,7 +2050,8 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     if ( toggles._ShowFlowField )
       _EditorWorkspace.SceneEd().EmitFlowFieldDebug(_DebugDraw);
 
-    EmitHalDebugGizmos(_World, _DebugDraw, static_cast<int32_t>(_NextCheckpointIdx), _LapActive);
+    if ( _EditorMode || _MapPreset != "colonnade" )
+      EmitHalDebugGizmos(_World, _DebugDraw, static_cast<int32_t>(_NextCheckpointIdx), _LapActive);
 
     // Weapon tracer streaks
     for ( const HalTracerSegment & trSeg : _Feedback._Tracers )

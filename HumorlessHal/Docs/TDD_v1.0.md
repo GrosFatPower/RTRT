@@ -213,6 +213,24 @@ HumorlessHal/
 9. `HalPickupSystem::Tick()`
 10. `HalWorld::FlushDeferredDestroys()`
 
+### 4.4 Level authoring and runtime (M6.2)
+
+The first playable builds the Colonnade and bakes navigation at startup in `Source/Levels/HalColonnade.cpp`. This temporary implementation provides the gameplay baseline for migration. The following design applies to campaign and Survival levels planned under [M6.2](ROADMAP_AND_PRODUCTION.md).
+
+**M6.2a — Shared level runtime.** Each level under `Assets/Levels/` uses three files with a common base name.
+
+| File | Contents | Runtime responsibility |
+|---|---|---|
+| `.world.json` | Geometry, materials, lighting, colliders and entity transforms | Load the scene through `RTRT::World::Serializer`. |
+| `.hal_level.json` | Player and enemy spawns, trigger volumes, encounters, waves, gates, pickups, weapon unlocks, secrets, checkpoints and objectives | Bind gameplay definitions to scene entities and drive progression through shared Hal systems. |
+| `.rtrt_flow` | Walkable cells and connectivity baked from collision geometry | Load the navigation grid and solve toward moving targets during play. |
+
+Use stable identifiers for links between gameplay definitions and scene entities. Validate references before starting play and report the level and offending identifier on failure. Keep mutable run state, including cleared encounters and checkpoint snapshots, separate from authored data. A second level using existing mechanics must run without adding a level-specific C++ class or branching on its name.
+
+**M6.2b — Editor workflow.** Use the scene editor extensions in §3.1 for Hal-specific inspectors and viewport gizmos. Designers place entities, link triggers to encounters and gates, configure waves and rewards, and save both JSON files. Rebuild the navigation asset after collision changes. Verify that reopening the level preserves links and that stopping Play-In-Editor restores the scene and gameplay state.
+
+**M6.2c–d — Migration and production.** Compare the authored Colonnade against the roadmap's prototype baseline before retiring the builder. Keep the command-line and menu entry points on the same loader. Use the editor for subsequent layout, lighting and encounter changes, then playtest the complete level for navigation, difficulty and duration.
+
 ---
 
 ## 5. Performance Budgets & Verification Targets (`@ 200 Active Enemies`)

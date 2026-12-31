@@ -381,7 +381,7 @@ void HalAudioDirector::SyncMusic( RTRT::AudioEngine & ioAudio,
     wantTrack.clear();
     fadeSec = 0.6f;
   }
-  else if ( iMapPreset == "crucible" )
+  else if ( iMapPreset == "crucible" || iMapPreset == "colonnade" )
   {
     if ( iWaveMusic == HalMusicState::Climax )
     {

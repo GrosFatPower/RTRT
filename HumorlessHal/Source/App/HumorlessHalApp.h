@@ -15,6 +15,7 @@
 #include "Enemies/HalEnemySystem.h"
 #include "Player/HalPlayerController.h"
 #include "Player/HalViewWeaponRig.h"
+#include "Levels/HalColonnade.h"
 
 #include <RTRT/AI/FlowField2D.h>
 #include <RTRT/Assets/Registry.h>
@@ -88,10 +89,13 @@ private:
   void UpdateEditorFreeCamera( RTRT::Framework::AppContext & ioContext, float iDeltaTime );
   void DrawCombatHud( const RTRT::Framework::AppContext & iContext, const Mat4x4 & iViewProj );
   void DrawPauseMenu( RTRT::Framework::AppContext & ioContext );
+  bool IsGameOver() const;
+  void DrawGameOver( RTRT::Framework::AppContext & ioContext );
 
   std::string _InitialWorldPath;
   std::string _CurrentWorldPath;
-  std::string _MapPreset       = "gym"; // "gym" | "range" | "crucible"
+  std::string _MapPreset       = "gym";
+  HalColonnade _Colonnade;
   bool        _RebuildGym      = false;
   uint32_t    _SmokeFrameLimit = 0u;
   uint32_t    _HordeBenchCount = 0u;

@@ -844,8 +844,19 @@ void HalEnemySystem::FixedTick( float iFixedDt,
     SyncEnemyAnimation(enemy, _CachedPrefabs[static_cast<size_t>(enemy._Archetype)], ioWorld);
 
     // Clamp to arena interior bounds so crowd separation never pushes agents outside walls
-    nextPos.x = std::clamp(nextPos.x, -56.0f, 56.0f);
-    nextPos.z = std::clamp(nextPos.z, -56.0f, 56.0f);
+    if ( iFlowField.IsValid() )
+    {
+      const Vec2 lo = iFlowField.GetOriginXZ();
+      const Vec2 hi = lo + Vec2(iFlowField.GetWidth(), iFlowField.GetHeight()) * iFlowField.GetCellSize();
+      const float margin = std::min(2.0f, 0.5f * std::min(hi.x - lo.x, hi.y - lo.y));
+      nextPos.x = std::clamp(nextPos.x, lo.x + margin, hi.x - margin);
+      nextPos.z = std::clamp(nextPos.z, lo.y + margin, hi.y - margin);
+    }
+    else
+    {
+      nextPos.x = std::clamp(nextPos.x, -56.0f, 56.0f);
+      nextPos.z = std::clamp(nextPos.z, -56.0f, 56.0f);
+    }
 
     tr->_LocalPos = nextPos;
     ioWorld.MarkTransformDirty(ent);
