@@ -233,8 +233,35 @@ Use stable identifiers for links between gameplay definitions and scene entities
 
 ---
 
-## 5. Performance Budgets & Verification Targets (`@ 200 Active Enemies`)
+### 4.5 Cross-platform rendering and graphics presets (M6.1b)
 
-- **Target Frame Budget:** **`≤ 16.67 ms` (`60 FPS` p99 floor)**; **`~8.0–12.0 ms` (`85–125 FPS`)** typical on mid-range discrete Vulkan 1.3 / Apple M2 Pro GPUs at 1080p High Raster.
+**Planned behavior.** Target Windows x64 with Vulkan 1.3 and Apple Silicon macOS with native Metal 3.2+. Keep deferred PBR, atmospheric sky, tone mapping, material detail and first-person fill lighting across all tiers. Use the lighting in commit `703fb93` as the Ultra visual reference.
+
+| Preset | Sun shadows | Diffuse GI samples per pixel | RT reflections | SVGF denoising |
+|---|---|---:|---|---|
+| Low | Raster shadow maps | Off | Off | Off |
+| Medium | Ray traced | Off | Off | Off |
+| High | Ray traced | 1 | On | On |
+| Ultra | Ray traced | 2 | On | On |
+
+**Rendering paths.** Implement raster shadow maps for Low and skip RT acceleration structure builds and ray dispatches on that path. Medium retains sky lighting and deterministic sun visibility. High and Ultra use the shared Slang temporal and spatial filters. Reset history on camera cuts, resolution changes and preset changes. The existing `--gi-samples 0` selects shadows only and still traces rays.
+
+**Selection and recovery.** RTRT exposes device capabilities and available shader variants. Hal owns preset selection and persistence. On first launch, Auto selects a tested tier for the device and resolution, using Low for unknown hardware. Allow a manual override in graphics options and show the effective preset. Revalidate saved settings at startup. If an optional pipeline fails, fall back to a supported tier, log the reason and keep sun shadows visible.
+
+**Metal packaging.** The current Metal packer and 55-shader cross-compilation test omit hardware ray-query variants. The deferred renderer can request them when Metal reports ray-tracing support. Align the manifest, tests and runtime selection. Use native queries only when the device and packaged shaders support them. Validate the compute BVH path independently and select it only where frame times permit. Metal API support alone does not establish hardware acceleration or performance.
+
+**Vendor features.** All presets must run at native resolution without DLSS, Ray Reconstruction or Streamline. Keep optional upscaling separate from lighting quality. Future DLSS, MetalFX or portable upscaling work is outside the M6.1b exit gate.
+
+**Verification**
+
+- Launch packaged builds without a live shader compiler on Windows Vulkan and Apple Silicon Metal. Cover non-NVIDIA hardware, an M1/M2-class Mac and a hardware-accelerated RT Mac where available. Record untested devices explicitly.
+- Force Low, exercise available RT paths, simulate missing optional shaders and verify fallback, saved preferences and restart behavior. Compare the same Colonnade camera positions at rest and in motion for shadow coverage, GI noise, ghosting and weapon readability.
+- Benchmark the recommended preset on each target at native 1920×1080 with VSync off. Repeat the same Crucible workload and log GPU, backend, effective preset, resolution, active enemy counts and p50/p95/p99 frame times. Measure only intervals sustaining the stated enemy count. Require p99 ≤ 16.67 ms at 100+ active enemies and report 200–250 enemy scaling separately.
+
+---
+
+## 5. Performance Budgets & Verification Targets (200-enemy scalability target)
+
+- **Target frame budget** — Aim for p99 ≤ 16.67 ms and typical frame times of 8–12 ms on mid-range discrete Vulkan 1.3 and Apple M2 Pro GPUs at 1080p using the raster path. Section 4.5 defines the initial 100-enemy gate.
 - **CPU Simulation Total (`60 Hz` tick):** **`≤ 6.9 ms`** (`PhysicsWorld` `≤ 0.8 ms`, `SpatialHashGrid + FlowField2D + AI` `≤ 1.2 ms`, `Combat/Projectiles` `≤ 0.5 ms`, `Animation LOD + Transform Sync` `≤ 2.2 ms`, `Render Extract + SIMD Frustum Cull` `≤ 0.8 ms`, `Command Record + Audio/UI` `≤ 1.4 ms`).
-- **GPU Frame Total (`1080p High Raster`):** **`≤ 8.1 ms`** (`Compute Skinning` `≤ 0.8 ms`, `Deferred G-Buffer + Sky + Lighting` `≤ 5.5 ms`, `GPU Particles + Decals + Post + Vector HUD` `≤ 1.8 ms`); optional Hybrid RT + NRD/DLSS adds `~3.5–4.5 ms` using proxy horde BLAS.
+- **GPU frame budget at 1080p raster** — Target ≤ 8.1 ms total, with ≤ 0.8 ms for compute skinning, ≤ 5.5 ms for the G-buffer, sky, shadows and lighting, and ≤ 1.8 ms for particles, decals, post-processing and HUD. Measure additional RT and denoising costs per device against this baseline.
