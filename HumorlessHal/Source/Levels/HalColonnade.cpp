@@ -23,44 +23,68 @@ struct Piece
   Core::MaterialHandle _Material;
 };
 
-// The kit GLBs are display sheets. Bake each selected part's parent transforms
-// once so repeated instances share one centered, world-axis aligned mesh.
-bool ReadPiece( const Assets::ModelPrefab & iPrefab, const Assets::ModelInstance & iInstance,
-                const World::EntityWorld & iSheet, Assets::Registry & ioAssets,
-                const std::string & iPrefix, Piece & oPiece )
+struct PieceSpec
 {
-  for ( size_t i = 0; i < iPrefab._Nodes.size(); ++i )
-  {
-    const auto & node = iPrefab._Nodes[i];
-    if ( !node._Name.starts_with(iPrefix) || node._Prims.empty() )
-      continue;
-    const auto & prim = node._Prims.front();
-    const auto * src = ioAssets.GetMesh(prim._Mesh);
-    const auto * tr = iSheet.GetTransform(iInstance._NodeEntities[i]);
-    if ( !src || !tr )
+  const char * _Prefix;
+  Piece * _Output;
+  std::initializer_list<const char *> _Companions;
+};
+
+// Keep related parts in sheet space until the entire assembly can be centered and scaled.
+bool ReadPiece( const Assets::ModelPrefab & iPrefab, const Assets::ModelInstance & iInstance,
+                const World::EntityWorld & iSheet, Assets::Registry & ioAssets, const PieceSpec & iSpec )
+{
+  Assets::Mesh mesh;
+  auto append = [&]( const char * prefix ) {
+    for ( size_t i = 0; i < iPrefab._Nodes.size(); ++i )
+    {
+      const auto & node = iPrefab._Nodes[i];
+      if ( !node._Name.starts_with(prefix) || node._Prims.empty() )
+        continue;
+      const auto & prim = node._Prims.front();
+      const auto * src = ioAssets.GetMesh(prim._Mesh);
+      const auto * tr = iSheet.GetTransform(iInstance._NodeEntities[i]);
+      if ( !src || !tr || ( !mesh._Vertices.empty() && iSpec._Output->_Material != prim._Material ) )
+        return false;
+      iSpec._Output->_Material = prim._Material;
+      const Vec3i offsets(static_cast<int>(mesh._Vertices.size()), static_cast<int>(mesh._Normals.size()),
+                          static_cast<int>(mesh._UVs.size()));
+      const auto normalMatrix = glm::transpose(glm::inverse(glm::mat3(tr->_WorldMatrix)));
+      for ( const auto & v : src->_Vertices )
+        mesh._Vertices.emplace_back(tr->_WorldMatrix * Vec4(v, 1));
+      for ( const auto & n : src->_Normals )
+        mesh._Normals.push_back(glm::normalize(normalMatrix * n));
+      mesh._UVs.insert(mesh._UVs.end(), src->_UVs.begin(), src->_UVs.end());
+      for ( auto idx : src->_Indices )
+      {
+        for ( int axis = 0; axis < 3; ++axis )
+          if ( idx[axis] >= 0 )
+            idx[axis] += offsets[axis];
+        mesh._Indices.push_back(idx);
+      }
+      return true;
+    }
+    std::cerr << "Missing Colonnade part " << prefix << std::endl;
+    return false;
+  };
+  if ( !append(iSpec._Prefix) )
+    return false;
+  for ( const char * companion : iSpec._Companions )
+    if ( !append(companion) )
       return false;
-    Assets::Mesh mesh = *src;
-    const auto normalMatrix = glm::transpose(glm::inverse(glm::mat3(tr->_WorldMatrix)));
-    for ( auto & v : mesh._Vertices )
-      v = Vec3(tr->_WorldMatrix * Vec4(v, 1));
-    for ( auto & n : mesh._Normals )
-      n = glm::normalize(normalMatrix * n);
-    mesh.ComputeBounds();
-    const Vec3 center = 0.5f * (mesh._LocalBounds._Low + mesh._LocalBounds._High);
-    Vec3 size = mesh._LocalBounds._High - mesh._LocalBounds._Low;
-    for ( int axis = 0; axis < 3; ++axis )
-      if ( size[axis] < 0.001f )
-        size[axis] = 1.0f;
-    for ( auto & v : mesh._Vertices )
-      v = (v - center) / size;
-    mesh.ComputeBounds();
-    mesh._Name = "Colonnade/" + iPrefix;
-    oPiece._Mesh = ioAssets.AddMesh(std::move(mesh), "Colonnade/" + iPrefix);
-    oPiece._Material = prim._Material;
-    return true;
-  }
-  std::cerr << "Missing Colonnade part " << iPrefix << std::endl;
-  return false;
+
+  mesh.ComputeBounds();
+  const Vec3 center = 0.5f * (mesh._LocalBounds._Low + mesh._LocalBounds._High);
+  Vec3 size = mesh._LocalBounds._High - mesh._LocalBounds._Low;
+  for ( int axis = 0; axis < 3; ++axis )
+    if ( size[axis] < 0.001f )
+      size[axis] = 1.0f;
+  for ( auto & v : mesh._Vertices )
+    v = (v - center) / size;
+  mesh.ComputeBounds();
+  mesh._Name = std::string("Colonnade/") + iSpec._Prefix;
+  iSpec._Output->_Mesh = ioAssets.AddMesh(std::move(mesh), std::string("Colonnade/") + iSpec._Prefix);
+  return true;
 }
 
 Core::MaterialHandle GroundMaterial( Assets::Registry & ioAssets, const std::string & iName )
@@ -94,16 +118,16 @@ Piece Obelisk( Assets::Registry & ioAssets, Core::MaterialHandle iMaterial )
   {
     const Vec3 a = corners[i], b = corners[(i+1)%4];
     const Vec3 c = b*0.68f + Vec3(0, 10, 0), d = a*0.68f + Vec3(0, 10, 0);
-    triangle(a, b, c, {0,0}, {1,0}, {1,5});
-    triangle(a, c, d, {0,0}, {1,5}, {0,5});
-    triangle(d, c, Vec3(0, 12, 0), {0,0}, {1,0}, {0.5f,1});
+    triangle(a, b, c, {0,2}, {0.5f,2}, {0.5f,0});
+    triangle(a, c, d, {0,2}, {0.5f,0}, {0,0});
+    triangle(d, c, Vec3(0, 12, 0), {0,0.5f}, {0.5f,0.5f}, {0.25f,0});
   }
   mesh.ComputeBounds();
   return { ioAssets.AddMesh(std::move(mesh), "Colonnade/Obelisk"), iMaterial };
 }
 
 bool LoadSheet( const char * iFile, Assets::Registry & ioAssets,
-                std::initializer_list<std::pair<const char *, Piece *>> iParts )
+                std::initializer_list<PieceSpec> iParts )
 {
   Assets::ModelPrefab prefab;
   if ( !Assets::Loader::LoadModelPrefab(ResolveHalPath(std::string("Assets/Environments/") + iFile), ioAssets, prefab) )
@@ -112,7 +136,7 @@ bool LoadSheet( const char * iFile, Assets::Registry & ioAssets,
   auto inst = Assets::Loader::InstantiateModelPrefab(prefab, sheet, ioAssets, Assets::ModelInstantiateDesc{});
   sheet.UpdateTransformHierarchy();
   for ( const auto & part : iParts )
-    if ( !ReadPiece(prefab, inst, sheet, ioAssets, part.first, *part.second) )
+    if ( !ReadPiece(prefab, inst, sheet, ioAssets, part) )
       return false;
   return true;
 }
@@ -151,7 +175,9 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
        !LoadSheet("Colonnade/Colonnade_Walls.glb", ioAssets, {
          { "DesertTemple_Wall_Tall_01", &wall }, { "DesertTemple_Wall_Tall_02", &tower } }) ||
        !LoadSheet("Colonnade/Colonnade_Gates.glb", ioAssets, { { "DesertTemple_Portal_02", &portal } }) ||
-       !LoadSheet("Temple/Temple_PharaohStatues.glb", ioAssets, { { "pilono_estatua_00_", &statue } }) ||
+       !LoadSheet("Temple/Temple_PharaohStatues.glb", ioAssets, {
+         { "pilono_estatua_00_", &statue, { "pilono_estatua_01_", "pilono_estatua_02_", "pilono_estatua_06_",
+                                           "pilono_estatua_07_", "pilono_estatua_09_" } } }) ||
        !LoadSheet("Desert/Desert_Cliff.glb", ioAssets, { { "Des_Cliff_low", &cliff } }) )
     return false;
 
@@ -180,6 +206,15 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
     if ( collide )
       solid(ent, Vec3(1));
     return ent;
+  };
+  auto seatedKing = [&]( const char * name, Vec3 feet, Vec3 size, int turns ) {
+    const Vec3 forward = turns == 0 ? Vec3(0, 0, 1) : Vec3(turns, 0, 0);
+    part(name, statue, feet + Vec3(0, size.y * 0.5f, 0), size, true, turns);
+    // The kit supplies the figure only. Fit a stone throne inside its collision footprint.
+    part("Throne seat", slab, feet + Vec3(0, size.y * 0.17f, 0) - forward * (size.z * 0.18f),
+         size * Vec3(0.96f, 0.34f, 0.64f), false, turns);
+    part("Throne back", slab, feet + Vec3(0, size.y * 0.55f, 0) - forward * (size.z * 0.43f),
+         size * Vec3(0.94f, 0.46f, 0.14f), false, turns);
   };
   auto supply = [&]( const char * id, Vec3 pos ) {
     HalPickupComponent pickup;
@@ -243,7 +278,7 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
         part("Pylon", tower, Vec3(6*s, 8, edge), Vec3(4, 16, 4));
       }
       part("Processional passage", wall, Vec3(5*s, 5.5f, z-48), Vec3(16, 11, 2), true, -side);
-      part("Guardian", statue, Vec3(9*s, 5, z-36), Vec3(3, 10, 4));
+      seatedKing("Guardian", Vec3(9*s, 0.72f, z-36), Vec3(3, 10, 4), 0);
       part("Guardian plinth", slab, Vec3(9*s, 0.4f, z-36), Vec3(4, 0.8f, 5));
       const float aisle = (court == 0 ? 9.0f : court == 1 ? 17.0f : 23.0f);
       for ( int i = -1; i <= 1; ++i )
@@ -265,13 +300,14 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
       const Vec3 base(s*(5.0f+court*3), 0, z - 8 + s*court*5);
       const float scale = 1.0f + 0.45f*court;
       part("Needle base", slab, base + Vec3(0, 0.6f, 0), Vec3(4.5f, 1.2f, 4.5f));
-      part("Sun needle", needle, base + Vec3(0, 1.2f, 0), Vec3(scale), false);
-      solid(place("Needle shaft", base + Vec3(0, 1.2f+5*scale, 0)), Vec3(1.8f, 10, 1.8f)*scale);
+      const Vec3 shaftBase = base + Vec3(0, 1.10f, 0);
+      part("Sun needle", needle, shaftBase, Vec3(scale), false);
+      solid(place("Needle shaft", shaftBase + Vec3(0, 5*scale, 0)), Vec3(1.8f, 10, 1.8f)*scale);
     }
     if ( court == 1 )
       for ( int s : { -1, 1 } )
         for ( int i : { -1, 1 } )
-          part("Seated king", statue, Vec3(27*s, 6, z+9*i), Vec3(4, 12, 5), true, -s);
+          seatedKing("Seated king", Vec3(27*s, 0, z+9*i), Vec3(4, 12, 5), -s);
 
     // One crouch cache and one climbing route per court, alternating sides.
     const float side = court == 1 ? -1.0f : 1.0f;
