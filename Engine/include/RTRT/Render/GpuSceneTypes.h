@@ -105,7 +105,7 @@ struct alignas(16) GpuInstanceData
   uint32_t _IndexCount      = 0u;
   uint32_t _Visible         = 1u;
   uint32_t _RayTraceMask    = 0xFFu;
-  uint32_t _Flags           = 0u; // bit 0: CastShadow, bit 1: Skinned, bit 2: Transparent, bit 3: OceanWater, bit 4: ReceivesDecals
+  uint32_t _Flags           = 0u; // bit 0: CastShadow, bit 1: Skinned, bit 2: Transparent, bit 3: OceanWater, bit 4: ReceivesDecals, bit 5: ViewModelFill
 };
 static_assert(sizeof(GpuInstanceData) == 160u, "GpuInstanceData must be 160 bytes");
 

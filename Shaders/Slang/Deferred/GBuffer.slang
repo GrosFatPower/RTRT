@@ -146,6 +146,20 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
     N = PerturbNormalScreenSpace(N, iIn._WorldPos, iIn._Uv, mapN);
   }
 
+  // Soft camera-relative fill for first-person meshes only. Preserve world shadows and material detail.
+  if ( ( iIn._InstanceFlags & 32u ) != 0u )
+  {
+    DeferredCameraGpu cam = gPush._Camera[0];
+    float3 V = normalize(cam._CameraPos - iIn._WorldPos);
+    float3 up = -normalize(cam._ViewProj[1].xyz);
+    float3 right = normalize(cam._ViewProj[0].xyz);
+    float3 L = normalize(V + 0.9f * up - 0.55f * right);
+    float wrap = saturate(0.5f + 0.5f * dot(N, L));
+    float gloss = pow(saturate(dot(N, normalize(L + V))), lerp(40.0f, 6.0f, roughness));
+    float3 spec = lerp(float3(0.04f), albedo, metallic);
+    emission += materialAo * (albedo * (0.25f + 0.85f * wrap * wrap) + spec * gloss * 1.4f);
+  }
+
   float2 curNdc  = iIn._CurClip.xy  / max(abs(iIn._CurClip.w),  1e-6f);
   float2 prevNdc = iIn._PrevClip.xy / max(abs(iIn._PrevClip.w), 1e-6f);
   float2 motion  = (curNdc - prevNdc) * 0.5f;

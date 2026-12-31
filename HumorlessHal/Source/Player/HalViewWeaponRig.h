@@ -60,6 +60,7 @@ public:
   RTRT::Core::EntityHandle GetDualPistolLeftAnimator() const noexcept { return _DualLeftInstance._AnimatorEntity; }
   RTRT::Core::EntityHandle GetMinigunBarrelsEntity() const noexcept { return _MinigunBarrelsEntity; }
   RTRT::Core::EntityHandle GetLoadedRocket() const noexcept { return _LoadedRocket; }
+  bool Contains( RTRT::Core::EntityHandle iEntity ) const;
 
 private:
   RTRT::Core::EntityHandle SpawnProxyPart( RTRT::World::EntityWorld & ioWorld,

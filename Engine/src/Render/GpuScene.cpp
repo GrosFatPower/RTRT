@@ -398,6 +398,15 @@ bool GpuScene::SyncFromFramePacket(
   }
 
   // 5. Instances -> GpuInstanceData SSBO + per-entity GPU skinning jobs
+  // Motion lasts one rendered frame. Stationary entities receive no further ECS deltas.
+  for ( auto & inst : _CpuInstances )
+  {
+    if ( inst._PrevWorldMatrix != inst._WorldMatrix )
+    {
+      inst._PrevWorldMatrix = inst._WorldMatrix;
+      _InstancesDirty = true;
+    }
+  }
   for ( Core::EntityHandle removed : iPacket._RemovedInstances )
   {
     const uint64_t entityKey = removed.ToU64();
@@ -456,6 +465,7 @@ bool GpuScene::SyncFromFramePacket(
     {
       slot = static_cast<uint32_t>(_CpuInstances.size());
       _CpuInstances.emplace_back();
+      _CpuInstances.back()._Visible = 0u;
       _EntityToInstanceSlot[delta._Entity.ToU64()] = slot;
     }
 
@@ -543,8 +553,9 @@ bool GpuScene::SyncFromFramePacket(
       && IsTransparentOrTransmissive(_CpuMaterials[resolvedMatIdx]);
 
     GpuInstanceData & inst = _CpuInstances[slot];
+    if ( !inst._Visible || ( inst._MeshIndex != meshIdx ) )
+      inst._PrevWorldMatrix = delta._WorldMatrix;
     inst._WorldMatrix     = delta._WorldMatrix;
-    inst._PrevWorldMatrix = delta._PrevWorldMatrix;
     inst._MeshIndex       = meshIdx;
     inst._MaterialIndex   = resolvedMatIdx;
     inst._VertexOffset    = vertexOffset;
@@ -555,7 +566,8 @@ bool GpuScene::SyncFromFramePacket(
     inst._Flags           = ( delta._CastShadow ? 1u : 0u )
                           | ( isSkinned ? 2u : 0u )
                           | ( isTransparent ? 4u : 0u )
-                          | ( delta._ReceivesDecals ? 16u : 0u );
+                          | ( delta._ReceivesDecals ? 16u : 0u )
+                          | ( delta._ViewModelFill ? 32u : 0u );
     _InstancesDirty = true;
   }
 

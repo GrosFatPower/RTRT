@@ -11,6 +11,20 @@
 namespace Hal
 {
 
+bool HalViewWeaponRig::Contains( RTRT::Core::EntityHandle iEntity ) const
+{
+  auto hasNode = [iEntity]( const RTRT::Assets::ModelInstance & iModel ) {
+    const auto & nodes = iModel._NodeEntities;
+    return std::find(nodes.begin(), nodes.end(), iEntity) != nodes.end();
+  };
+  if ( iEntity == _DualPistolLeft || hasNode(_DualLeftInstance) )
+    return true;
+  for ( size_t i = 0; i < _WeaponEntities.size(); ++i )
+    if ( iEntity == _WeaponEntities[i] || hasNode(_WeaponInstances[i]) )
+      return true;
+  return false;
+}
+
 namespace
 {
 

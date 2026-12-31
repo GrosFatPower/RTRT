@@ -30,6 +30,7 @@ struct InstanceDelta
   uint32_t             _LayerMask            = 0xFFFFFFFFu;
   bool                 _HasSkinnedPose       = false;
   bool                 _SkipGpuSkinThisFrame = false;
+  bool                 _ViewModelFill        = false;
 };
 
 // ----------------------------------------------------------------------------

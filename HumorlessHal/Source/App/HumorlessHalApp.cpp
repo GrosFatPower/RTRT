@@ -484,6 +484,7 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
 
   _World.UpdateTransformHierarchy();
   _GpuScene.ClearScene();
+  _RtSceneReady = false;
   _PrevViewProjValid = false;
 
   SyncPhysicsAndSpawnPlayer();
@@ -579,6 +580,7 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
     _Feedback._Tracers.clear();
   }
   _PlayerController.RespawnPlayer(spawnPos, spawnYawDeg, _Config, _World, _Physics, _PlayerEntity);
+  _PrevViewProjValid = false;
 
   if ( auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
   {
@@ -653,6 +655,9 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
     std::cerr << "HumorlessHalApp: GpuScene::Initialize failed: " << err << std::endl;
     return 1;
   }
+
+  if ( !_RtAccel.Initialize(*ioContext._GpuDevice, &err) )
+    std::cerr << "HumorlessHalApp: ray tracing unavailable: " << err << std::endl;
 
   if ( !_Deferred.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, scFmt) )
   {
@@ -744,6 +749,7 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
   _Particles.Shutdown();
   _SkyAtmosphere.Shutdown();
   _Deferred.Shutdown();
+  _RtAccel.Shutdown();
   _GpuScene.Shutdown();
 }
 
@@ -1207,7 +1213,27 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   RTRT::Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
+  // Shadow, GI and reflection rays trace bit 0. Keep first-person rigs and other non-casters out of those rays.
+  for ( auto & instance : pkt._UpdatedInstances )
+    if ( !instance._CastShadow )
+    {
+      instance._RayTraceMask &= ~1u;
+      instance._ViewModelFill = instance._Visible && _ViewWeapons.Contains(instance._Entity);
+    }
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
+
+  if ( _RtAccel.IsInitialized() && ( !_RtSceneReady || pkt.HasGeometryOrInstanceChanges() ) )
+  {
+    const bool rebuild = !_RtSceneReady || !pkt._DirtyMeshes.empty() || !pkt._RemovedMeshes.empty();
+    std::string err;
+    _RtSceneReady = rebuild ? _RtAccel.Build(_GpuScene, &err, true)
+                                : _RtAccel.UpdateTlas(_GpuScene, &err);
+    if ( !_RtSceneReady )
+    {
+      std::cerr << "HumorlessHalApp: disabling ray tracing: " << err << std::endl;
+      _RtAccel.Shutdown();
+    }
+  }
 
   RTRT::Framework::TelemetryCounters counters;
   counters._VisibleInstances = _Deferred.GetLastVisibleInstanceCount();
@@ -1865,6 +1891,7 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
     {
       _CurrentWorldPath  = _EditorWorkspace.SceneEd().GetWorldFilePath();
       _GpuScene.ClearScene();
+      _RtSceneReady = false;
       _PrevViewProjValid = false;
       SyncPhysicsAndSpawnPlayer();
   _PickupSys.BindPickupVisuals(_World, _Assets);
@@ -1973,10 +2000,11 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   cam._FovYRadians        = vFovRad;
   cam._Orthographic       = false;
   cam._BackgroundColor    = Vec3(0.45f, 0.62f, 0.85f);
-  cam._Exposure           = 1.0f;
+  cam._Exposure           = 0.55f;
   cam._ToneMapping        = true;
   cam._EnableSkybox       = true;
 
+  const bool resetGiHistory = !_PrevViewProjValid;
   _PrevViewProj      = viewProj;
   _PrevViewProjValid = true;
 
@@ -2005,6 +2033,13 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     }
   }
 
+  RTRT::Render::DeferredHybridSettings hybrid;
+  hybrid._EnableRtShadows = _RtSceneReady;
+  hybrid._EnableRtGiReflections = _RtSceneReady && _GiSamples > 0u;
+  hybrid._EnableDenoiser = hybrid._EnableRtGiReflections;
+  hybrid._GiSamplesPerPixel = _GiSamples;
+  hybrid._ResetGiHistory = resetGiHistory;
+  hybrid._FrameIndex = _PresentedFrames;
   _Deferred.RecordFrame(
     ioGraph,
     _GpuScene,
@@ -2012,8 +2047,8 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     w,
     h,
     ioContext._SwapchainImage,
-    nullptr,
-    nullptr,
+    _RtSceneReady ? &_RtAccel : nullptr,
+    &hybrid,
     w,
     h,
     nullptr,

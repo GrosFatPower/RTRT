@@ -84,7 +84,10 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
       histLen  = hv.x;
       variance = hv.y;
     }
+    // A single sample has zero measured variance. Rely on geometry until moments converge.
     float sigmaL = sqrt(max(variance, 0.0f));
+    if ( histLen < 4.0f )
+      sigmaL = max(sigmaL, 0.25f);
     float phiL   = ( histLen < 4.0f ) ? 6.0f : 3.5f;
     invPhiLuma   = 1.0f / max(phiL * sigmaL + 1e-3f, 1e-3f);
   }

@@ -162,6 +162,16 @@ bool TestGpuSceneSyncAndBindless()
     return false;
   }
 
+  // Frame 3: no transform delta. Motion must expire in the GPU buffer.
+  Render::FramePacket stationary;
+  if ( !gpuScene.SyncFromFramePacket(stationary, registry, &world)
+    || !device.ReadbackBuffer(gpuScene.GetInstanceBuffer(), &gpuInst, sizeof(gpuInst))
+    || gpuInst._PrevWorldMatrix != gpuInst._WorldMatrix )
+  {
+    std::cerr << "Unit test failed: stationary instance retained stale motion." << std::endl;
+    return false;
+  }
+
   gpuScene.Shutdown();
   device.Shutdown();
   return true;

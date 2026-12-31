@@ -30,6 +30,7 @@
 #include <RTRT/Render/DeferredPipeline.h>
 #include <RTRT/Render/Extractor.h>
 #include <RTRT/Render/GpuScene.h>
+#include <RTRT/Render/GpuAccelStruct.h>
 #include <RTRT/Render/ParticleSystem.h>
 #include <RTRT/Render/SelectionOutlinePass.h>
 #include <RTRT/Render/SkyAtmosphere.h>
@@ -64,6 +65,7 @@ public:
   void SetRebuildGym( bool iRebuild ) noexcept { _RebuildGym = iRebuild; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) noexcept { _SmokeFrameLimit = iMaxFrames; }
   void SetHordeBenchCount( uint32_t iCount ) noexcept { _HordeBenchCount = iCount; }
+  void SetGiSamples( uint32_t iCount ) noexcept { _GiSamples = iCount; }
 
   int  OnInit( RTRT::Framework::AppContext & ioContext ) override;
   void OnFixedUpdate( RTRT::Framework::AppContext & ioContext, float iFixedDt ) override;
@@ -99,6 +101,7 @@ private:
   bool        _RebuildGym      = false;
   uint32_t    _SmokeFrameLimit = 0u;
   uint32_t    _HordeBenchCount = 0u;
+  uint32_t    _GiSamples = 2u;
   uint32_t    _PresentedFrames = 0u;
   float       _LastDeltaTime   = 1.0f / 60.0f;
 
@@ -126,6 +129,8 @@ private:
   RTRT::Render::Extractor          _Extractor;
 
   RTRT::Render::GpuScene           _GpuScene;
+  RTRT::Render::GpuAccelStruct     _RtAccel;
+  bool                             _RtSceneReady = false;
   RTRT::Render::DeferredPipeline   _Deferred;
   RTRT::Render::SkyAtmosphere      _SkyAtmosphere;
   RTRT::Render::ParticleSystem     _Particles;

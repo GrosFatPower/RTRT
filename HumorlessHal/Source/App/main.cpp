@@ -19,6 +19,7 @@ void PrintUsage( const char * iExeName )
   std::cout << "Options:" << std::endl;
   std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
+  std::cout << "  --gi-samples <0..8>        GI samples per pixel (default 2, 0 for shadows only without RT reflections)" << std::endl;
   std::cout << "  --world <PATH>             Load a specific .world.json map" << std::endl;
   std::cout << "  --rebuild-gym              Regenerate and save the active Greybox map JSON" << std::endl;
   std::cout << "  --smoke-frames <N>         Exit automatically after rendering N Vulkan frames" << std::endl;
@@ -39,6 +40,7 @@ int main( int iArgc, char ** iArgv )
   bool        rebuildGym  = false;
   uint32_t    smokeFrames = 0u;
   uint32_t    hordeBench  = 0u;
+  uint32_t    giSamples   = 2u;
 
   for ( int i = 1; i < iArgc; ++i )
   {
@@ -56,6 +58,16 @@ int main( int iArgc, char ** iArgv )
     {
       hordeBench = static_cast<uint32_t>(std::max(1, std::atoi(iArgv[++i])));
       mapPreset  = "crucible";
+    }
+    else if ( ( arg == "--gi-samples" ) && ( ( i + 1 ) < iArgc ) )
+    {
+      const std::string value = iArgv[++i];
+      if ( value.size() != 1 || value[0] < '0' || value[0] > '8' )
+      {
+        PrintUsage(iArgv[0]);
+        return 1;
+      }
+      giSamples = static_cast<uint32_t>(value[0] - '0');
     }
     else if ( ( arg == "--world" ) && ( ( i + 1 ) < iArgc ) )
     {
@@ -101,5 +113,6 @@ int main( int iArgc, char ** iArgv )
   app.SetRebuildGym(rebuildGym);
   app.SetSmokeFrameLimit(smokeFrames);
   app.SetHordeBenchCount(hordeBench);
+  app.SetGiSamples(giSamples);
   return host.Run(app);
 }
