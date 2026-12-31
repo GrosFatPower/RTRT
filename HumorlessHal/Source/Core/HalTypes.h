@@ -139,6 +139,7 @@ struct HalWeaponInventoryComponent
   float       _RecoilKick       = 0.0f;
   float       _MuzzleFlashTimer = 0.0f;
   float       _BarrelSpinAngle  = 0.0f;
+  float       _BarrelSpinSpeed  = 0.0f; // Normalized visual speed, independent of firing readiness
 
   int32_t     _Ammo[static_cast<size_t>(HalAmmoPool::Count)] = { 0, 0, 0, 20, 0, 0 };
 };

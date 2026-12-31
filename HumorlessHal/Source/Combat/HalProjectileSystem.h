@@ -21,6 +21,8 @@ public:
   HalProjectileSystem() = default;
   ~HalProjectileSystem() = default;
 
+  static Vec4 FlightRotation( const Vec3 & iDir );
+
   void FixedTick( float iFixedDt,
                   const HalMovementConfig & iMoveConfig,
                   const HalDamageSystem & iDamageSys,

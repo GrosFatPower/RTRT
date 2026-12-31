@@ -1,4 +1,5 @@
 #include "Combat/HalWeaponSystem.h"
+#include "Combat/HalProjectileSystem.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
 
@@ -14,6 +15,39 @@ namespace
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
 
 } // namespace
+
+// ----------------------------------------------------------------------------
+void HalWeaponSystem::PrepareRocketVisual( const RTRT::World::RenderableComponent * iRound,
+                                           RTRT::Assets::Registry & ioAssets )
+{
+  constexpr const char * key = "Hal/RocketProjectile";
+  _RocketMesh = ioAssets.FindMesh(key);
+  _RocketMaterial = RTRT::Core::MaterialHandle::Invalid();
+  if ( !iRound )
+    return;
+  _RocketMaterial = iRound->_Material;
+  if ( _RocketMesh.IsValid() )
+    return;
+  const auto * source = ioAssets.GetMesh(iRound->_Mesh);
+  if ( !source )
+    return;
+
+  // The round is rigid in the bind pose. Center it and convert +Z centimeters
+  // to the projectile's -Z forward axis at the launcher's 0.92 scale.
+  RTRT::Assets::Mesh rocket;
+  rocket._Name = key;
+  rocket._SourcePath = source->_SourcePath;
+  rocket._Indices = source->_Indices;
+  rocket._UVs = source->_UVs;
+  const Vec3 center = 0.5f * (source->_LocalBounds._Low + source->_LocalBounds._High);
+  const Vec3 turn(-1.0f, 1.0f, -1.0f);
+  for ( const Vec3 & v : source->_Vertices )
+    rocket._Vertices.push_back((v - center) * turn * 0.0092f);
+  for ( const Vec3 & n : source->_Normals )
+    rocket._Normals.push_back(n * turn);
+  rocket.ComputeBounds();
+  _RocketMesh = ioAssets.AddMesh(std::move(rocket), key);
+}
 
 // ----------------------------------------------------------------------------
 // Inventory Helpers
@@ -53,6 +87,7 @@ void HalWeaponSystem::RequestSwap( HalWeaponInventoryComponent & ioInv,
   ioInv._PendingWeapon  = iTarget;
   ioInv._SwapTimer       = iDb.GetSwapDurationSec();
   ioInv._MinigunSpinup   = 0.0f;
+  ioInv._BarrelSpinSpeed = 0.0f;
   ioInv._MinigunSpinning = false;
 }
 
@@ -182,22 +217,27 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     }
     else
     {
+      constexpr float spinDownRate = 3.5f;
+      constexpr float barrelCoastSec = 4.0f / spinDownRate;
       if ( inv->_MinigunSpinning )
       {
         inv->_MinigunSpinning = false;
-        if ( ioFeedback && ( inv->_MinigunSpinup > 0.20f ) )
-          ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f);
+        if ( ioFeedback && ( inv->_BarrelSpinSpeed > 0.20f ) )
+          ioFeedback->PushSfx2D("sfx_minigun_spindown", 0.68f, 1.0f, inv->_BarrelSpinSpeed * barrelCoastSec);
       }
-      inv->_MinigunSpinup = std::max(0.0f, inv->_MinigunSpinup - iFixedDt * 3.5f);
+      inv->_MinigunSpinup = std::max(0.0f, inv->_MinigunSpinup - iFixedDt * spinDownRate);
+      inv->_BarrelSpinSpeed = std::max(0.0f, inv->_BarrelSpinSpeed - iFixedDt / barrelCoastSec);
     }
 
-    inv->_BarrelSpinAngle += inv->_MinigunSpinup * 26.0f * iFixedDt;
+    inv->_BarrelSpinSpeed = std::max(inv->_BarrelSpinSpeed, inv->_MinigunSpinup);
+    inv->_BarrelSpinAngle += inv->_BarrelSpinSpeed * 26.0f * iFixedDt;
     if ( wantFire && ( inv->_MinigunSpinup < 0.99f ) )
       return;
   }
   else
   {
     inv->_MinigunSpinup   = 0.0f;
+    inv->_BarrelSpinSpeed = 0.0f;
     inv->_MinigunSpinning = false;
   }
 
@@ -324,6 +364,7 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
   if ( auto * tr = ioWorld.GetTransform(projEnt) )
   {
     tr->_LocalPos = spawnPos;
+    tr->_LocalRot = HalProjectileSystem::FlightRotation(iLookFwd);
     ioWorld.MarkTransformDirty(projEnt);
   }
 
@@ -346,7 +387,18 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
   proj._MaxLifetime       = def._MaxLifetime;
   ioWorld.AddComponent<HalProjectileComponent>(projEnt, proj);
 
-  // Clean geometric proxy visual (no shadows/decals)
+  RTRT::World::RenderableComponent rend;
+  rend._CastShadow     = false;
+  rend._ReceivesDecals = false;
+  if ( def._Id == HalWeaponId::RocketLauncher && _RocketMesh.IsValid() && _RocketMaterial.IsValid() )
+  {
+    rend._Mesh = _RocketMesh;
+    rend._Material = _RocketMaterial;
+    ioWorld.AddRenderable(projEnt, rend);
+    return;
+  }
+
+  // Greybox slots and fallback when the launcher asset is unavailable.
   Vec3 meshSize(0.22f, 0.22f, 0.55f);
   Vec3 color(1.0f, 0.45f, 0.12f);
   if ( def._Id == HalWeaponId::GrenadeLauncher )
@@ -360,11 +412,8 @@ void HalWeaponSystem::FixedTick( float iFixedDt,
     color    = Vec3(0.12f, 0.95f, 1.0f);
   }
 
-  RTRT::World::RenderableComponent rend;
   rend._Mesh           = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, meshSize);
   rend._Material       = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, color, 0.25f, 1.0f);
-  rend._CastShadow     = false;
-  rend._ReceivesDecals = false;
   ioWorld.AddRenderable(projEnt, rend);
 }
 

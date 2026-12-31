@@ -10,10 +10,7 @@
 namespace Hal
 {
 
-namespace
-{
-
-Vec4 LookDirToQuat( const Vec3 & iDir )
+Vec4 HalProjectileSystem::FlightRotation( const Vec3 & iDir )
 {
   const float len = glm::length(iDir);
   if ( len < 1e-5f )
@@ -29,8 +26,6 @@ Vec4 LookDirToQuat( const Vec3 & iDir )
   const glm::quat q = glm::normalize(glm::quat_cast(m));
   return Vec4(q.x, q.y, q.z, q.w);
 }
-
-} // namespace
 
 // ----------------------------------------------------------------------------
 // FixedTick
@@ -187,7 +182,7 @@ void HalProjectileSystem::FixedTick( float iFixedDt,
       }
 
       tr->_LocalPos = pos;
-      tr->_LocalRot = LookDirToQuat(proj->_Velocity);
+      tr->_LocalRot = FlightRotation(proj->_Velocity);
       ioWorld.MarkTransformDirty(ent);
 
       if ( ioFeedback && ( proj->_WeaponId == HalWeaponId::RocketLauncher ) )

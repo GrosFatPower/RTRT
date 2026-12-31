@@ -59,6 +59,7 @@ public:
   }
   RTRT::Core::EntityHandle GetDualPistolLeftAnimator() const noexcept { return _DualLeftInstance._AnimatorEntity; }
   RTRT::Core::EntityHandle GetMinigunBarrelsEntity() const noexcept { return _MinigunBarrelsEntity; }
+  RTRT::Core::EntityHandle GetLoadedRocket() const noexcept { return _LoadedRocket; }
 
 private:
   RTRT::Core::EntityHandle SpawnProxyPart( RTRT::World::EntityWorld & ioWorld,
@@ -96,6 +97,8 @@ private:
     RTRT::Core::AnimClipHandle _Shoot;
     RTRT::Core::AnimClipHandle _Pump;
   };
+
+  RTRT::Core::EntityHandle _LoadedRocket;
 
   std::array<RTRT::Core::EntityHandle, static_cast<size_t>(HalWeaponId::Count)>  _WeaponEntities;
   std::array<RTRT::Assets::ModelPrefab, static_cast<size_t>(HalWeaponId::Count)> _WeaponPrefabs;

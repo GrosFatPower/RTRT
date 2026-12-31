@@ -30,6 +30,7 @@ struct HalSfxEvent
   bool        _Is3D     = false;
   float       _Volume   = 1.0f;
   float       _Pitch    = 1.0f;
+  float       _DurationSec = 0.0f; // Optional playback duration for timed 2D effects
 };
 
 struct HalVfxEvent
@@ -108,9 +109,9 @@ struct HalCombatFeedbackBuffer
     _LastPickupToast.clear();
   }
 
-  void PushSfx2D( const std::string & iId, float iVolume = 1.0f, float iPitch = 1.0f )
+  void PushSfx2D( const std::string & iId, float iVolume = 1.0f, float iPitch = 1.0f, float iDurationSec = 0.0f )
   {
-    _Sfx.push_back(HalSfxEvent{ iId, Vec3(0.0f), false, iVolume, iPitch });
+    _Sfx.push_back(HalSfxEvent{ iId, Vec3(0.0f), false, iVolume, iPitch, iDurationSec });
   }
 
   void PushSfx3D( const std::string & iId, const Vec3 & iPos, float iVolume = 1.0f, float iPitch = 1.0f )

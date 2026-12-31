@@ -79,6 +79,7 @@ void HalViewWeaponRig::EnsureCreated( RTRT::World::EntityWorld & ioWorld,
   _LastActiveWeapon     = HalWeaponId::Count;
   _LastFireCooldown     = 0.0f;
   _MinigunBarrelsEntity = RTRT::Core::EntityHandle::Invalid();
+  _LoadedRocket = RTRT::Core::EntityHandle::Invalid();
 
   auto setupGlbWeapon = [&]( HalWeaponId iId,
                              const char * iName,
@@ -216,6 +217,16 @@ void HalViewWeaponRig::EnsureCreated( RTRT::World::EntityWorld & ioWorld,
     clips._Walk  = prefab.FindClip("MC_RPG7_walk_fwd_loop");
     clips._Draw  = prefab.FindClip("MC_RPG7_show");
     clips._Shoot = prefab.FindClip("MC_RPG7_shoot");
+    for ( auto ent : _WeaponInstances[idx]._NodeEntities )
+    {
+      const auto * rend = ioWorld.GetRenderable(ent);
+      const auto * mat = rend ? ioAssets.GetMaterial(rend->_Material) : nullptr;
+      if ( mat && mat->_Name == "rockets" )
+      {
+        _LoadedRocket = ent;
+        break;
+      }
+    }
     SetClip(_WeaponInstances[idx]._AnimatorEntity,
             clips._Idle, true, 1.0f, false, true, ioWorld, &ioAssets);
   }
@@ -248,6 +259,7 @@ void HalViewWeaponRig::Clear( RTRT::World::EntityWorld & ioWorld )
   _DualLeftInstance     = RTRT::Assets::ModelInstance{};
   _DualLeftVisible      = false;
   _MinigunBarrelsEntity = RTRT::Core::EntityHandle::Invalid();
+  _LoadedRocket = RTRT::Core::EntityHandle::Invalid();
   _LastActiveWeapon     = HalWeaponId::Count;
   _LastFireCooldown     = 0.0f;
   _Created              = false;
@@ -517,6 +529,20 @@ void HalViewWeaponRig::Update( float iDeltaTime,
               if ( anim->_Clip != want )
                 anim->CrossfadeTo(want, 0.12f, true, 1.0f);
               anim->_Playing = true;
+            }
+          }
+
+          // The authored missile flies out and blends back. Only the gameplay
+          // projectile should be visible until the next round is seated.
+          if ( auto * round = ioWorld.GetRenderable(_LoadedRocket) )
+          {
+            const bool firing = anim->_Clip == clips._Shoot ||
+                                ( anim->IsCrossfading() && anim->_PrevClip == clips._Shoot );
+            const bool showRound = !firing;
+            if ( round->_Visible != showRound )
+            {
+              round->_Visible = showRound;
+              ioWorld.MarkRenderableDirty(_LoadedRocket);
             }
           }
         }

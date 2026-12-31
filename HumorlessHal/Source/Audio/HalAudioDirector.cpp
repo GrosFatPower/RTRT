@@ -161,7 +161,17 @@ void HalAudioDirector::PlaySfxEvent( RTRT::AudioEngine & ioAudio, const HalSfxEv
   if ( iEvent._Is3D )
     PlaySfx3D(ioAudio, iEvent._SoundId, iEvent._WorldPos, iEvent._Volume, iEvent._Pitch);
   else
-    PlaySfx2D(ioAudio, iEvent._SoundId, iEvent._Volume, iEvent._Pitch);
+  {
+    if ( iEvent._SoundId == "sfx_minigun_spinup" )
+      ioAudio.StopSound("sfx_minigun_spindown");
+    else if ( iEvent._SoundId == "sfx_minigun_spindown" )
+      ioAudio.StopSound("sfx_minigun_spinup");
+
+    float pitch = iEvent._Pitch;
+    if ( iEvent._DurationSec > 0.0f )
+      pitch = ioAudio.GetSoundDuration(iEvent._SoundId) / iEvent._DurationSec;
+    PlaySfx2D(ioAudio, iEvent._SoundId, iEvent._Volume, pitch);
+  }
 }
 
 void HalAudioDirector::PlaySfx2D( RTRT::AudioEngine & ioAudio,

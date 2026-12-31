@@ -31,13 +31,15 @@ struct HalWeaponInput
 // ----------------------------------------------------------------------------
 // HalWeaponSystem
 // Direct-reserve arsenal manager (zero magazine reloads, 0.18 s switch).
-// Executes hitscan shots immediately and spawns proxy entities for projectiles.
+// Executes hitscan shots immediately and spawns projectile entities.
 // ----------------------------------------------------------------------------
 class HalWeaponSystem
 {
 public:
   HalWeaponSystem() = default;
   ~HalWeaponSystem() = default;
+
+  void PrepareRocketVisual( const RTRT::World::RenderableComponent * iRound, RTRT::Assets::Registry & ioAssets );
 
   void GrantAllWeaponsAndAmmo( HalWeaponInventoryComponent & ioInv,
                                const HalCombatDatabase & iDb ) const;
@@ -76,6 +78,8 @@ private:
   uint32_t NextSpreadSeed() noexcept;
 
   uint32_t _SpreadRng = 0x51A7C0DEu;
+  RTRT::Core::MeshHandle     _RocketMesh;
+  RTRT::Core::MaterialHandle _RocketMaterial;
 };
 
 } // namespace Hal

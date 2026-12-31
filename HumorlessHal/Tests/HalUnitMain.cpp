@@ -1171,6 +1171,24 @@ bool TestAudioDirectorAndSoundBank()
   fb.ClearFrameEvents();
   wepSys.FixedTick(kFixedDt, release, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
   ok &= Check(hasSfx("sfx_minigun_spindown"), "Minigun emits sfx_minigun_spindown on release");
+  for ( const auto & event : fb._Sfx )
+    director.PlaySfxEvent(audio, event);
+  audio.Update(kFixedDt);
+  for ( int i = 1; i < 35; ++i )
+  {
+    wepSys.FixedTick(kFixedDt, release, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+    audio.Update(kFixedDt);
+  }
+  ok &= Check(inv._MinigunSpinup == 0.0f && std::abs(inv._BarrelSpinSpeed - 0.49f) < 0.01f,
+              "Barrels coast at half speed after firing readiness resets");
+  for ( int i = 35; i < 69; ++i )
+  {
+    ok &= Check(audio.IsSoundPlaying("sfx_minigun_spindown"), "Spin-down sound lasts throughout the coast");
+    wepSys.FixedTick(kFixedDt, release, combatDb, dmgSys, player, eye, fwd, right, up, world, assets, physics, &fb);
+    audio.Update(kFixedDt);
+  }
+  ok &= Check(inv._BarrelSpinSpeed == 0.0f && !audio.IsSoundPlaying("sfx_minigun_spindown"),
+              "Barrels and spin-down sound stop together after 1.14 seconds");
 
   // Dry-fire when firing Rocket Launcher with 0 rockets
   inv._ActiveWeapon  = Hal::HalWeaponId::RocketLauncher;
@@ -1577,6 +1595,48 @@ bool TestM6ProductionAssetsIntegration()
         }
       }
     }
+    Hal::HalCombatDatabase db;
+    db.LoadWeaponsJson(Hal::ResolveHalPath("Config/Weapons.json"));
+    Hal::HalWeaponSystem weapons;
+    weapons.PrepareRocketVisual(world.GetRenderable(rig.GetLoadedRocket()), assets);
+    const auto shooter = world.CreateEntity("RocketTestPlayer");
+    auto & inventory = world.AddComponent<Hal::HalWeaponInventoryComponent>(shooter);
+    weapons.GrantAllWeaponsAndAmmo(inventory, db);
+    inventory._ActiveWeapon = inventory._PendingWeapon = Hal::HalWeaponId::RocketLauncher;
+    RTRT::Physics::PhysicsWorld physics;
+    physics.Initialize(Vec3(0, -22, 0));
+    Hal::HalWeaponInput fire;
+    fire._FireHeld = fire._FirePressed = true;
+    weapons.FixedTick(kFixedDt, fire, db, Hal::HalDamageSystem{}, shooter, Vec3(0, 2, 0),
+                      Vec3(1, 0, 0), Vec3(0, 0, 1), Vec3(0, 1, 0), world, assets, physics, nullptr);
+    world.UpdateTransformHierarchy();
+    const auto * projectiles = world.TryGetPool<Hal::HalProjectileComponent>();
+    ok &= Check(projectiles && projectiles->Size() == 1, "Rocket launcher fires one round");
+    if ( projectiles && !projectiles->Empty() )
+    {
+      const auto round = projectiles->Handles().front();
+      const auto * rend = world.GetRenderable(round);
+      const auto * mesh = rend ? assets.GetMesh(rend->_Mesh) : nullptr;
+      const auto * mat = rend ? assets.GetMaterial(rend->_Material) : nullptr;
+      ok &= Check(mat && mat->_Name == "rockets" && mesh && !mesh->HasSkinning() && mesh->_Vertices.size() > 100,
+                  "Fired round uses the textured launcher rocket without a skeleton");
+      const Vec3 nose = Vec3(world.GetTransform(round)->_WorldMatrix * Vec4(0, 0, -1, 0));
+      ok &= Check(nose.x > 0.99f, "Rocket points along the firing direction at spawn");
+      const auto * loaded = world.GetRenderable(rig.GetLoadedRocket());
+      ok &= Check(loaded && loaded->_Visible && round != rig.GetLoadedRocket(), "Loaded round and projectile are separate entities");
+      for ( int frame = 0; frame < 45 && loaded; ++frame )
+      {
+        rig.Update(kFixedDt, true, inventory, Vec3(0, 2, 0), Vec3(1, 0, 0), Vec3(0, 0, 1),
+                   Vec3(0, 1, 0), 0.0f, true, world, assets);
+        world.UpdateAnimations(kFixedDt, assets);
+        if ( frame < 35 )
+          ok &= Check(!loaded->_Visible && rend && rend->_Visible, "Only the independent projectile shows during firing and blend-out");
+        inventory._FireCooldown = std::max(0.0f, inventory._FireCooldown - kFixedDt);
+      }
+      ok &= Check(loaded && loaded->_Visible, "Next round appears at the muzzle after blend-out");
+      world.DestroyEntity(round);
+    }
+    world.DestroyEntity(shooter);
     rig.Clear(world);
   }
 

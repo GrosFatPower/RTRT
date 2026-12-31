@@ -534,6 +534,7 @@ void HumorlessHalApp::SyncPhysicsAndSpawnPlayer()
     _WeaponSys.GrantWeaponWithAmmo(inv, HalWeaponId::RocketLauncher, 30, _CombatDb);
 
   _ViewWeapons.EnsureCreated(_World, _Assets);
+  _WeaponSys.PrepareRocketVisual(_World.GetRenderable(_ViewWeapons.GetLoadedRocket()), _Assets);
 }
 
 void HumorlessHalApp::RespawnAtDefaultSpawn()
