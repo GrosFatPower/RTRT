@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
+#include <span>
 
 namespace Hal
 {
@@ -27,7 +29,7 @@ struct PieceSpec
 {
   const char * _Prefix;
   Piece * _Output;
-  std::initializer_list<const char *> _Companions = {};
+  std::span<const char * const> _Companions = {};
 };
 
 // Keep related parts in sheet space until the entire assembly can be centered and scaled.
@@ -169,6 +171,9 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
   _Inventory._UnlockedMask = WeaponBit(HalWeaponId::Pistol);
   _Inventory._Ammo[static_cast<size_t>(HalAmmoPool::Rockets)] = 0;
   Piece tile, slab, pillar, beam, wall, tower, portal, statue, cliff;
+  static constexpr const char * statueParts[] = {
+    "pilono_estatua_01_", "pilono_estatua_02_", "pilono_estatua_06_", "pilono_estatua_07_", "pilono_estatua_09_"
+  };
   if ( !LoadSheet("Colonnade/Colonnade_Floor.glb", ioAssets, {
          { "Plane_Floor", &tile }, { "DesertTemple_Platform_01", &slab },
          { "DesertTemple_Fortress_Portal_04_Pillar", &pillar }, { "DesertTemple_RailBlock_01", &beam } }) ||
@@ -176,8 +181,7 @@ bool HalColonnade::Build( World::EntityWorld & ioWorld, Assets::Registry & ioAss
          { "DesertTemple_Wall_Tall_01", &wall }, { "DesertTemple_Wall_Tall_02", &tower } }) ||
        !LoadSheet("Colonnade/Colonnade_Gates.glb", ioAssets, { { "DesertTemple_Portal_02", &portal } }) ||
        !LoadSheet("Temple/Temple_PharaohStatues.glb", ioAssets, {
-         { "pilono_estatua_00_", &statue, { "pilono_estatua_01_", "pilono_estatua_02_", "pilono_estatua_06_",
-                                           "pilono_estatua_07_", "pilono_estatua_09_" } } }) ||
+         { "pilono_estatua_00_", &statue, statueParts } }) ||
        !LoadSheet("Desert/Desert_Cliff.glb", ioAssets, { { "Des_Cliff_low", &cliff } }) )
     return false;
 
