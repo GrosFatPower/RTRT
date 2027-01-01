@@ -268,6 +268,7 @@ struct HalEnemyComponent
   bool                     _ChainDetonated  = false;
   bool                     _DropSpawned     = false;
   RTRT::Core::EntityHandle _AnimatorEntity;
+  uint8_t                  _VisualLevel    = 0u;
   HalEnemyState            _AnimState       = HalEnemyState::SpawnIn;
   float                    _AttackAnimTimer = 0.0f;
 };

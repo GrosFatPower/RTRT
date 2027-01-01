@@ -180,6 +180,7 @@ struct AnimatorComponent
   // Internal LOD accumulator
   uint32_t                        _LastPoseEvalFrame = 0u;
   uint8_t                         _LastEvalPeriod    = 1u;
+  uint8_t                         _MinPoseEvalPeriod = 1u; // Runtime visual LOD limit (1, 2 or 4 frames)
   bool                            _LastInFrustum     = true;
 
   bool IsCrossfading() const noexcept

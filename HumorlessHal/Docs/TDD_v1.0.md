@@ -433,6 +433,72 @@ A separate problem appears when looking away from the crowd. Projected decal cos
 4. **Recover average GPU headroom.** Clip decal box edges against the near plane before computing conservative screen bounds. Check camera-inside cases and compare edge coverage. If bandwidth remains limiting, test packing the four RGBA16F G-buffer attachments on Low/Medium, starting with albedo/metalness. Retain precision for depth, velocity and temporal consumers. Keep the existing Windows Ultra path as the visual reference.
 5. **Validate and qualify.** Repeat 60-second baseline/change pairs in both orders. Keep the 100-enemy gate and report 250 separately. For candidates passing 200, repeat native 1080p for 900 seconds and report per-minute p99, overall p99, missed frames and worst frame. Run a separate scaled test for any macOS fallback and compare the Colonnade in motion. Recheck Windows Vulkan Ultra and M1/M2-class hardware before closing qualification.
 
+#### M6.1b.6 Enemy geometry LOD and GPU skinning
+
+**Scope.** Low and Medium use simplified enemy meshes, less frequent pose evaluation and near-first G-buffer draws. High and Ultra use the original meshes, animation schedule and draw ordering. Selecting a quality preset during combat restores the base mesh and original pose schedule on the next visual update. No changes to GI, reflections, denoising, AA, render size or the Windows Ultra default.
+
+**Selection and reuse.** When preloading the enemy prefabs, Hal collects eligible mesh handles. The first Low/Medium update generates two shared QEM levels per source mesh using RTRT's mesh simplifier. Targets are 45% and 18% of the original triangle count. Existing error limits, UV seam penalties and normal checks can stop simplification early. Meshes retain their skeleton and four-weight skinning. The registry caches the chain. Spawning more actors and changing levels reuse the same meshes. Generation is synchronous, so first use after switching from a quality preset can cause a loading hitch outside the steady-state measurement.
+
+For each enemy, approximate screen size by dividing the larger of radius and half-height by eye distance times the tangent of half the horizontal FOV. Use one level across the actor's eligible parts. Hysteresis prevents oscillation at the two boundaries.
+
+| Level | Enter as size decreases | Return to finer level | Triangle target | Minimum pose interval |
+|---|---:|---:|---:|---:|
+| Near | Default | — | 100% | 1 frame |
+| Middle | Below 18% | At least 22% | 45% | 2 frames |
+| Far | Below 7.2% | At least 8.8% | 18% | 4 frames |
+
+Existing animation distance and frustum rules can extend the pose interval. The animator continues advancing clip time, completion and events. Staggered pose evaluation lets the GPU reuse the previous skinned output between updates. A level transition requests a fresh pose. Even when the previous vertex allocation is large enough, a changed mesh must populate its own vertex layout before reuse. These changes leave physics, hitboxes, AI, gameplay timing and the first-person rig independent of enemy detail. The optional G-buffer sort uses transformed mesh-center distance and preserves ties. Transparent forward rendering retains back-to-front order.
+
+**Visual verification.** In a temporary Metal capture build, two fixed-step replays used the same eight camera poses in Crucible. A first pass revealed bright patches where the Overload Zealot's trousers overlapped the body. The final `minLodTriangles` threshold in `Config/Enemies.json` keeps the smaller Zealot parts intact below 2,000 triangles, while the body still simplifies. Other enemies default to 128 triangles per part. The corrected sample retained the red trousers. Distant texture and silhouette detail still varies. Static samples cannot establish temporal smoothness at the LOD boundaries.
+
+Over frames 51–751 of this replay, both paths reached 138 kills. Mean visible triangles before depth rejection fell from 725,722 to 256,223 (65%), skinned vertices from 510,180 to 139,237 (73%), and GPU skinning jobs from 156 to 94 (40%). Counts include the entire scene. The capture build was excluded from timing.
+
+**M4 measurements.** ARM64 shipping Release, native Metal, offline shaders, 1920×1080 internal and output, VSync and AA off. Use the M6.1b.4 timed command with `--preset medium` or `--preset low`. Each 60-second run maintained 200 live enemies and recorded 308 kills. Use the two baseline runs to gauge variability. Pass timings are approximate GPU means across all measured frames. The [complete results](../../BenchmarkResults/HumorlessHal_M6.1b.6_M4.json) include the intermediate builds and run order.
+
+| 60-second run | Frames | p50 ms | p95 ms | p99 ms | G-buffer ms | Skinning ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous Medium | 4,944 | 11.79 | 18.57 | 20.26 | 3.08 | 0.83 |
+| Initial Medium LOD only | 5,322 | 11.19 | 15.38 | 16.75 | 2.52 | 0.39 |
+| Initial Medium with sorting | 5,387 | 11.05 | 14.64 | 16.22 | 2.31 | 0.40 |
+| Initial Medium with sorting, repeat | 5,250 | 11.38 | 15.11 | 16.43 | 2.38 | 0.40 |
+| Previous Medium repeat | 4,621 | 12.97 | 20.23 | 22.25 | 3.31 | 0.86 |
+| Initial Low | 5,741 | 10.24 | 13.48 | 14.54 | 2.60 | 0.42 |
+| Final Medium | 5,406 | 10.99 | 14.63 | 15.98 | 2.31 | 0.39 |
+| Final Low | 5,997 | 9.53 | 12.99 | 14.13 | 2.50 | 0.41 |
+
+**Sustained qualification remains open.** Final Medium completed 900.016 seconds with 61,247 measured intervals and 1,877 kills. The game averaged 68.05 FPS. p50 was 14.58 ms, p95 was 19.39 ms and p99 was **21.36 ms**. Compared with M6.1b.4, p99 improved by 13.3%, leaving 4.69 ms to recover. The earlier reference was a separate run. Performance varied even across identical one-minute workloads. No clock or temperature measurements were collected. Low has only a short-run result on this build.
+
+| Minute | Live | Frames | Cumulative kills | Previous p99 ms | Final p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 200 | 4,865 | 308 | 20.06 | 18.29 |
+| 2 | 200 | 4,097 | 447 | 21.02 | 19.27 |
+| 3 | 200 | 4,234 | 582 | 21.72 | 19.52 |
+| 4 | 200 | 4,289 | 720 | 21.04 | 19.04 |
+| 5 | 200 | 4,003 | 722 | 22.65 | 20.08 |
+| 6 | 200 | 4,056 | 971 | 23.75 | 22.18 |
+| 7 | 200 | 3,866 | 972 | 23.31 | 20.83 |
+| 8 | 200 | 3,920 | 1,097 | 24.53 | 21.63 |
+| 9 | 200 | 4,472 | 1,211 | 24.90 | 21.39 |
+| 10 | 200 | 4,014 | 1,351 | 23.87 | 20.94 |
+| 11 | 200 | 3,806 | 1,354 | 25.87 | 21.44 |
+| 12 | 200 | 4,040 | 1,495 | 25.23 | 21.73 |
+| 13 | 200 | 4,150 | 1,738 | 26.60 | 22.96 |
+| 14 | 200 | 3,969 | 1,874 | 24.83 | 21.13 |
+| 15 | 200 | 3,466 | 1,877 | 24.71 | 21.74 |
+
+| GPU pass mean per measured frame | Previous ms | Final ms |
+|---|---:|---:|
+| G-buffer | 4.00 | 3.25 |
+| GPU skinning | 1.14 | 0.60 |
+| Decals | 2.27 | 2.38 |
+| RT shadows | 1.90 | 2.15 |
+| Lighting | 2.82 | 3.11 |
+| Billboards | 0.25 | 0.27 |
+
+Keep Medium on M4 pending a full Low comparison. Repeat the M6.1b.5 frame-level profiling on the new build before prioritizing the remaining GPU passes. Measure billboard coverage in explosions and clip decal bounds near the camera. Use the same 900-second workload to qualify each candidate. Keep optional MetalFX evaluation separate from native rendering.
+
+**Validation.** All 19 Hal unit tests and seven targeted RenderRegression tests passed on M4. Coverage includes geometry selection and hysteresis, pose reuse, mesh changes in a recycled vertex allocation, quality restoration, deferred rendering, hybrid RT and offline shader startup. A five-second M4 Ultra smoke test with AA explicitly off retained hardware RT shadows, two GI samples, reflections and denoising. Windows Vulkan Ultra still requires hardware validation.
+
 **Verification**
 
 - Launch packaged builds without a live shader compiler on Windows Vulkan and Apple Silicon Metal. Cover non-NVIDIA hardware, an M1/M2-class Mac and a hardware-accelerated RT Mac where available. Record untested devices explicitly.

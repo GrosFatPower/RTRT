@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace Hal
@@ -34,6 +35,9 @@ public:
 
   void ResetCaches() noexcept;
   void PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::Registry & ioAssets );
+
+  void UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ioAssets,
+                        const Vec3 & iViewerPos, float iHorizontalFovDeg, bool iEnabled );
 
   RTRT::Core::EntityHandle SpawnEnemy( HalEnemyArchetype iArchetype,
                                        const Vec3 & iFeetPos,
@@ -61,6 +65,7 @@ public:
                   HalCombatFeedbackBuffer * ioFeedback );
 
 private:
+  void SetVisualLevel( RTRT::World::EntityWorld & ioWorld, RTRT::Core::EntityHandle iEntity, uint8_t iLevel ) const;
   void SyncEnemyAnimation( HalEnemyComponent & ioEnemy,
                            const RTRT::Assets::ModelPrefab & iPrefab,
                            RTRT::World::EntityWorld & ioWorld ) const;
@@ -82,6 +87,8 @@ private:
   std::array<RTRT::Core::MeshHandle, static_cast<size_t>(HalEnemyArchetype::Count)>     _CachedMeshes;
   std::array<RTRT::Core::MaterialHandle, static_cast<size_t>(HalEnemyArchetype::Count)> _CachedMaterials;
   std::array<RTRT::Assets::ModelPrefab, static_cast<size_t>(HalEnemyArchetype::Count)>  _CachedPrefabs;
+  std::vector<RTRT::Core::MeshHandle> _PendingLodMeshes;
+  std::unordered_map<uint64_t, std::vector<RTRT::Core::MeshHandle>> _VisualMeshes;
   bool                       _AssetsReady = false;
   RTRT::Core::MeshHandle     _DropMesh;
   RTRT::Core::MaterialHandle _DropMaterial;

@@ -2,6 +2,7 @@
 #include "Core/HalWorld.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
+#include <RTRT/Assets/MeshSimplifier.h>
 #include <RTRT/Physics/PhysicsComponents.h>
 
 #include <glm/gtc/quaternion.hpp>
@@ -46,6 +47,8 @@ void HalEnemySystem::ResetCaches() noexcept
   for ( auto & m : _CachedMeshes )        m = RTRT::Core::MeshHandle::Invalid();
   for ( auto & m : _CachedMaterials )     m = RTRT::Core::MaterialHandle::Invalid();
   for ( auto & p : _CachedPrefabs )       p = RTRT::Assets::ModelPrefab{};
+  _PendingLodMeshes.clear();
+  _VisualMeshes.clear();
   _AssetsReady = false;
   _DropMesh = RTRT::Core::MeshHandle::Invalid();
   _DropMaterial = RTRT::Core::MaterialHandle::Invalid();
@@ -64,6 +67,13 @@ void HalEnemySystem::PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::
     const HalEnemyDef & def = iDb.GetEnemy(static_cast<HalEnemyArchetype>(i));
     if ( !def._ModelPath.empty() )
       RTRT::Assets::Loader::LoadModelPrefab(ResolveHalPath(def._ModelPath), ioAssets, _CachedPrefabs[i]);
+    for ( const auto & node : _CachedPrefabs[i]._Nodes )
+      for ( const auto & prim : node._Prims )
+      {
+        const auto * mesh = ioAssets.GetMesh(prim._Mesh);
+        if ( mesh && mesh->TriangleCount() >= def._MinLodTriangles )
+          _PendingLodMeshes.push_back(prim._Mesh);
+      }
     if ( !_CachedPrefabs[i].IsValid() )
     {
       _CachedMeshes[i] = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, def._Size);
@@ -77,6 +87,96 @@ void HalEnemySystem::PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::
   _DropMesh = RTRT::Assets::GreyboxPrimitives::GetOrCreateBox(ioAssets, Vec3(0.45f, 0.45f, 0.45f));
   _DropMaterial = RTRT::Assets::GreyboxPrimitives::GetOrCreateMetricGridMaterial(ioAssets, Vec3(0.18f, 0.92f, 0.48f), 0.25f, 1.0f);
   _AssetsReady = true;
+}
+
+// ----------------------------------------------------------------------------
+// Shared enemy geometry and pose LOD
+// ----------------------------------------------------------------------------
+void HalEnemySystem::SetVisualLevel( RTRT::World::EntityWorld & ioWorld,
+                                     RTRT::Core::EntityHandle iEntity, uint8_t iLevel ) const
+{
+  if ( const auto * rend = ioWorld.GetRenderable(iEntity) )
+  {
+    auto it = _VisualMeshes.find(rend->_Mesh.ToU64());
+    if ( it != _VisualMeshes.end() )
+    {
+      auto * lod = ioWorld.GetComponent<RTRT::World::LodGroupComponent>(iEntity);
+      if ( !lod )
+      {
+        lod = &ioWorld.AddComponent<RTRT::World::LodGroupComponent>(iEntity);
+        lod->_LevelCount = static_cast<uint32_t>(it->second.size());
+        std::copy(it->second.begin(), it->second.end(), lod->_Meshes);
+      }
+      lod->_ForcedLevel = iLevel;
+    }
+  }
+
+  const auto * tr = ioWorld.GetTransform(iEntity);
+  if ( !tr )
+    return;
+  auto child = tr->_FirstChild;
+  while ( child.IsValid() )
+  {
+    const auto * childTr = ioWorld.GetTransform(child);
+    if ( !childTr )
+      break;
+    SetVisualLevel(ioWorld, child, iLevel);
+    child = childTr->_NextSibling;
+  }
+}
+
+void HalEnemySystem::UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ioAssets,
+                                      const Vec3 & iViewerPos, float iHorizontalFovDeg, bool iEnabled )
+{
+  // Build once before the first scene upload, including prefab parts yet to spawn.
+  if ( iEnabled && !_PendingLodMeshes.empty() )
+  {
+    for ( const auto mesh : _PendingLodMeshes )
+    {
+      if ( _VisualMeshes.contains(mesh.ToU64()) )
+        continue;
+      auto chain = RTRT::Assets::MeshSimplifier::GenerateLodChain(ioAssets, mesh, { 0.45f, 0.18f });
+      if ( chain.size() == 3u )
+        _VisualMeshes.emplace(mesh.ToU64(), std::move(chain));
+    }
+    _PendingLodMeshes.clear();
+  }
+
+  auto * enemies = ioWorld.TryGetPool<HalEnemyComponent>();
+  if ( !enemies || _VisualMeshes.empty() )
+    return;
+
+  // Estimate the larger hitbox dimension as a fraction of screen width.
+  // Select all parts together, with a 10% hysteresis band at each boundary.
+  const float focal = 1.0f / std::tan(glm::radians(std::clamp(iHorizontalFovDeg, 50.0f, 130.0f)) * 0.5f);
+  for ( size_t i = 0; i < enemies->Handles().size(); ++i )
+  {
+    const auto entity = enemies->Handles()[i];
+    auto & enemy = enemies->Data()[i];
+    const auto * tr = ioWorld.GetTransform(entity);
+    if ( !tr || !_CachedPrefabs[static_cast<size_t>(enemy._Archetype)].IsValid() )
+      continue;
+
+    uint8_t level = 0u;
+    if ( iEnabled )
+    {
+      const float distance = glm::length(tr->_LocalPos - iViewerPos);
+      const float size = focal * std::max(enemy._HalfHeight, enemy._Radius) / std::max(distance, 0.01f);
+      if ( size < 0.20f * ( enemy._VisualLevel > 0u ? 1.1f : 0.9f ) )
+        level = 1u;
+      if ( size < 0.08f * ( enemy._VisualLevel > 1u ? 1.1f : 0.9f ) )
+        level = 2u;
+    }
+    if ( level == enemy._VisualLevel )
+      continue;
+    enemy._VisualLevel = level;
+    SetVisualLevel(ioWorld, entity, level);
+    if ( auto * animator = ioWorld.GetAnimator(enemy._AnimatorEntity) )
+    {
+      animator->_MinPoseEvalPeriod = static_cast<uint8_t>(1u << level);
+      animator->_LastPoseEvalFrame = 0u;
+    }
+  }
 }
 
 void HalEnemySystem::SyncEnemyAnimation( HalEnemyComponent & ioEnemy,

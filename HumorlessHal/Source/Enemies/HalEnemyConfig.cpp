@@ -59,6 +59,7 @@ void HalEnemyDatabase::PopulateDefaults()
   {
     HalEnemyDef & e = _Enemies[static_cast<size_t>(HalEnemyArchetype::OverloadZealot)];
     e._Archetype = HalEnemyArchetype::OverloadZealot;
+    e._MinLodTriangles = 2000u; // Keep layered clothing and the emissive core intact.
     e._Id = "overload_zealot"; e._DisplayName = "Overload Zealot";
     e._Color = Vec3(1.00f, 0.32f, 0.08f); e._Size = Vec3(1.20f, 2.625f, 1.05f);
     e._Radius = 0.72f; e._MaxHealth = 40.0f; e._MoveSpeed = 11.6f; e._ChargeSpeed = 11.6f;
@@ -126,6 +127,7 @@ bool HalEnemyDatabase::LoadEnemiesJson( const std::string & iPath )
       e._Id                = ej.value("id", e._Id);
       e._DisplayName       = ej.value("displayName", e._DisplayName);
       e._ModelPath         = ej.value("modelPath", e._ModelPath);
+      e._MinLodTriangles   = ej.value("minLodTriangles", e._MinLodTriangles);
       e._ModelScale        = ej.value("modelScale", e._ModelScale);
       e._Color             = ReadVec3(ej, "color", e._Color);
       e._Size              = ReadVec3(ej, "size", e._Size);

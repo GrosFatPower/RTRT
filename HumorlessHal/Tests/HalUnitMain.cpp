@@ -914,6 +914,82 @@ bool TestFiringRangeWorldRoundTrip()
 }
 
 // ----------------------------------------------------------------------------
+// Enemy visual LOD and restoration on preset change
+// ----------------------------------------------------------------------------
+bool TestEnemyVisualLod()
+{
+  Hal::HalEnemyDatabase db;
+  if ( !db.LoadEnemiesJson(Hal::ResolveHalPath("Config/Enemies.json")) )
+    return false;
+  RTRT::Assets::Registry assets;
+  RTRT::World::EntityWorld world;
+  Hal::RegisterHalComponentPools(world);
+  RTRT::Physics::PhysicsWorld physics;
+  physics.Initialize(Vec3(0.0f, -9.81f, 0.0f));
+  Hal::HalEnemySystem system;
+  const auto root = system.SpawnEnemy(Hal::HalEnemyArchetype::JackalSwarmer, Vec3(0.0f), 1u, db, world, assets, physics);
+  system.SpawnEnemy(Hal::HalEnemyArchetype::OverloadZealot, Vec3(0.0f, 0.0f, -15.0f), 1u, db, world, assets, physics);
+  const uint32_t baseMeshCount = assets.MeshCount();
+  auto * enemy = world.GetComponent<Hal::HalEnemyComponent>(root);
+  if ( !Check(enemy != nullptr, "Spawned Jackal") )
+    return false;
+  auto * anim = world.GetAnimator(enemy->_AnimatorEntity);
+  if ( !Check(anim != nullptr, "Jackal has an animator") )
+    return false;
+  const Vec3 origin = world.GetTransform(root)->_LocalPos;
+  auto update = [&]( float iSize, bool iEnabled ) {
+    const Vec3 eye = origin + Vec3(0.0f, 0.0f, enemy->_HalfHeight / iSize);
+    system.UpdateVisualLod(world, assets, eye, 90.0f, iEnabled);
+    world.UpdateAnimationsLod(1.0f / 60.0f, assets, eye, nullptr);
+    world.UpdateTransformHierarchy();
+    world.UpdateLodGroups(eye);
+    world.UpdateSkinning(assets, false);
+  };
+  update(0.05f, false);
+  bool ok = Check(assets.MeshCount() == baseMeshCount && world.TryGetPool<RTRT::World::LodGroupComponent>()->Empty(),
+                  "Full detail starts without generated meshes or LOD groups");
+  update(0.05f, true);
+  auto * groups = world.TryGetPool<RTRT::World::LodGroupComponent>();
+  if ( !Check(!groups->Empty(), "Enemy has generated mesh levels") )
+    return false;
+  const uint32_t sharedMeshCount = assets.MeshCount();
+  uint32_t zealotGroups = 0u;
+  for ( const auto & group : groups->Data() )
+  {
+    const auto * base = assets.GetMesh(group._Meshes[0]);
+    const auto * farMesh = assets.GetMesh(group._Meshes[2]);
+    ok &= Check(group._ActiveLevel == 2u && base && farMesh && farMesh->TriangleCount() < base->TriangleCount()
+      && farMesh->HasSkinning() == base->HasSkinning(), "Far mesh reduces triangles and preserves skinning");
+    if ( base && base->_SourcePath.find("OverloadZealot.glb") != std::string::npos )
+    {
+      ++zealotGroups;
+      ok &= Check(base->TriangleCount() >= 2000u, "Keep small layered Zealot parts at full detail");
+    }
+  }
+  ok &= Check(zealotGroups > 0u, "Zealot body receives geometry LOD");
+  const float before = anim->_Time;
+  bool reused = false;
+  for ( int i = 0; i < 4; ++i )
+  {
+    update(0.08f, true);
+    reused |= world.GetLastAnimLodStats()._SkippedGpuSkinCount > 0u;
+  }
+  ok &= Check(reused && anim->_Time != before && anim->_LastEvalPeriod == 4u, "Reuse poses without stopping animation time");
+  ok &= Check(enemy->_VisualLevel == 2u, "Remain in far hysteresis band");
+  update(0.10f, true);
+  ok &= Check(enemy->_VisualLevel == 1u && anim->_LastEvalPeriod == 2u, "Intermediate pose rate");
+  update(0.25f, true);
+  ok &= Check(enemy->_VisualLevel == 0u && anim->_LastEvalPeriod == 1u, "Near detail restored");
+  update(0.05f, true);
+  update(0.05f, false);
+  for ( const auto & group : groups->Data() )
+    ok &= Check(group._ActiveLevel == 0u, "Quality preset restores the original mesh");
+  ok &= Check(anim->_LastEvalPeriod == 1u, "Quality preset restores standard animation cadence");
+  ok &= Check(assets.MeshCount() == sharedMeshCount, "LOD changes reuse the same meshes");
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
 // 10. All 5 Enemy Archetypes & Overload Zealot Chain-Explosion
 // ----------------------------------------------------------------------------
 bool TestEnemyArchetypesAndZealotChain()
@@ -1957,6 +2033,7 @@ int main( int iArgc, char ** iArgv )
   RunTest("unit_hal_weapons_hitscan_and_ammo_pools", TestWeaponsHitscanAndAmmoPools);
   RunTest("unit_hal_projectiles_splash_bounce_and_pierce", TestProjectilesSplashBounceAndPierce);
   RunTest("unit_hal_firing_range_world_round_trip", TestFiringRangeWorldRoundTrip);
+  RunTest("unit_hal_enemy_visual_lod", TestEnemyVisualLod);
   RunTest("unit_hal_enemy_archetypes_and_zealot_chain", TestEnemyArchetypesAndZealotChain);
   RunTest("unit_hal_wave_director_overlap_and_bait_ambush", TestWaveDirectorOverlapAndBaitAmbush);
   RunTest("unit_hal_crucible_arena_and_flow_field_bake", TestCrucibleArenaAndFlowFieldBake);

@@ -299,6 +299,19 @@ bool TestMeshSimplifierAndLodGroupHysteresis()
     if ( !CheckE3(capAtLod0 >= lod0VertCount, "GpuScene skinned vertex slice must grow for LOD2 -> LOD0") )
       return false;
 
+    // A throttled pose can reuse a slice only while the mesh layout is unchanged.
+    world.GetSkinInstance(enemy)->_SkipGpuSkinThisFrame = true;
+    world.UpdateLodGroups(Vec3(30.0f, 0.0f, 0.0f));
+    extractor.Extract(world, assets, pkt);
+    if ( !gpuScene.SyncFromFramePacket(pkt, assets, &world)
+      || !CheckE3(gpuScene.GetActiveSkinJobCount() == 1u, "LOD0 -> LOD2 must populate the new vertex layout") )
+      return false;
+    world.MarkRenderableDirty(enemy);
+    extractor.Extract(world, assets, pkt);
+    if ( !gpuScene.SyncFromFramePacket(pkt, assets, &world)
+      || !CheckE3(gpuScene.GetActiveSkinJobCount() == 0u, "Unchanged LOD2 should reuse the skinned slice") )
+      return false;
+
     gpuScene.Shutdown();
     device.Shutdown();
   }

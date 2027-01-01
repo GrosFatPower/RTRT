@@ -1071,6 +1071,10 @@ void DeferredPipeline::RecordFrame(
   std::vector<uint32_t> gbufferInstances;
   std::vector<uint32_t> transparentOrder;
   {
+    const bool nearFirst = iHybrid && iHybrid->_NearFirstGBuffer;
+    std::vector<float> distanceSq;
+    if ( nearFirst )
+      distanceSq.resize(cpuInstances.size());
     gbufferInstances.reserve(cpuInstances.size());
     std::vector<std::pair<float, uint32_t>> transparentDistIdx;
     for ( uint32_t idx = 0u; idx < static_cast<uint32_t>(cpuInstances.size()); ++idx )
@@ -1092,6 +1096,21 @@ void DeferredPipeline::RecordFrame(
       ++_LastVisibleInstanceCount;
 
       const bool isTransparent = ( ( inst._Flags & 4u ) != 0u );
+      float distSq = 0.0f;
+      if ( isTransparent || nearFirst )
+      {
+        Vec3 localCenter(0.0f);
+        if ( mhPtr )
+        {
+          const auto & mh = *mhPtr;
+          localCenter = 0.5f * (Vec3(mh._BoundsMin[0], mh._BoundsMin[1], mh._BoundsMin[2])
+                              + Vec3(mh._BoundsMax[0], mh._BoundsMax[1], mh._BoundsMax[2]));
+        }
+        const Vec3 toCam = Vec3(inst._WorldMatrix * Vec4(localCenter, 1.0f)) - iCamera._CameraPos;
+        distSq = glm::dot(toCam, toCam);
+        if ( nearFirst )
+          distanceSq[idx] = distSq;
+      }
       if ( !isTransparent )
       {
         gbufferInstances.push_back(idx);
@@ -1109,18 +1128,12 @@ void DeferredPipeline::RecordFrame(
           gbufferInstances.push_back(idx);
       }
 
-      Vec3 localCenter(0.0f);
-      if ( inst._MeshIndex < cpuHeaders.size() )
-      {
-        const GpuMeshHeader & mh = cpuHeaders[inst._MeshIndex];
-        localCenter = 0.5f * (Vec3(mh._BoundsMin[0], mh._BoundsMin[1], mh._BoundsMin[2])
-                            + Vec3(mh._BoundsMax[0], mh._BoundsMax[1], mh._BoundsMax[2]));
-      }
-      const Vec3 worldCenter = Vec3(inst._WorldMatrix * Vec4(localCenter, 1.0f));
-      const Vec3 toCam       = worldCenter - iCamera._CameraPos;
-      const float distSq     = glm::dot(toCam, toCam);
       transparentDistIdx.emplace_back(distSq, idx);
     }
+
+    if ( nearFirst )
+      std::stable_sort(gbufferInstances.begin(), gbufferInstances.end(),
+        [&]( uint32_t iA, uint32_t iB ) { return distanceSq[iA] < distanceSq[iB]; });
 
     std::sort(transparentDistIdx.begin(), transparentDistIdx.end(),
       []( const auto & iA, const auto & iB ) { return iA.first > iB.first; });

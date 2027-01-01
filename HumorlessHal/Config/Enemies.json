@@ -63,6 +63,7 @@
     {
       "id": "overload_zealot",
       "archetype": 2,
+      "minLodTriangles": 2000,
       "displayName": "Overload Zealot",
       "modelPath": "Assets/Characters/OverloadZealot.glb",
       "modelScale": 1.5,

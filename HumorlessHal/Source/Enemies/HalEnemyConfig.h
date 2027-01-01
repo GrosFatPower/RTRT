@@ -19,6 +19,7 @@ struct HalEnemyDef
   std::string       _Id;
   std::string       _DisplayName;
   std::string       _ModelPath;
+  uint32_t          _MinLodTriangles   = 128u;
   float             _ModelScale        = 1.5f;
   Vec3              _Color             = Vec3(0.92f, 0.90f, 0.84f);
   Vec3              _Size              = Vec3(0.75f, 1.05f, 1.15f);

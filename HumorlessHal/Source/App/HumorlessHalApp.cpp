@@ -1247,6 +1247,8 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     }
   }
 
+  const bool hordeLod = _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium;
+  _EnemySys.UpdateVisualLod(_World, _Assets, viewerPos, _Config._DefaultFovDeg, hordeLod);
   if ( playActive )
     _World.UpdateAnimationsLod(_LastDeltaTime, _Assets, viewerPos, _PrevViewProjValid ? &_PrevViewProj : nullptr);
   if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
@@ -2280,6 +2282,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   if ( _Graphics._Compute )
     hybrid._RtBackend = RTRT::Render::RayTraceBackend::ComputeBvh;
   hybrid._DisableReflections = !_Graphics._Reflections;
+  hybrid._NearFirstGBuffer = _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium;
   hybrid._RasterSunShadows = rasterSun;
   hybrid._InvalidateSunCache = _InvalidateSunCache || resetGiHistory;
   if ( rasterSun )

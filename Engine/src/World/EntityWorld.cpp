@@ -1062,6 +1062,7 @@ void EntityWorld::UpdateAnimationsLod( float iDeltaTime,
     else if ( distSq > dFullSq )
       evalPeriod = 2u; // 30 Hz
 
+    evalPeriod = std::max<uint32_t>(evalPeriod, animator._MinPoseEvalPeriod);
     animator._LastEvalPeriod = static_cast<uint8_t>(evalPeriod);
     animator._LastInFrustum  = inFrustum;
     if ( !inFrustum )

@@ -528,7 +528,9 @@ bool GpuScene::SyncFromFramePacket(
           }
         }
 
-        if ( !( hadExistingSlice && delta._SkipGpuSkinThisFrame ) )
+        // A smaller LOD can fit the old slice but has a different vertex layout.
+        const bool sameMesh = _CpuInstances[slot]._MeshIndex == meshIdx;
+        if ( !( hadExistingSlice && sameMesh && delta._SkipGpuSkinThisFrame ) )
         {
           const uint32_t boneOffset = static_cast<uint32_t>(_CpuBoneMatrices.size());
           _CpuBoneMatrices.insert(_CpuBoneMatrices.end(), skin->_JointMatrices.begin(), skin->_JointMatrices.end());
