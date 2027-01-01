@@ -32,13 +32,13 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   return o;
 }
 
-float3 DisplayColor( float2 uv )
+float3 SampleColor( float2 uv )
 {
   float2 halfPixel = 0.5f * gPush._FxaaTexelSize;
   float3 hdr = GetBindlessTexture(gPush._HdrTexIdx)
     .SampleLevel(GetBindlessSampler(gPush._SamplerIdx), clamp(uv, halfPixel, 1.0f - halfPixel), 0.0f).rgb;
 
-  if ( gPush._ToneMapping == 2u )
+  if ( gPush._ToneMapping == 2u || gPush._ToneMapping == 3u )
     return hdr;
 
   float3 exposed = hdr * gPush._Exposure;
@@ -48,23 +48,29 @@ float3 DisplayColor( float2 uv )
 
 float Luma( float3 color )
 {
-  return dot(color, float3(0.299f, 0.587f, 0.114f));
+  float y = dot(color, float3(0.299f, 0.587f, 0.114f));
+  if ( gPush._ToneMapping == 3u )
+  {
+    // Estimate display contrast cheaply and tone-map only the filtered result.
+    y = max(y * gPush._Exposure, 0.0f);
+    return y / (1.0f + y);
+  }
+  return y;
 }
 
-[shader("fragment")]
-float4 FSMain( VSOut iIn ) : SV_Target0
+float4 FilterColor( VSOut iIn )
 {
   float2 uv = iIn._Uv;
   float2 px = gPush._FxaaTexelSize;
-  float3 center = DisplayColor(uv);
+  float3 center = SampleColor(uv);
   if ( px.x == 0.0f || gPush._ToneMapping == 2u )
     return float4(center, 1.0f);
 
   // FXAA estimates the edge direction from diagonal luminance samples.
-  float nw = Luma(DisplayColor(uv - px));
-  float ne = Luma(DisplayColor(uv + float2(px.x, -px.y)));
-  float sw = Luma(DisplayColor(uv + float2(-px.x, px.y)));
-  float se = Luma(DisplayColor(uv + px));
+  float nw = Luma(SampleColor(uv - px));
+  float ne = Luma(SampleColor(uv + float2(px.x, -px.y)));
+  float sw = Luma(SampleColor(uv + float2(-px.x, px.y)));
+  float se = Luma(SampleColor(uv + px));
   float lo = min(Luma(center), min(min(nw, ne), min(sw, se)));
   float hi = max(Luma(center), max(max(nw, ne), max(sw, se)));
   if ( hi - lo < max(0.03125f, hi * 0.125f) )
@@ -73,8 +79,17 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float2 dir = float2(sw + se - nw - ne, nw + sw - ne - se);
   float reduce = max((nw + ne + sw + se) / 32.0f, 1.0f / 128.0f);
   dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -8.0f, 8.0f) * px;
-  float3 inner = 0.5f * (DisplayColor(uv - dir / 6.0f) + DisplayColor(uv + dir / 6.0f));
-  float3 wide = 0.5f * inner + 0.25f * (DisplayColor(uv - dir * 0.5f) + DisplayColor(uv + dir * 0.5f));
+  float3 inner = 0.5f * (SampleColor(uv - dir / 6.0f) + SampleColor(uv + dir / 6.0f));
+  float3 wide = 0.5f * inner + 0.25f * (SampleColor(uv - dir * 0.5f) + SampleColor(uv + dir * 0.5f));
   float luma = Luma(wide);
   return float4((luma < lo || luma > hi) ? inner : wide, 1.0f);
+}
+
+[shader("fragment")]
+float4 FSMain( VSOut iIn ) : SV_Target0
+{
+  float4 color = FilterColor(iIn);
+  if ( gPush._ToneMapping == 3u )
+    color.rgb = LinearToSrgb(ToneMapACES(color.rgb * gPush._Exposure));
+  return color;
 }

@@ -37,7 +37,7 @@ struct HybridGiReflParamsGpu
   uint64_t          _DiffuseGiOutAddr;
   uint64_t          _SpecularReflOutAddr;
   uint              _GiSamplesPerPixel;
-  uint              _Pad0;
+  uint              _DisableReflections;
   uint              _Pad1;
   uint              _Pad2;
 
@@ -247,7 +247,7 @@ void RunGiRefl<T : IRayTracer>( T iTracer, HybridGiReflParamsGpu iP, uint2 iPixe
   // and crossfades smoothly into pre-filtered rough IBL so semi-rough walls (rough >= 0.20) never show mirror ghosts.
   float3 reflRad     = float3(0.0f);
   float  specHitDist = 0.0f;
-  if ( rough < 0.18f )
+  if ( iP._DisableReflections == 0u && rough < 0.18f )
   {
     Ray reflRay;
     reflRay._Origin    = worldPos + N * normalBias;

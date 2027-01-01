@@ -2,6 +2,8 @@
 #define _Hal_HumorlessHalApp_
 
 #include "Audio/HalAudioDirector.h"
+#include "App/HalGraphics.h"
+#include <map>
 #include "Combat/HalCombatConfig.h"
 #include "Combat/HalCombatEvents.h"
 #include "Combat/HalDamageSystem.h"
@@ -65,7 +67,7 @@ public:
   void SetRebuildGym( bool iRebuild ) noexcept { _RebuildGym = iRebuild; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) noexcept { _SmokeFrameLimit = iMaxFrames; }
   void SetHordeBenchCount( uint32_t iCount ) noexcept { _HordeBenchCount = iCount; }
-  void SetGiSamples( uint32_t iCount ) noexcept { _GiSamples = iCount; }
+  void SetGraphics( const GraphicsOptions & iGraphics ) { _Graphics = iGraphics; }
 
   int  OnInit( RTRT::Framework::AppContext & ioContext ) override;
   void OnFixedUpdate( RTRT::Framework::AppContext & ioContext, float iFixedDt ) override;
@@ -133,7 +135,17 @@ private:
   bool                             _RtSceneReady = false;
   RTRT::Render::DeferredPipeline   _Deferred;
   RTRT::Render::DlssUpscaler       _Dlss;
-  enum class AntiAliasing { Off, FXAA, DLAA, DlssQuality };
+  void ApplyGraphics();
+  void DrawGraphicsSettings();
+  GraphicsOptions _Graphics;
+  GraphicsSettings _SavedGraphics;
+  Preset _EffectivePreset = Preset::Auto;
+  bool _Metal = false;
+  bool _NativeRt = false;
+  Resolution _LastRenderSize;
+  std::string _RayPath;
+  std::map<std::string, double> _PassTotals;
+  bool _MeasurePrevious = false;
   AntiAliasing _AntiAliasing = AntiAliasing::FXAA;
   RTRT::DlssMode _LastDlssMode = RTRT::DlssMode::Off;
   uint32_t _LastOutputWidth = 0u;

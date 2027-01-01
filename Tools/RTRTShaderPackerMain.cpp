@@ -51,8 +51,7 @@ int main( int argc, char ** argv )
     return 1;
   }
 
-  const auto manifest = RTRT::Gpu::ShaderPack::GetEngineShaderManifest(
-    includeHwRt && ( targetFormat == RTRT::Gpu::ShaderBinaryFormat::Spirv ));
+  const auto manifest = RTRT::Gpu::ShaderPack::GetEngineShaderManifest(includeHwRt);
 
   RTRT::Gpu::ShaderPack pack;
   size_t failures = 0u;

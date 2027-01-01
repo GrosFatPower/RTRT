@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <iostream>
 #include <utility>
 
 namespace RTRT::Render
@@ -164,7 +165,7 @@ struct alignas(16) HybridGiReflParamsGpu
   uint64_t _DiffuseGiOutAddr    = 0u;
   uint64_t _SpecularReflOutAddr = 0u;
   uint32_t _GiSamplesPerPixel   = 2u;
-  uint32_t _Pad0                = 0u;
+  uint32_t _DisableReflections  = 0u;
   uint32_t _Pad1                = 0u;
   uint32_t _Pad2                = 0u;
 };
@@ -457,8 +458,10 @@ bool DeferredPipeline::Initialize(
   {
     if ( !compileTransparentPipe(true, _TransparentHwPipe) )
     {
-      Shutdown();
-      return false;
+      std::cerr << "DeferredPipeline: native ray pipeline unavailable, using compute BVH. "
+                << ( oError ? *oError : "" ) << std::endl;
+      if ( oError )
+        oError->clear();
     }
   }
 
@@ -559,8 +562,10 @@ bool DeferredPipeline::Initialize(
     if ( !compileRtCompute("Shaders/Slang/Deferred/HybridRTShadows.slang", true, _RtShadowHwPipe)
       || !compileRtCompute("Shaders/Slang/Deferred/HybridRTReflectionsGI.slang", true, _RtGiReflHwPipe) )
     {
-      Shutdown();
-      return false;
+      std::cerr << "DeferredPipeline: native ray pipeline unavailable, using compute BVH. "
+                << ( oError ? *oError : "" ) << std::endl;
+      if ( oError )
+        oError->clear();
     }
   }
 
@@ -1032,7 +1037,7 @@ void DeferredPipeline::RecordFrame(
   const RayTraceBackend reqBackend = iHybrid ? iHybrid->_RtBackend : RayTraceBackend::Auto;
   const bool useHwRt = iAccel
     && ( reqBackend != RayTraceBackend::ComputeBvh )
-    && _RtShadowHwPipe.IsValid()
+    && HasHardwareRayPipelines()
     && iAccel->HasHwTlas();
 
   uint64_t bvhBufAddr = 0u;
@@ -1139,6 +1144,7 @@ void DeferredPipeline::RecordFrame(
       gp._BvhAddr            = bvhBufAddr;
       gp._DiffuseGiOutAddr    = _Device->GetBufferDeviceAddress(_DiffuseGiRawBuffer);
       gp._SpecularReflOutAddr = _Device->GetBufferDeviceAddress(_SpecularReflRawBuffer);
+      gp._DisableReflections  = iHybrid->_DisableReflections ? 1u : 0u;
       gp._GiSamplesPerPixel   = std::clamp(iHybrid->_GiSamplesPerPixel, 1u, 8u);
       _Device->UploadBuffer(giReflParamsBuf, &gp, sizeof(gp));
 
@@ -1165,6 +1171,8 @@ void DeferredPipeline::RecordFrame(
         });
 
       hybridFlags |= 2u;
+      if ( iHybrid->_DisableReflections )
+        hybridFlags |= 4u;
     }
 
     if ( wantDenoise )
@@ -1597,6 +1605,9 @@ void DeferredPipeline::RecordFrame(
       push._FxaaTexelSize = Vec2(1.0f / iWidth, 1.0f / iHeight);
     push._Exposure    = iCamera._Exposure;
     push._ToneMapping = ( _OutputFormat == Gpu::Format::RGBA32Float ) ? 2u : ( iCamera._ToneMapping ? 1u : 0u );
+
+    if ( fxaa && iCamera._FastFXAA && push._ToneMapping == 1u )
+      push._ToneMapping = 3u;
 
     ioGraph.AddGraphicsPass(
       "Deferred_PostProcess",

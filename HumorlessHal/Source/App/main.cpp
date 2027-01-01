@@ -20,10 +20,15 @@ void PrintUsage( const char * iExeName )
   std::cout << "Options:" << std::endl;
   std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
-  std::cout << "  --gi-samples <0..8>        GI samples per pixel (default 2, 0 for shadows only without RT reflections)" << std::endl;
+  std::cout << "  --preset auto|low|medium|high|ultra (Low currently has no shadows)\n"
+               "  --output-size WxH          Request a framebuffer size in physical pixels\n"
+               "  --render-size auto|native|WxH   Internal size (explicit DLAA/DLSS selects its own size)\n"
+               "  --aa auto|off|fxaa|dlaa|dlss\n"
+               "  --gi-samples <0..8>        Override preset (0 shadows only, 1 High, 2+ Ultra)\n"
+               "  --no-shadows --no-reflections --no-denoiser --compute-bvh   Diagnostic overrides\n";
   std::cout << "  --world <PATH>             Load a specific .world.json map" << std::endl;
   std::cout << "  --rebuild-gym              Regenerate and save the active Greybox map JSON" << std::endl;
-  std::cout << "  --smoke-frames <N>         Exit automatically after rendering N Vulkan frames" << std::endl;
+  std::cout << "  --smoke-frames <N>         Exit automatically after rendering N frames" << std::endl;
   std::cout << "  --help, -h                 Show this help message" << std::endl;
 }
 
@@ -41,7 +46,8 @@ int main( int iArgc, char ** iArgv )
   bool        rebuildGym  = false;
   uint32_t    smokeFrames = 0u;
   uint32_t    hordeBench  = 0u;
-  uint32_t    giSamples   = 2u;
+  Hal::GraphicsOptions graphics;
+  graphics._Settings = Hal::LoadGraphics(Hal::GraphicsPath());
 
   for ( int i = 1; i < iArgc; ++i )
   {
@@ -60,16 +66,16 @@ int main( int iArgc, char ** iArgv )
       hordeBench = static_cast<uint32_t>(std::max(1, std::atoi(iArgv[++i])));
       mapPreset  = "crucible";
     }
-    else if ( ( arg == "--gi-samples" ) && ( ( i + 1 ) < iArgc ) )
-    {
-      const std::string value = iArgv[++i];
-      if ( value.size() != 1 || value[0] < '0' || value[0] > '8' )
-      {
-        PrintUsage(iArgv[0]);
-        return 1;
-      }
-      giSamples = static_cast<uint32_t>(value[0] - '0');
-    }
+    else if ( arg == "--no-shadows" )
+      graphics._Shadows = false;
+    else if ( arg == "--no-reflections" )
+      graphics._Reflections = false;
+    else if ( arg == "--no-denoiser" )
+      graphics._Denoise = false;
+    else if ( arg == "--compute-bvh" )
+      graphics._Compute = true;
+    else if ( ( i + 1 < iArgc ) && Hal::ParseGraphicsOption(arg, iArgv[i + 1], graphics) )
+      ++i;
     else if ( ( arg == "--world" ) && ( ( i + 1 ) < iArgc ) )
     {
       worldPath = iArgv[++i];
@@ -116,6 +122,6 @@ int main( int iArgc, char ** iArgv )
   app.SetRebuildGym(rebuildGym);
   app.SetSmokeFrameLimit(smokeFrames);
   app.SetHordeBenchCount(hordeBench);
-  app.SetGiSamples(giSamples);
+  app.SetGraphics(graphics);
   return host.Run(app);
 }

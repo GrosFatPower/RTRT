@@ -54,6 +54,7 @@ struct DeferredCameraData
   float    _SkyRotationRadians = 0.0f;
   bool     _ShowLights         = false;
   bool     _FXAA               = false;
+  bool     _FastFXAA           = false;
 };
 
 struct DeferredHybridSettings
@@ -65,6 +66,7 @@ struct DeferredHybridSettings
   uint32_t        _FrameIndex            = 0u;
   uint32_t        _GiSamplesPerPixel     = 2u;
   bool            _ResetGiHistory        = false;
+  bool            _DisableReflections    = false;
 };
 
 // ----------------------------------------------------------------------------
@@ -145,6 +147,7 @@ public:
   uint32_t GetLastVisibleInstanceCount() const noexcept { return _LastVisibleInstanceCount; }
   uint32_t GetLastCulledInstanceCount() const noexcept { return _LastCulledInstanceCount; }
 
+  bool HasHardwareRayPipelines() const { return _TransparentHwPipe.IsValid() && _RtShadowHwPipe.IsValid() && _RtGiReflHwPipe.IsValid(); }
   const std::vector<Gpu::PassTiming> & GetLastPassTimings() const { return _LastTimings; }
   Gpu::TextureHandle GetLastDepthTexture() const noexcept { return _LastDepthTexture; }
   uint32_t           GetLastRenderWidth() const noexcept { return _LastRenderWidth; }

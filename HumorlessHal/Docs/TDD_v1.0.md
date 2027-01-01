@@ -244,13 +244,52 @@ Use stable identifiers for links between gameplay definitions and scene entities
 | High | Ray traced | 1 | On | On |
 | Ultra | Ray traced | 2 | On | On |
 
-**Rendering paths.** Implement raster shadow maps for Low and skip RT acceleration structure builds and ray dispatches on that path. Medium retains sky lighting and deterministic sun visibility. High and Ultra use the shared Slang temporal and spatial filters. Reset history on camera cuts, resolution changes and preset changes. The existing `--gi-samples 0` selects shadows only and still traces rays.
+**M6.1b.1 — Measurement.** Report actual framebuffer and internal pixels separately from logical window size. Keep HUD and presentation at output resolution. Use the host RenderGraph timings for the previous frame. Exclude warmup, spawning and frames outside the requested population from horde percentiles. Report sample counts and identify empty runs. Compare the same camera and workload with VSync off.
 
-**Selection and recovery.** RTRT exposes device capabilities and available shader variants. Hal owns preset selection and persistence. On first launch, Auto selects a tested tier for the device and resolution, using Low for unknown hardware. Allow a manual override in graphics options and show the effective preset. Revalidate saved settings at startup. If an optional pipeline fails, fall back to a supported tier, log the reason and keep sun shadows visible.
+**M6.1b.2 — Hybrid rendering.** Preserve Windows Ultra at native resolution with its existing AA selection, two diffuse samples, reflections, temporal and four spatial filter passes. High retains one full-resolution sample. Medium uses deterministic RT sun visibility, environment diffuse and specular lighting, material AO and first-person fill. Use Medium on the base Apple M4 with a 1920×1080 internal ceiling and AA off for headroom. Offer faster FXAA separately. Persist manual graphics choices per user, apply command-line overrides for one run and invalidate temporal history when switching. Include hardware and compute variants in Metal packs and cross-compilation tests. Low initially provides a no-RT measurement baseline without sun shadows.
 
-**Metal packaging.** The current Metal packer and 55-shader cross-compilation test omit hardware ray-query variants. The deferred renderer can request them when Metal reports ray-tracing support. Align the manifest, tests and runtime selection. Use native queries only when the device and packaged shaders support them. Validate the compute BVH path independently and select it only where frame times permit. Metal API support alone does not establish hardware acceleration or performance.
+**M6.1b.3 — Compatibility.** Complete Low with cached static raster sun shadows and nearby dynamic casters. Skip RT acceleration builds and dispatches. Revalidate requested settings, fall back to a supported tier on optional pipeline failure and show the effective choice. Default unknown devices to Low once raster shadows are available. Validate compute BVH independently.
 
-**Vendor features.** All presets must run at native resolution without DLSS, Ray Reconstruction or Streamline. Keep optional upscaling separate from lighting quality. Future DLSS, MetalFX or portable upscaling work is outside the M6.1b exit gate.
+**Future options.** Profile compact G-buffer formats, TLAS synchronization and instancing. Consider offline path-traced lightmaps and irradiance probes for moving characters in the M6.2 editor. Evaluate half-resolution GI and depth-aware reconstruction separately from Ultra. Consider MetalFX spatial or temporal upscaling on macOS, with capability checks and native fallback. Keep upscaling independent of lighting quality and exclude DLSS, MetalFX and dynamic resolution from native performance qualification.
+
+**Controls.** The pause menu saves the preset, AA and render size in `graphics.json` under `%LOCALAPPDATA%/HumorlessHal` or `~/Library/Application Support/HumorlessHal`. Command-line choices override saved values for the session. Auto currently selects Ultra on Vulkan and Medium on Metal with native ray pipelines, otherwise Low on Metal. Only the base M4 has been benchmarked here. High and Ultra default to full output dimensions. Explicit DLAA and DLSS Quality control their own internal size. Medium and High FXAA estimate edge contrast in compressed luminance and apply ACES and sRGB conversion once per output pixel. Ultra retains the original display-space FXAA.
+
+- `--preset auto|low|medium|high|ultra` and `--aa auto|off|fxaa|dlaa|dlss` select graphics options.
+- `--output-size WxH` requests physical framebuffer pixels. `--render-size auto|native|WxH` controls scene resolution. Verify both dimensions in `HAL_GRAPHICS`. The current scaled path samples HDR with linear filtering.
+- `--gi-samples 0` selects Medium, 1 selects High and 2–8 select Ultra with the specified sample count. The last preset or sample argument wins.
+- `--no-shadows`, `--no-reflections`, `--no-denoiser` and `--compute-bvh` isolate costs for diagnostics. A forced compute traversal can still incur native acceleration maintenance on capable hardware. Low skips both.
+
+#### M6.1b.2 M4 checkpoint
+
+Release ARM64 on MacBook Air M4, 24 GB, native Metal, VSync off. Run from the repository root.
+
+```sh
+build/Release/HumorlessHal --preset auto --aa auto --output-size 1920x1080 --render-size native --horde-bench 200 --smoke-frames 450
+build/Release/HumorlessHal --preset auto --aa auto --render-size auto --map colonnade --smoke-frames 160
+```
+
+The first 20 eligible frames warm up the renderer. The horde timer requires the target count at both ends of each measured interval. Deaths shorten the sample window. GPU pass means are reported per sampled frame and exclude work outside the graph. The following times are wall-clock milliseconds in short hidden-window runs.
+
+| Crucible, native 1920×1080 | Enemies | Samples | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|
+| Medium, AA off | 100 | 418 | 9.21 | 10.15 | 10.40 |
+| Medium, AA off | 200 | 314 | 12.05 | 14.07 | 15.20 |
+| Medium, AA off, repeat | 200 | 310 | 12.17 | 14.42 | 15.43 |
+| Medium, AA off | 250 | 272 | 13.66 | 15.84 | 16.25 |
+| Medium, fast FXAA | 200 | 304 | 12.32 | 14.58 | 15.71 |
+| Low preview, no shadows | 200 | 401 | 9.49 | 11.84 | 13.76 |
+
+With the default Retina output (1080p internal → 1440p), 200 enemies on Auto produced 301 eligible frames at 12.65 / 14.16 / 14.57 ms p50 / p95 / p99.
+
+| Empty Colonnade | Internal → output | p50 | p95 | p99 |
+|---|---|---:|---:|---:|
+| Medium, AA off | 900p → 1440p | 11.80 | 13.67 | 14.74 |
+| Auto, Medium, AA off | 1080p → 1440p | 14.05 | 16.49 | 17.53 |
+| Medium, AA off | 1080p → 1080p | 13.17 | 15.45 | 16.94 |
+| High, fast FXAA | 1080p → 1080p | 36.36 | 38.39 | 39.81 |
+| Ultra, original FXAA | 1080p → 1080p | 48.99 | 50.74 | 51.31 |
+
+The native horde runs cleared 16.67 ms p99. The Colonnade still needs headroom, especially for G-buffer geometry and overdraw. High and Ultra are visual reference modes on this GPU. Verify sustained combat, heat, other Apple chips, Windows Ultra visuals and packaged game builds in .4. Both shader targets compiled 60 variants and the Metal deferred pipeline booted from a pack without live compilation.
 
 **Verification**
 

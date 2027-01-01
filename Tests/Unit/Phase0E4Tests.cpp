@@ -116,7 +116,7 @@ bool TestShaderCrossBackendMetalMslValidation()
   if ( !Check(compiler.Initialize(&err), ( "SlangCompiler::Initialize failed: " + err ).c_str()) )
     return false;
 
-  const auto manifest = Gpu::ShaderPack::GetEngineShaderManifest(false);
+  const auto manifest = Gpu::ShaderPack::GetEngineShaderManifest(true);
   if ( !Check(manifest.size() >= 30u, "Engine shader manifest must list all core/deferred/pt/post/ocean/sky shaders") )
     return false;
 
@@ -321,7 +321,7 @@ bool TestShaderPackOfflineBootWithoutSlang()
       req._FilePath     = entry._FilePath;
       req._EntryPoint   = entry._EntryPoint;
       req._Stage        = entry._Stage;
-      req._TargetFormat = Gpu::ShaderBinaryFormat::Spirv;
+      // Keep CompileFile's backend default so offline keys match runtime requests.
       req._SearchPaths  = entry._SearchPaths;
       req._Macros       = entry._Macros;
 
@@ -336,7 +336,7 @@ bool TestShaderPackOfflineBootWithoutSlang()
       return false;
   }
 
-  // Boot headless Vulkan DeferredPipeline + DebugDrawPass strictly from ShaderPack (NO live Slang)
+  // Boot headless DeferredPipeline + DebugDrawPass strictly from ShaderPack (NO live Slang)
   Gpu::SlangCompiler offlineCompiler;
   offlineCompiler.SetAllowLiveCompile(false);
   std::string err;
@@ -353,7 +353,7 @@ bool TestShaderPackOfflineBootWithoutSlang()
   Gpu::DeviceCreateInfo devInfo;
   devInfo._Headless = true;
   devInfo._AppName  = "RTRT_E4_OfflineShaderPackTest";
-  ok = ok && Check(device.Initialize(devInfo, &err), ( "Headless Vulkan Device init failed: " + err ).c_str());
+  ok = ok && Check(device.Initialize(devInfo, &err), ( "Headless Device init failed: " + err ).c_str());
 
   Render::DeferredPipeline deferred;
   if ( ok )
@@ -361,6 +361,9 @@ bool TestShaderPackOfflineBootWithoutSlang()
     ok = Check(deferred.Initialize(device, &offlineCompiler, &err, Gpu::Format::RGBA8Unorm),
                ( "DeferredPipeline offline boot failed: " + err ).c_str());
   }
+
+  if ( ok && device.GetFeatures()._HasHardwareRayQuery )
+    ok = Check(deferred.HasHardwareRayPipelines(), "Offline pack must supply all native deferred ray pipelines");
 
   Render::DebugDrawPass debugDraw;
   if ( ok )

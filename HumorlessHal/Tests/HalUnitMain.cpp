@@ -1,3 +1,4 @@
+#include "App/HalGraphics.h"
 #include "Audio/HalAudioDirector.h"
 #include "Combat/HalCombatConfig.h"
 #include "Combat/HalDamageSystem.h"
@@ -75,6 +76,37 @@ void RunTest( const char * iName, bool ( *iFn )() )
     std::cout << "[FAIL] " << iName << std::endl;
     ++gFailed;
   }
+}
+
+bool TestGraphicsSettings()
+{
+  using namespace Hal;
+  GraphicsOptions options;
+  bool ok = Check(ResolvePreset(Preset::Auto, false, true) == Preset::Ultra, "Windows keeps Ultra");
+  ok &= Check(ResolveAA(AntiAliasing::Auto, Preset::Ultra, false, true) == AntiAliasing::DLAA, "DLAA on supported Windows GPUs");
+  ok &= Check(ResolveAA(AntiAliasing::Auto, Preset::Ultra, false, false) == AntiAliasing::FXAA, "Ultra FXAA fallback");
+  ok &= Check(ResolvePreset(Preset::Auto, true, true) == Preset::Medium, "Metal hybrid default");
+  ok &= Check(ResolvePreset(Preset::Auto, true, false) == Preset::Low, "Metal without native shaders");
+  ok &= Check(ResolveAA(AntiAliasing::DLAA, Preset::Medium, true, false) == AntiAliasing::Off, "Revalidate unsupported AA");
+  ok &= Check(RenderSize(options._Settings, { 2560, 1440 }, true) == Resolution{ 1920, 1080 }, "Retina ceiling");
+  ok &= Check(RenderSize(options._Settings, { 2560, 1600 }, true) == Resolution{ 1728, 1080 }, "Retain aspect ratio");
+  ok &= Check(RenderSize(options._Settings, { 2560, 1440 }, false) == Resolution{ 2560, 1440 }, "Windows native");
+  ok &= Check(!ParseGraphicsOption("--render-size", "1920x1080junk", options), "Reject malformed dimensions");
+  ok &= Check(!ParseGraphicsOption("--gi-samples", "9", options), "Reject invalid samples");
+  ok &= Check(ParseGraphicsOption("--gi-samples", "0", options) && options._Settings._Preset == Preset::Medium, "Shadows only");
+  ok &= Check(ParseGraphicsOption("--preset", "ultra", options) && options._GiSamples == -1, "Restore preset samples");
+  ok &= Check(ParseGraphicsOption("--render-size", "1600x900", options), "Explicit internal size");
+  ok &= Check(ParseGraphicsOption("--aa", "fxaa", options), "Explicit AA");
+  const auto file = std::filesystem::temp_directory_path() /
+    ( "hal-graphics-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json" );
+  ok &= Check(SaveGraphics(file, options._Settings), "Save graphics preferences");
+  const auto saved = LoadGraphics(file);
+  ok &= Check(saved._AA == AntiAliasing::FXAA && saved._Preset == Preset::Ultra
+           && saved._RenderSize == Resolution{ 1600, 900 }, "Restore graphics preferences");
+  std::ofstream(file) << "{bad";
+  ok &= Check(LoadGraphics(file)._Preset == Preset::Auto, "Corrupt settings recover to Auto");
+  std::filesystem::remove(file);
+  return ok;
 }
 
 void MakeFlatFloor( RTRT::Physics::PhysicsWorld & ioPhysics, float iHalfSize = 60.0f )
@@ -1890,6 +1922,7 @@ int main( int iArgc, char ** iArgv )
       return DumpHudIconsJson(iArgv[i + 1]) ? 0 : 1;
   }
 
+  RunTest("unit_hal_graphics_settings", TestGraphicsSettings);
   RunTest("unit_hal_config_and_world_pool_persistence", TestConfigAndWorldPoolPersistence);
   RunTest("unit_hal_omnidirectional_kiting_and_air_control", TestOmnidirectionalKitingAndAirControl);
   RunTest("unit_hal_stairs_ramps_crouch_and_rocket_jump", TestGymStairsRampsCrouchAndRocketJump);

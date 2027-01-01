@@ -10,6 +10,7 @@
 #include <RTRT/Assets/GreyboxPrimitives.h>
 #include <RTRT/Assets/Loader.h>
 #include <RTRT/Gpu/Swapchain.h>
+#include <RTRT/Gpu/RenderGraph.h>
 #include <RTRT/Render/FramePacket.h>
 #include <RTRT/World/Serializer.h>
 
@@ -657,7 +658,7 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   _CombatDb.LoadPickupsJson(ResolveHalPath("Config/Pickups.json"));
   _EnemyDb.LoadEnemiesJson(ResolveHalPath("Config/Enemies.json"));
 
-  ioContext.ReportInitProgress(0.20f, "Initializing Vulkan GPU scene & deferred pipeline...");
+  ioContext.ReportInitProgress(0.20f, "Initializing GPU scene & deferred pipeline...");
   if ( !_GpuScene.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err) )
   {
     std::cerr << "HumorlessHalApp: GpuScene::Initialize failed: " << err << std::endl;
@@ -674,7 +675,21 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   }
 
   _Dlss.Initialize(*ioContext._GpuDevice);
-  _AntiAliasing = _Dlss.IsDlssSrSupported() ? AntiAliasing::DLAA : AntiAliasing::FXAA;
+  const auto & features = ioContext._GpuDevice->GetFeatures();
+  _Metal = features._BackendApi == RTRT::Gpu::GpuBackendApi::Metal;
+  _NativeRt = features._HasAccelerationStructure && _Deferred.HasHardwareRayPipelines();
+  _SavedGraphics = LoadGraphics(GraphicsPath());
+  ApplyGraphics();
+  if ( _Graphics._OutputSize._Width )
+  {
+    GLFWwindow * window = ioContext._Window.get();
+    int width, height, fbWidth, fbHeight;
+    glfwGetWindowSize(window, &width, &height);
+    glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+    if ( fbWidth > 0 && fbHeight > 0 )
+      glfwSetWindowSize(window, int(std::lround(double(width) * _Graphics._OutputSize._Width / fbWidth)),
+                                int(std::lround(double(height) * _Graphics._OutputSize._Height / fbHeight)));
+  }
   {
     std::string skyErr;
     if ( !_SkyAtmosphere.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &skyErr) )
@@ -735,14 +750,19 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
   if ( ioContext._GpuDevice && ioContext._GpuDevice->IsInitialized() )
     ioContext._GpuDevice->WaitIdle();
 
-  if ( ( _HordeBenchCount > 0u ) && !_BenchFrameMs.empty() )
+  if ( _SmokeFrameLimit && _BenchFrameMs.empty() )
+    std::cerr << "BENCH: no eligible frames after warmup, target=" << _HordeBenchCount << std::endl;
+  if ( !_BenchFrameMs.empty() )
   {
     std::sort(_BenchFrameMs.begin(), _BenchFrameMs.end());
     auto pct = [&]( float iP ) -> float {
       const size_t idx = std::min(_BenchFrameMs.size() - 1u, static_cast<size_t>(iP * static_cast<float>(_BenchFrameMs.size() - 1u)));
       return _BenchFrameMs[idx];
     };
-    std::cout << "HORDE_BENCH: enemies=" << _EnemySys.CountAliveEnemies(_World)
+    for ( const auto & [name, total] : _PassTotals )
+      std::cout << "GPU_PASS " << name << " mean_ms=" << total / _BenchFrameMs.size() << std::endl;
+    std::cout << ( _HordeBenchCount ? "HORDE_BENCH: enemies=" : "SMOKE_BENCH: final_enemies=" )
+              << ( _HordeBenchCount ? _HordeBenchCount : _EnemySys.CountAliveEnemies(_World) )
               << " frames=" << _BenchFrameMs.size()
               << " p50=" << pct(0.50f) << "ms"
               << " p95=" << pct(0.95f) << "ms"
@@ -1233,7 +1253,9 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     }
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
 
-  if ( _RtAccel.IsInitialized() && ( !_RtSceneReady || pkt.HasGeometryOrInstanceChanges() ) )
+  if ( _EffectivePreset == Preset::Low || ( !_Graphics._Shadows && !_GiSamples ) )
+    _RtSceneReady = false;
+  else if ( _RtAccel.IsInitialized() && ( !_RtSceneReady || pkt.HasGeometryOrInstanceChanges() ) )
   {
     const bool rebuild = !_RtSceneReady || !pkt._DirtyMeshes.empty() || !pkt._RemovedMeshes.empty();
     std::string err;
@@ -1243,6 +1265,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     {
       std::cerr << "HumorlessHalApp: disabling ray tracing: " << err << std::endl;
       _RtAccel.Shutdown();
+      ApplyGraphics();
     }
   }
 
@@ -1255,17 +1278,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   counters._ActiveVoices = aStats._ActiveVoices;
   counters._StolenVoices = aStats._StolenVoicesTotal;
   _EditorWorkspace.Telemetry().SetCounters(counters);
-  _EditorWorkspace.Telemetry().RecordFrame(_LastDeltaTime * 1000.0f, _Deferred.GetLastPassTimings());
-
   _InputPolledThisFrame = false;
-
-  if ( ( _HordeBenchCount > 0u ) && ( _WaveDirector.GetPendingSpawns() == 0u ) )
-  {
-    if ( _BenchWarmupFrames < 4u )
-      ++_BenchWarmupFrames;
-    else
-      _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
-  }
 
   ++_PresentedFrames;
   if ( ( _SmokeFrameLimit > 0u ) && ( _PresentedFrames >= _SmokeFrameLimit ) )
@@ -1768,6 +1781,85 @@ void HumorlessHalApp::DrawGameOver( RTRT::Framework::AppContext & ioContext )
   }
 }
 
+void HumorlessHalApp::ApplyGraphics()
+{
+  const auto & settings = _Graphics._Settings;
+  _EffectivePreset = ResolvePreset(settings._Preset, _Metal, _NativeRt);
+  if ( !_RtAccel.IsInitialized() )
+    _EffectivePreset = Preset::Low;
+  _GiSamples = _EffectivePreset == Preset::Ultra ? 2u : _EffectivePreset == Preset::High ? 1u : 0u;
+  if ( _Graphics._GiSamples >= 0 && _EffectivePreset != Preset::Low )
+    _GiSamples = static_cast<uint32_t>(_Graphics._GiSamples);
+  _AntiAliasing = ResolveAA(settings._AA, _EffectivePreset, _Metal, _Dlss.IsDlssSrSupported());
+  // An explicit internal size takes precedence over automatic native DLAA.
+  if ( settings._AA == AntiAliasing::Auto && settings._RenderSize._Width && _AntiAliasing == AntiAliasing::DLAA )
+    _AntiAliasing = AntiAliasing::FXAA;
+  if ( _EffectivePreset == Preset::Low )
+    _RtSceneReady = false;
+  _PrevViewProjValid = false;
+  _RayPath.clear();
+}
+
+// ----------------------------------------------------------------------------
+void HumorlessHalApp::DrawGraphicsSettings()
+{
+  auto & settings = _Graphics._Settings;
+  bool changed = false;
+  int preset = int(settings._Preset);
+  if ( ImGui::Combo("Preset", &preset, kPresets, IM_ARRAYSIZE(kPresets)) )
+  {
+    settings._Preset = _SavedGraphics._Preset = static_cast<Preset>(preset);
+    _Graphics._GiSamples = -1;
+    changed = true;
+  }
+  if ( ImGui::BeginCombo("Anti-aliasing", kAaLabels[int(settings._AA)]) )
+  {
+    for ( int i = 0; i < 5; ++i )
+    {
+      const auto aa = static_cast<AntiAliasing>(i);
+      if ( !_Dlss.IsDlssSrSupported() && ( aa == AntiAliasing::DLAA || aa == AntiAliasing::DlssQuality ) )
+        continue;
+      if ( ImGui::Selectable(kAaLabels[i], settings._AA == aa) )
+      {
+        settings._AA = _SavedGraphics._AA = aa;
+        changed = true;
+      }
+    }
+    ImGui::EndCombo();
+  }
+
+  static const char * sizes[] = { "auto", "native", "1280x720", "1600x900", "1920x1080", "2560x1440" };
+  const auto size = settings._RenderSize;
+  const std::string label = size._Width ? std::to_string(size._Width) + "x" + std::to_string(size._Height)
+                                        : ( settings._Native ? "native" : "auto" );
+  ImGui::BeginDisabled(_AntiAliasing == AntiAliasing::DLAA || _AntiAliasing == AntiAliasing::DlssQuality);
+  if ( ImGui::BeginCombo("Render size", label.c_str()) )
+  {
+    for ( const char * option : sizes )
+      if ( ImGui::Selectable(option, label == option) )
+      {
+        ParseGraphicsOption("--render-size", option, _Graphics);
+        _SavedGraphics._RenderSize = settings._RenderSize;
+        _SavedGraphics._Native = settings._Native;
+        changed = true;
+      }
+    ImGui::EndCombo();
+  }
+  ImGui::EndDisabled();
+  if ( changed )
+  {
+    ApplyGraphics();
+    if ( !SaveGraphics(GraphicsPath(), _SavedGraphics) )
+      std::cerr << "HumorlessHal: could not save graphics settings." << std::endl;
+  }
+  ImGui::Text("%s / %s / RT %s", kPresets[int(_EffectivePreset)], kAaLabels[int(_AntiAliasing)], _RayPath.c_str());
+  ImGui::Text("Render %ux%u / Output %ux%u", _LastRenderSize._Width, _LastRenderSize._Height,
+              _LastOutputWidth, _LastOutputHeight);
+  if ( _EffectivePreset == Preset::Low )
+    ImGui::TextWrapped("Low preview has no sun shadows yet.");
+}
+
+// ----------------------------------------------------------------------------
 void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
 {
   const ImGuiViewport * mainVp = ImGui::GetMainViewport();
@@ -1843,14 +1935,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
     }
 #endif
     ImGui::Separator();
-    static const char * kAaLabels[] = { "Off", "FXAA", "DLAA (Native)", "DLSS (Quality)" };
-    int aa = static_cast<int>(_AntiAliasing);
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
-    if ( ImGui::Combo("Anti-aliasing", &aa, kAaLabels, _Dlss.IsDlssSrSupported() ? 4 : 2) )
-    {
-      _AntiAliasing = static_cast<AntiAliasing>(aa);
-      _PrevViewProjValid = false;
-    }
+    DrawGraphicsSettings();
     ImGui::Separator();
     ImGui::TextUnformatted("Audio Mixer");
     float masterVol = _Audio.GetMasterVolume();
@@ -1976,6 +2061,24 @@ void HumorlessHalApp::OnRenderUI( RTRT::Framework::AppContext & ioContext )
 // ----------------------------------------------------------------------------
 void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, RTRT::Gpu::RenderGraph & ioGraph )
 {
+  // AppHost has collected the previous frame before resetting this graph.
+  const auto & timings = ioGraph.GetLastPassTimings();
+  _EditorWorkspace.Telemetry().RecordFrame(_LastDeltaTime * 1000.0f, timings);
+  if ( _SmokeFrameLimit )
+  {
+    const bool eligible = !_HordeBenchCount || ( !_WaveDirector.GetPendingSpawns()
+      && _EnemySys.CountAliveEnemies(_World) == _HordeBenchCount );
+    if ( eligible && _MeasurePrevious )
+    {
+      _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
+      for ( const auto & pass : timings )
+        if ( pass._GpuMilliseconds > 0.0 && pass._GpuMilliseconds < 1000.0 )
+          _PassTotals[pass._Name] += pass._GpuMilliseconds;
+    }
+    _BenchWarmupFrames = eligible ? _BenchWarmupFrames + 1u : 0u;
+    _MeasurePrevious = _BenchWarmupFrames >= 20u;
+  }
+
   const uint32_t w = static_cast<uint32_t>(std::max(1, ioContext._Width));
   const uint32_t h = static_cast<uint32_t>(std::max(1, ioContext._Height));
   const float aspect = static_cast<float>(w) / static_cast<float>(h);
@@ -2031,9 +2134,27 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   _LastDlssMode = dlssMode;
   const bool useDlss = dlssMode != RTRT::DlssMode::Off;
   const auto renderSize = _Dlss.QueryOptimalSettings(w, h, dlssMode);
-  const uint32_t renderW = renderSize._RenderWidth;
-  const uint32_t renderH = renderSize._RenderHeight;
+  const Resolution internal = useDlss ? Resolution{ renderSize._RenderWidth, renderSize._RenderHeight }
+                                      : RenderSize(_Graphics._Settings, { w, h }, _Metal);
+  const uint32_t renderW = internal._Width;
+  const uint32_t renderH = internal._Height;
+  const char * rayPath = !_RtSceneReady ? "off" :
+    ( !_Graphics._Compute && _NativeRt && _RtAccel.HasHwTlas() ? "hardware" : "compute" );
+  if ( resized || internal != _LastRenderSize || _RayPath != rayPath )
+  {
+    _PrevViewProjValid = false;
+    _LastRenderSize = internal;
+    _RayPath = rayPath;
+    std::cout << "HAL_GRAPHICS gpu=" << ioContext._GpuDevice->GetFeatures()._DeviceName
+              << " backend=" << ( _Metal ? "Metal" : "Vulkan" ) << " vsync=off rays=" << rayPath
+              << " preset=" << kPresets[int(_EffectivePreset)] << " aa=" << kAaLabels[int(_AntiAliasing)]
+              << " output=" << w << "x" << h << " render=" << renderW << "x" << renderH
+              << " gi=" << _GiSamples << " shadows=" << ( _RtSceneReady && _Graphics._Shadows )
+              << " reflections=" << ( _GiSamples && _Graphics._Reflections )
+              << " denoise=" << ( _GiSamples && _Graphics._Denoise ) << std::endl;
+  }
   RTRT::Render::DeferredCameraData cam;
+  cam._FastFXAA = _EffectivePreset != Preset::Ultra;
   cam._FXAA = _AntiAliasing == AntiAliasing::FXAA;
   Mat4x4 jitteredProj = proj;
   if ( useDlss )
@@ -2091,9 +2212,12 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   }
 
   RTRT::Render::DeferredHybridSettings hybrid;
-  hybrid._EnableRtShadows = _RtSceneReady;
+  if ( _Graphics._Compute )
+    hybrid._RtBackend = RTRT::Render::RayTraceBackend::ComputeBvh;
+  hybrid._DisableReflections = !_Graphics._Reflections;
+  hybrid._EnableRtShadows = _RtSceneReady && _Graphics._Shadows;
   hybrid._EnableRtGiReflections = _RtSceneReady && _GiSamples > 0u;
-  hybrid._EnableDenoiser = hybrid._EnableRtGiReflections;
+  hybrid._EnableDenoiser = hybrid._EnableRtGiReflections && _Graphics._Denoise;
   hybrid._GiSamplesPerPixel = _GiSamples;
   hybrid._ResetGiHistory = resetGiHistory;
   hybrid._FrameIndex = _PresentedFrames;

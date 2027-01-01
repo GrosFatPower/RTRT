@@ -41,7 +41,7 @@ struct LightingPushParams
   uint                _EmissionViewZTexIdx;
   uint                _DepthTexIdx;
   uint                _SamplerIdx;
-  uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections
+  uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections, bit 2: environment specular only
   uint                _MotionDielF0TexIdx;
 };
 
@@ -167,7 +167,7 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     ambient = (albedo * kD * giIrr + specMulti * giIrr) * materialAo;
 
     // Crossfade pre-filtered rough specular IBL (occluded by skyVis) with crisp RT specular reflections
-    float iblSpecWeight = smoothstep(0.04f, 0.18f, roughness) * skyVis;
+    float iblSpecWeight = ( ( gPush._HybridFlags & 4u ) != 0u ? 1.0f : smoothstep(0.04f, 0.18f, roughness) ) * skyVis;
     if ( ( cam._EnvMapTexIdx != 0xFFFFFFFFu ) && ( iblSpecWeight > 1e-3f ) )
     {
       SamplerState envSamp = GetBindlessSampler(cam._EnvMapSamplerIdx);
