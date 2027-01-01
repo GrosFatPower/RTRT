@@ -71,13 +71,13 @@ bool ParseGraphicsOption( const std::string & iKey, const std::string & iValue, 
 }
 
 // ----------------------------------------------------------------------------
-Preset ResolvePreset( Preset iPreset, bool iMetal, bool iNativeRt )
+Preset ResolvePreset( Preset iPreset, bool iMetal, bool iAutoRt )
 {
   if ( iPreset != Preset::Auto )
     return iPreset;
-  if ( !iMetal )
-    return Preset::Ultra;
-  return iNativeRt ? Preset::Medium : Preset::Low;
+  if ( !iAutoRt )
+    return Preset::Low;
+  return iMetal ? Preset::Medium : Preset::Ultra;
 }
 
 AntiAliasing ResolveAA( AntiAliasing iAA, Preset iPreset, bool iMetal, bool iDlss )

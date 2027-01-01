@@ -167,6 +167,62 @@ bool TestVulkanDeferredPipelineRender()
     return false;
   }
 
+  // An offset caster blocks the oblique sun without obscuring the center in camera space.
+  world.RemoveLight(lightEnt);
+  const auto blocker = world.CreateEntity("SunCaster");
+  world.AddRenderable(blocker, r);
+  auto * tr = world.GetTransform(blocker);
+  tr->_LocalScale = Vec3(0.55f);
+  tr->_LocalPos = Vec3(0.75f, 0.0f, 0.75f);
+  auto sync = [&]() {
+    world.MarkTransformDirty(blocker);
+    world.UpdateTransformHierarchy();
+    Render::FramePacket update;
+    extractor.Extract(world, registry, update);
+    return gpuScene.SyncFromFramePacket(update, registry, &world);
+  };
+  if ( !sync() )
+    return false;
+  Light sun;
+  sun._Type = float(LightType::DistantLight);
+  sun._Pos = Vec3(1, 0, 1);
+  sun._Intensity = 5.0f;
+  gpuScene.SetInjectedSunLight(&sun);
+  Render::DeferredHybridSettings hybrid;
+  auto sample = [&]() -> int {
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, rgba8, nullptr, &hybrid) )
+      return -1;
+    return rgba8[centerIdx];
+  };
+  const int lit = sample();
+  hybrid._RasterSunShadows = true;
+  const int occluded = sample();
+  const int cached = sample();
+  for ( const auto & pass : deferred.GetLastPassTimings() )
+    if ( pass._Name == "Sun_Static" || pass._Name.find("HybridRT") == 0u )
+      return false;
+  tr->_LocalPos.x = -0.75f;
+  if ( !sync() )
+    return false;
+  const int uncovered = sample();
+  tr->_LocalPos.x = 0.75f;
+  if ( !sync() )
+    return false;
+  const int moving = sample();
+  // A non-casting object must disappear from both maps.
+  world.GetRenderable(blocker)->_CastShadow = false;
+  world.MarkRenderableDirty(blocker);
+  if ( !sync() )
+    return false;
+  const int excluded = sample();
+  if ( excluded < lit - 10 || lit < 100 || occluded < 0 || occluded + 50 >= lit || cached != occluded
+    || uncovered < lit - 10 || moving < 0 || moving + 50 >= lit )
+  {
+    std::cerr << "Raster sun mismatch: lit=" << lit << " static=" << occluded << " cached=" << cached
+              << " uncovered=" << uncovered << " moving=" << moving << " excluded=" << excluded << std::endl;
+    return false;
+  }
+
   deferred.Shutdown();
   gpuScene.Shutdown();
   device.Shutdown();

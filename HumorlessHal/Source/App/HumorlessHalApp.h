@@ -142,9 +142,12 @@ private:
   Preset _EffectivePreset = Preset::Auto;
   bool _Metal = false;
   bool _NativeRt = false;
+  bool _AutoRt = false;
+  bool _InvalidateSunCache = true;
   Resolution _LastRenderSize;
   std::string _RayPath;
-  std::map<std::string, double> _PassTotals;
+  struct PassStats { double _TotalMs = 0.0; uint32_t _Frames = 0u; };
+  std::map<std::string, PassStats> _PassTotals;
   bool _MeasurePrevious = false;
   AntiAliasing _AntiAliasing = AntiAliasing::FXAA;
   RTRT::DlssMode _LastDlssMode = RTRT::DlssMode::Off;

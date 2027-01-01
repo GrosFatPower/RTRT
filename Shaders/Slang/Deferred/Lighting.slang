@@ -26,6 +26,9 @@ struct DeferredCameraGpu
   float4x4 _UnjitteredViewProj;
   uint64_t _SkyParamsAddr;
   uint64_t _SkyPad;
+  float4x4 _SunViewProj;
+  uint     _StaticSunMap;
+  uint     _DynamicSunMap;
 };
 
 struct LightingPushParams
@@ -41,7 +44,7 @@ struct LightingPushParams
   uint                _EmissionViewZTexIdx;
   uint                _DepthTexIdx;
   uint                _SamplerIdx;
-  uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections, bit 2: environment specular only
+  uint                _HybridFlags; // bit 0: RT Shadows, bit 1: RT GI/Reflections, bit 2: environment specular only, bit 3: raster sun
   uint                _MotionDielF0TexIdx;
 };
 
@@ -53,6 +56,23 @@ struct VSOut
   float4 _Position : SV_Position;
   float2 _Uv       : TEXCOORD0;
 };
+
+// Four depth comparisons with bilinear weights. Fade out at the coverage boundary.
+float SunVisibility( uint iMap, float2 iNdc, float iDepth, float iSize )
+{
+  float edge = max(abs(iNdc.x), abs(iNdc.y));
+  if ( edge >= 1.0f || iDepth <= 0.0f || iDepth >= 1.0f )
+    return 1.0f;
+  Texture2D map = GetBindlessTexture(iMap);
+  float2 texel = (iNdc * 0.5f + 0.5f) * iSize - 0.5f;
+  int2 p = int2(clamp(floor(texel), 0.0f, iSize - 2.0f));
+  float2 f = frac(texel);
+  float4 depth = float4(map.Load(int3(p, 0)).r, map.Load(int3(p + int2(1, 0), 0)).r,
+                        map.Load(int3(p + int2(0, 1), 0)).r, map.Load(int3(p + 1, 0)).r);
+  float4 visible = step(iDepth.xxxx, depth);
+  float visibility = lerp(lerp(visible.x, visible.y, f.x), lerp(visible.z, visible.w, f.x), f.y);
+  return lerp(visibility, 1.0f, smoothstep(0.90f, 1.0f, edge));
+}
 
 [shader("vertex")]
 VSOut VSMain( uint iVertexId : SV_VertexID )
@@ -142,6 +162,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   float shadowFactor = 1.0f;
   if ( ( gPush._HybridFlags & 1u ) != 0u )
     shadowFactor = saturate(gPush._ShadowMask[pixelIdx]);
+  else if ( ( gPush._HybridFlags & 8u ) != 0u )
+  {
+    // Both maps have 9.375 cm texels. Bias toward the receiver normal and the sun.
+    float3 lightPos = mul(cam._SunViewProj, float4(worldPos + N * 0.085f, 1.0f)).xyz;
+    float z = lightPos.z - 0.00006f;
+    shadowFactor = min(SunVisibility(cam._StaticSunMap, lightPos.xy, z, 2048.0f),
+                       SunVisibility(cam._DynamicSunMap, lightPos.xy * 2.0f, z, 1024.0f));
+  }
 
   float3 F0        = lerp(float3(dielF0), albedo, metallic);
   float  NdotV     = max(dot(N, V), 1e-4f);

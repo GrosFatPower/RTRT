@@ -20,7 +20,7 @@ void PrintUsage( const char * iExeName )
   std::cout << "Options:" << std::endl;
   std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
-  std::cout << "  --preset auto|low|medium|high|ultra (Low currently has no shadows)\n"
+  std::cout << "  --preset auto|low|medium|high|ultra\n"
                "  --output-size WxH          Request a framebuffer size in physical pixels\n"
                "  --render-size auto|native|WxH   Internal size (explicit DLAA/DLSS selects its own size)\n"
                "  --aa auto|off|fxaa|dlaa|dlss\n"

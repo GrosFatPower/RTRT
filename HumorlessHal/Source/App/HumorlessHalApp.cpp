@@ -678,6 +678,8 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   const auto & features = ioContext._GpuDevice->GetFeatures();
   _Metal = features._BackendApi == RTRT::Gpu::GpuBackendApi::Metal;
   _NativeRt = features._HasAccelerationStructure && _Deferred.HasHardwareRayPipelines();
+  // Metal ray-query support alone does not establish a playable frame rate.
+  _AutoRt = _NativeRt && ( !_Metal || features._DeviceName == "Apple M4" );
   _SavedGraphics = LoadGraphics(GraphicsPath());
   ApplyGraphics();
   if ( _Graphics._OutputSize._Width )
@@ -759,8 +761,9 @@ void HumorlessHalApp::OnShutdown( RTRT::Framework::AppContext & ioContext )
       const size_t idx = std::min(_BenchFrameMs.size() - 1u, static_cast<size_t>(iP * static_cast<float>(_BenchFrameMs.size() - 1u)));
       return _BenchFrameMs[idx];
     };
-    for ( const auto & [name, total] : _PassTotals )
-      std::cout << "GPU_PASS " << name << " mean_ms=" << total / _BenchFrameMs.size() << std::endl;
+    for ( const auto & [name, stats] : _PassTotals )
+      std::cout << "GPU_PASS " << name << " mean_ms=" << stats._TotalMs / _BenchFrameMs.size()
+                << " frames=" << stats._Frames << std::endl;
     std::cout << ( _HordeBenchCount ? "HORDE_BENCH: enemies=" : "SMOKE_BENCH: final_enemies=" )
               << ( _HordeBenchCount ? _HordeBenchCount : _EnemySys.CountAliveEnemies(_World) )
               << " frames=" << _BenchFrameMs.size()
@@ -1252,6 +1255,8 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
       instance._ViewModelFill = instance._Visible && _ViewWeapons.Contains(instance._Entity);
     }
   _GpuScene.SyncFromFramePacket(pkt, _Assets, &_World);
+  if ( !pkt._DirtyMeshes.empty() || !pkt._RemovedMeshes.empty() )
+    _InvalidateSunCache = true;
 
   if ( _EffectivePreset == Preset::Low || ( !_Graphics._Shadows && !_GiSamples ) )
     _RtSceneReady = false;
@@ -1784,9 +1789,12 @@ void HumorlessHalApp::DrawGameOver( RTRT::Framework::AppContext & ioContext )
 void HumorlessHalApp::ApplyGraphics()
 {
   const auto & settings = _Graphics._Settings;
-  _EffectivePreset = ResolvePreset(settings._Preset, _Metal, _NativeRt);
-  if ( !_RtAccel.IsInitialized() )
+  _EffectivePreset = ResolvePreset(settings._Preset, _Metal, _AutoRt || _Graphics._Compute);
+  if ( _EffectivePreset != Preset::Low && ( !_RtAccel.IsInitialized() || ( !_NativeRt && !_Graphics._Compute ) ) )
+  {
+    std::cerr << "HumorlessHal: native ray tracing unavailable, falling back to raster sun shadows." << std::endl;
     _EffectivePreset = Preset::Low;
+  }
   _GiSamples = _EffectivePreset == Preset::Ultra ? 2u : _EffectivePreset == Preset::High ? 1u : 0u;
   if ( _Graphics._GiSamples >= 0 && _EffectivePreset != Preset::Low )
     _GiSamples = static_cast<uint32_t>(_Graphics._GiSamples);
@@ -1855,8 +1863,8 @@ void HumorlessHalApp::DrawGraphicsSettings()
   ImGui::Text("%s / %s / RT %s", kPresets[int(_EffectivePreset)], kAaLabels[int(_AntiAliasing)], _RayPath.c_str());
   ImGui::Text("Render %ux%u / Output %ux%u", _LastRenderSize._Width, _LastRenderSize._Height,
               _LastOutputWidth, _LastOutputHeight);
-  if ( _EffectivePreset == Preset::Low )
-    ImGui::TextWrapped("Low preview has no sun shadows yet.");
+  if ( _EffectivePreset == Preset::Low && _Graphics._Shadows )
+    ImGui::TextUnformatted("Raster sun shadows");
 }
 
 // ----------------------------------------------------------------------------
@@ -2072,8 +2080,12 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     {
       _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
       for ( const auto & pass : timings )
+      {
+        auto & stats = _PassTotals[pass._Name];
+        ++stats._Frames;
         if ( pass._GpuMilliseconds > 0.0 && pass._GpuMilliseconds < 1000.0 )
-          _PassTotals[pass._Name] += pass._GpuMilliseconds;
+          stats._TotalMs += pass._GpuMilliseconds;
+      }
     }
     _BenchWarmupFrames = eligible ? _BenchWarmupFrames + 1u : 0u;
     _MeasurePrevious = _BenchWarmupFrames >= 20u;
@@ -2138,6 +2150,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
                                       : RenderSize(_Graphics._Settings, { w, h }, _Metal);
   const uint32_t renderW = internal._Width;
   const uint32_t renderH = internal._Height;
+  const bool rasterSun = _EffectivePreset == Preset::Low && _Graphics._Shadows;
   const char * rayPath = !_RtSceneReady ? "off" :
     ( !_Graphics._Compute && _NativeRt && _RtAccel.HasHwTlas() ? "hardware" : "compute" );
   if ( resized || internal != _LastRenderSize || _RayPath != rayPath )
@@ -2149,7 +2162,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
               << " backend=" << ( _Metal ? "Metal" : "Vulkan" ) << " vsync=off rays=" << rayPath
               << " preset=" << kPresets[int(_EffectivePreset)] << " aa=" << kAaLabels[int(_AntiAliasing)]
               << " output=" << w << "x" << h << " render=" << renderW << "x" << renderH
-              << " gi=" << _GiSamples << " shadows=" << ( _RtSceneReady && _Graphics._Shadows )
+              << " gi=" << _GiSamples << " shadows=" << ( rasterSun ? "raster" : ( _RtSceneReady && _Graphics._Shadows ? "rt" : "off" ) )
               << " reflections=" << ( _GiSamples && _Graphics._Reflections )
               << " denoise=" << ( _GiSamples && _Graphics._Denoise ) << std::endl;
   }
@@ -2215,6 +2228,10 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   if ( _Graphics._Compute )
     hybrid._RtBackend = RTRT::Render::RayTraceBackend::ComputeBvh;
   hybrid._DisableReflections = !_Graphics._Reflections;
+  hybrid._RasterSunShadows = rasterSun;
+  hybrid._InvalidateSunCache = _InvalidateSunCache || resetGiHistory;
+  if ( rasterSun )
+    _InvalidateSunCache = false;
   hybrid._EnableRtShadows = _RtSceneReady && _Graphics._Shadows;
   hybrid._EnableRtGiReflections = _RtSceneReady && _GiSamples > 0u;
   hybrid._EnableDenoiser = hybrid._EnableRtGiReflections && _Graphics._Denoise;

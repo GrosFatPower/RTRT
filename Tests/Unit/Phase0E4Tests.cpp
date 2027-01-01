@@ -306,6 +306,7 @@ bool TestShaderPackOfflineBootWithoutSlang()
   std::error_code ec;
   std::filesystem::remove(packPath, ec);
 
+  auto portablePack = std::make_shared<Gpu::ShaderPack>();
   // Build ShaderPack using live Slang compiler (emulating RTRTShaderPacker build step)
   {
     Gpu::SlangCompiler liveCompiler;
@@ -329,7 +330,14 @@ bool TestShaderPackOfflineBootWithoutSlang()
       if ( !Check(res._Success, ( "Failed to compile shader for ShaderPack: " + entry._FilePath + " (" + entry._EntryPoint + "): " + res._Diagnostics ).c_str()) )
         return false;
 
-      pack.AddBlob(Gpu::ShaderPack::BuildCanonicalKey(req), res.ToShaderBlob());
+      const auto key = Gpu::ShaderPack::BuildCanonicalKey(req);
+      pack.AddBlob(key, res.ToShaderBlob());
+      bool native = false;
+      for ( const auto & macro : req._Macros )
+        if ( macro._Name == "USE_HW_RAY_QUERY" && macro._Value == "1" )
+          native = true;
+      if ( !native )
+        portablePack->AddBlob(key, res.ToShaderBlob());
     }
 
     if ( !Check(pack.SaveToFile(packPath.string(), &err), ( "ShaderPack::SaveToFile failed: " + err ).c_str()) )
@@ -389,6 +397,13 @@ bool TestShaderPackOfflineBootWithoutSlang()
 
   debugDraw.Shutdown();
   deferred.Shutdown();
+  if ( ok )
+  {
+    offlineCompiler.SetShaderPack(portablePack);
+    ok = Check(deferred.Initialize(device, &offlineCompiler, &err, Gpu::Format::RGBA8Unorm)
+               && !deferred.HasHardwareRayPipelines(), "Offline raster boot without optional ray queries");
+    deferred.Shutdown();
+  }
   device.Shutdown();
   std::filesystem::remove(packPath, ec);
   return ok;

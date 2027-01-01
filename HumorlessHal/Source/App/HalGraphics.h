@@ -42,7 +42,7 @@ struct GraphicsOptions
 
 bool ParseResolution( const std::string & iText, Resolution & oSize );
 bool ParseGraphicsOption( const std::string & iKey, const std::string & iValue, GraphicsOptions & ioOptions );
-Preset ResolvePreset( Preset iPreset, bool iMetal, bool iNativeRt );
+Preset ResolvePreset( Preset iPreset, bool iMetal, bool iAutoRt );
 AntiAliasing ResolveAA( AntiAliasing iAA, Preset iPreset, bool iMetal, bool iDlss );
 Resolution RenderSize( const GraphicsSettings & iSettings, Resolution iOutput, bool iMetal );
 std::filesystem::path GraphicsPath();

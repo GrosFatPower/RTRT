@@ -67,6 +67,8 @@ struct DeferredHybridSettings
   uint32_t        _GiSamplesPerPixel     = 2u;
   bool            _ResetGiHistory        = false;
   bool            _DisableReflections    = false;
+  bool            _RasterSunShadows      = false;
+  bool            _InvalidateSunCache    = false;
 };
 
 // ----------------------------------------------------------------------------
@@ -154,6 +156,25 @@ public:
   uint32_t           GetLastRenderHeight() const noexcept { return _LastRenderHeight; }
 
 private:
+
+  struct SunCaster
+  {
+    Mat4x4   _World;
+    uint32_t _Instance;
+    uint32_t _VertexOffset;
+    uint32_t _IndexOffset;
+    uint32_t _IndexCount;
+    bool operator==( const SunCaster & ) const = default;
+  };
+
+  bool RecordSunShadows( Gpu::RenderGraph & ioGraph, GpuScene & iScene, const Vec3 & iCameraPos,
+                         bool iInvalidate, Gpu::TextureHandle & oDynamicMap );
+
+  Gpu::PipelineHandle    _SunPipeline;
+  Gpu::TextureHandle     _StaticSunMap;
+  Mat4x4                 _SunViewProj = Mat4x4(1.0f);
+  std::vector<SunCaster> _StaticCasters;
+  std::vector<uint8_t>   _CasterMotionFrames;
 
   bool EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight );
 

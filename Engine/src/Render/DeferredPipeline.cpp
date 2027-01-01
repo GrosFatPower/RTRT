@@ -3,6 +3,7 @@
 #include "RTRT/Render/ParticleSystem.h"
 
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -39,8 +40,19 @@ struct alignas(16) DeferredCameraGpu
   Mat4x4   _UnjitteredViewProj = Mat4x4(1.0f);
   uint64_t _SkyParamsAddr      = 0u;
   uint64_t _SkyPad             = 0u;
+  Mat4x4   _SunViewProj        = Mat4x4(1.0f);
+  uint32_t _StaticSunMap       = 0u;
+  uint32_t _DynamicSunMap      = 0u;
 };
-static_assert(sizeof(DeferredCameraGpu) == 336u, "DeferredCameraGpu layout check");
+static_assert(sizeof(DeferredCameraGpu) == 416u, "DeferredCameraGpu layout check");
+
+struct alignas(16) SunShadowPush
+{
+  Mat4x4   _LightViewProj;
+  uint64_t _VerticesAddr;
+  uint64_t _InstancesAddr;
+  uint32_t _InstanceIndex = 0u;
+};
 
 struct GBufferPushParams
 {
@@ -344,6 +356,32 @@ bool DeferredPipeline::Initialize(
 
   const std::vector<std::string> searchPaths = { "Shaders/Slang/Core", "Shaders/Slang/Deferred", "Shaders/Slang/Sky" };
 
+  {
+    const auto vs = compiler->CompileFile("Shaders/Slang/Deferred/SunShadow.slang", "VSMain", Gpu::ShaderStage::Vertex, searchPaths);
+    const auto fs = compiler->CompileFile("Shaders/Slang/Deferred/SunShadow.slang", "FSMain", Gpu::ShaderStage::Fragment, searchPaths);
+    if ( !vs._Success || !fs._Success )
+    {
+      if ( oError )
+        *oError = "SunShadow.slang compile failed: " + vs._Diagnostics + fs._Diagnostics;
+      Shutdown();
+      return false;
+    }
+    Gpu::GraphicsPipelineDesc desc;
+    desc._VertexShader = vs.ToShaderBlob();
+    desc._FragmentShader = fs.ToShaderBlob();
+    desc._DepthFormat = Gpu::Format::D32Float;
+    desc._CullMode = Gpu::CullMode::None;
+    desc._DepthTestEnable = desc._DepthWriteEnable = true;
+    desc._PushConstantSize = sizeof(SunShadowPush);
+    desc._DebugName = "Deferred_SunShadow";
+    _SunPipeline = _Device->CreateGraphicsPipeline(desc, oError);
+    if ( !_SunPipeline.IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
+  }
+
   // 1. G-Buffer MRT Pipeline
   report(0.0f, "Compiling G-Buffer shaders...");
   {
@@ -458,7 +496,7 @@ bool DeferredPipeline::Initialize(
   {
     if ( !compileTransparentPipe(true, _TransparentHwPipe) )
     {
-      std::cerr << "DeferredPipeline: native ray pipeline unavailable, using compute BVH. "
+      std::cerr << "DeferredPipeline: native ray pipeline unavailable, compute BVH available. "
                 << ( oError ? *oError : "" ) << std::endl;
       if ( oError )
         oError->clear();
@@ -562,7 +600,7 @@ bool DeferredPipeline::Initialize(
     if ( !compileRtCompute("Shaders/Slang/Deferred/HybridRTShadows.slang", true, _RtShadowHwPipe)
       || !compileRtCompute("Shaders/Slang/Deferred/HybridRTReflectionsGI.slang", true, _RtGiReflHwPipe) )
     {
-      std::cerr << "DeferredPipeline: native ray pipeline unavailable, using compute BVH. "
+      std::cerr << "DeferredPipeline: native ray pipeline unavailable, compute BVH available. "
                 << ( oError ? *oError : "" ) << std::endl;
       if ( oError )
         oError->clear();
@@ -669,6 +707,8 @@ void DeferredPipeline::Shutdown()
   if ( _Device && _Device->IsInitialized() )
   {
     _Device->WaitIdle();
+    if ( _StaticSunMap.IsValid() )              _Device->DestroyTexture(_StaticSunMap);
+    if ( _SunPipeline.IsValid() )               _Device->DestroyPipeline(_SunPipeline);
     if ( _GBufferPipeline.IsValid() )            _Device->DestroyPipeline(_GBufferPipeline);
     if ( _LightingPipeline.IsValid() )           _Device->DestroyPipeline(_LightingPipeline);
     if ( _TransparentComputePipe.IsValid() )     _Device->DestroyPipeline(_TransparentComputePipe);
@@ -699,6 +739,10 @@ void DeferredPipeline::Shutdown()
     if ( _PointSampler.IsValid() )               _Device->DestroySampler(_PointSampler);
   }
 
+  _StaticSunMap = Gpu::TextureHandle::Invalid();
+  _SunPipeline = Gpu::PipelineHandle::Invalid();
+  _StaticCasters.clear();
+  _CasterMotionFrames.clear();
   _GBufferPipeline            = Gpu::PipelineHandle::Invalid();
   _LightingPipeline           = Gpu::PipelineHandle::Invalid();
   _TransparentComputePipe     = Gpu::PipelineHandle::Invalid();
@@ -732,6 +776,124 @@ void DeferredPipeline::Shutdown()
   _HybridHeight               = 0u;
   _Device                     = nullptr;
   _Initialized                = false;
+}
+
+// ----------------------------------------------------------------------------
+// Sun depth maps share a light-space origin. Snap it in 128-texel increments
+// so ordinary camera motion doesn't invalidate the architecture cache.
+bool DeferredPipeline::RecordSunShadows( Gpu::RenderGraph & ioGraph, GpuScene & iScene, const Vec3 & iCameraPos,
+                                         bool iInvalidate, Gpu::TextureHandle & oDynamicMap )
+{
+  const auto & lights = iScene.GetCpuLights();
+  if ( !_SunPipeline.IsValid() || lights.empty() || lights[0]._Type != 2u )
+    return false;
+
+  const auto & pos = lights[0]._Position;
+  Vec3 sun(pos[0], pos[1], pos[2]);
+  sun = glm::dot(sun, sun) > 1e-8f ? glm::normalize(sun) : Vec3(0, 1, 0);
+  const Vec3 up = std::abs(sun.y) > 0.99f ? Vec3(0, 0, 1) : Vec3(0, 1, 0);
+  const Vec3 center = glm::round(iCameraPos / 12.0f) * 12.0f;
+  const Mat4x4 view = glm::lookAtRH(center + sun * 192.0f, center, up);
+  Mat4x4 proj = glm::orthoRH_ZO(-96.0f, 96.0f, -96.0f, 96.0f, 0.0f, 384.0f);
+  proj[1][1] *= -1.0f;
+  const Mat4x4 staticVP = proj * view;
+  proj[0][0] *= 2.0f;
+  proj[1][1] *= 2.0f;
+  const Mat4x4 dynamicVP = proj * view;
+
+  constexpr uint32_t staticSize = 2048u;
+  constexpr uint32_t dynamicSize = 1024u;
+  Gpu::TextureDesc desc;
+  desc._Format = Gpu::Format::D32Float;
+  desc._Usage = Gpu::TextureUsage::DepthStencilAttachment | Gpu::TextureUsage::Sampled;
+  const bool first = !_StaticSunMap.IsValid();
+  desc._Width = desc._Height = dynamicSize;
+  desc._DebugName = "DynamicSunMap";
+  oDynamicMap = ioGraph.CreateTransientTexture(*_Device, "DynamicSunMap", desc);
+  if ( !oDynamicMap.IsValid() )
+    return false;
+  if ( first )
+  {
+    desc._Width = desc._Height = staticSize;
+    desc._DebugName = "StaticSunMap";
+    _StaticSunMap = _Device->CreateTexture(desc);
+  }
+  if ( !_StaticSunMap.IsValid() )
+    return false;
+  ioGraph.ImportTexture("StaticSunMap", _StaticSunMap,
+                        first ? Gpu::ResourceState::Undefined : Gpu::ResourceState::ShaderRead);
+
+  Vec4 staticPlanes[6], dynamicPlanes[6];
+  ExtractVulkanFrustumPlanes(staticVP, staticPlanes);
+  ExtractVulkanFrustumPlanes(dynamicVP, dynamicPlanes);
+  const auto & instances = iScene.GetCpuInstances();
+  const auto & meshes = iScene.GetCpuMeshHeaders();
+  if ( iInvalidate )
+    _CasterMotionFrames.clear();
+  _CasterMotionFrames.resize(instances.size(), 0u);
+  std::vector<SunCaster> fixed, moving;
+  fixed.reserve(_StaticCasters.size());
+  for ( uint32_t i = 0u; i < instances.size(); ++i )
+  {
+    const auto & inst = instances[i];
+    if ( !inst._Visible || !inst._IndexCount || !( inst._Flags & 1u ) || !( inst._RayTraceMask & 1u ) )
+      continue;
+    // A render frame can fall between simulation ticks. Keep recently moving
+    // rigid objects out of the static cache until they have settled.
+    uint8_t & motion = _CasterMotionFrames[i];
+    if ( inst._WorldMatrix != inst._PrevWorldMatrix )
+      motion = 30u;
+    else if ( motion )
+      --motion;
+    const bool dynamic = ( inst._Flags & 2u ) || motion;
+    const auto * mesh = inst._MeshIndex < meshes.size() ? &meshes[inst._MeshIndex] : nullptr;
+    if ( !IsInstanceInFrustum(inst, mesh, dynamic ? dynamicPlanes : staticPlanes) )
+      continue;
+    auto & list = dynamic ? moving : fixed;
+    list.push_back({ inst._WorldMatrix, i, inst._VertexOffset, inst._IndexOffset, inst._IndexCount });
+  }
+
+  const auto pipe = _SunPipeline;
+  const auto indexBuffer = iScene.GetIndexBuffer();
+  const auto & addr = iScene.GetAddresses();
+  auto record = [&]( const char * iName, Gpu::TextureHandle iMap, uint32_t iSize,
+                     const Mat4x4 & iVP, const std::vector<SunCaster> & iCasters ) {
+    SunShadowPush params;
+    params._LightViewProj = iVP;
+    params._VerticesAddr = addr._VerticesAddr;
+    params._InstancesAddr = addr._InstancesAddr;
+    ioGraph.AddGraphicsPass(iName, { Gpu::PassResourceAccess::WriteTexture(iMap, Gpu::ResourceState::DepthStencilWrite) },
+      [pipe, indexBuffer, iMap, iSize, params, iCasters]( Gpu::CommandList & ioCmd ) {
+        Gpu::RenderPassDepthAttachment depth;
+        depth._Texture = iMap;
+        ioCmd.BeginRendering(iSize, iSize, {}, &depth);
+        ioCmd.SetViewport(0, 0, float(iSize), float(iSize));
+        ioCmd.SetScissor(0, 0, iSize, iSize);
+        if ( indexBuffer.IsValid() && !iCasters.empty() )
+        {
+          ioCmd.BindPipeline(pipe);
+          ioCmd.BindBindlessSet(pipe, 0u);
+          ioCmd.BindIndexBuffer(indexBuffer, false, 0u);
+          SunShadowPush push = params;
+          for ( const auto & caster : iCasters )
+          {
+            push._InstanceIndex = caster._Instance;
+            ioCmd.PushConstants(pipe, &push, sizeof(push));
+            ioCmd.DrawIndexed(caster._IndexCount, 1u, caster._IndexOffset, 0, 0u);
+          }
+        }
+        ioCmd.EndRendering();
+      });
+  };
+
+  if ( first || iInvalidate || staticVP != _SunViewProj || fixed != _StaticCasters )
+  {
+    record("Sun_Static", _StaticSunMap, staticSize, staticVP, fixed);
+    _StaticCasters = std::move(fixed);
+    _SunViewProj = staticVP;
+  }
+  record("Sun_Dynamic", oDynamicMap, dynamicSize, dynamicVP, moving);
+  return true;
 }
 
 bool DeferredPipeline::EnsureHybridBuffers( uint32_t iWidth, uint32_t iHeight )
@@ -839,9 +1001,17 @@ void DeferredPipeline::RecordFrame(
   const bool hasUnjittered   = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) );
   camGpu._UnjitteredViewProj = hasUnjittered ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
   camGpu._SkyParamsAddr      = useSkyAtmo ? skyInfo._ParamsBufAddr : 0u;
-  _Device->UploadBuffer(cameraBuf, &camGpu, sizeof(camGpu));
-
   iScene.RecordSkinningPasses(ioGraph);
+  Gpu::TextureHandle dynamicSunMap;
+  const bool rasterSun = iHybrid && iHybrid->_RasterSunShadows && !iHybrid->_EnableRtShadows
+    && RecordSunShadows(ioGraph, iScene, iCamera._CameraPos, iHybrid->_InvalidateSunCache, dynamicSunMap);
+  if ( rasterSun )
+  {
+    camGpu._SunViewProj = _SunViewProj;
+    camGpu._StaticSunMap = _Device->GetBindlessTextureIndex(_StaticSunMap);
+    camGpu._DynamicSunMap = _Device->GetBindlessTextureIndex(dynamicSunMap);
+  }
+  _Device->UploadBuffer(cameraBuf, &camGpu, sizeof(camGpu));
 
   // Locate active ocean surface & record GPU FFT update when available
   const RTRT::WaterSurface * activeWater = nullptr;
@@ -1062,7 +1232,7 @@ void DeferredPipeline::RecordFrame(
     && ( wantShadows || wantGiRefl );
   // Bypass hand-crafted NrdDenoiser when DLSS-RR is active so the neural denoiser receives crisp raw RT signals
   const bool wantDenoise = ( wantShadows || wantGiRefl ) && iHybrid->_EnableDenoiser && !useDlssRr;
-  uint32_t hybridFlags   = 0u;
+  uint32_t hybridFlags   = rasterSun ? 8u : 0u;
 
   Gpu::BufferHandle finalShadowBuf = _ShadowRawBuffer;
   Gpu::BufferHandle finalGiBuf     = _DiffuseGiRawBuffer;
@@ -1234,6 +1404,11 @@ void DeferredPipeline::RecordFrame(
       Gpu::PassResourceAccess::ReadTexture(rtDepth,         Gpu::ResourceState::ShaderRead),
       Gpu::PassResourceAccess::WriteTexture(rtHdr,          Gpu::ResourceState::ColorAttachment)
     };
+    if ( rasterSun )
+    {
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(_StaticSunMap, Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(dynamicSunMap, Gpu::ResourceState::ShaderRead));
+    }
     if ( ( hybridFlags & 1u ) != 0u )
       accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(finalShadowBuf, Gpu::ResourceState::ShaderRead));
     if ( ( hybridFlags & 2u ) != 0u )

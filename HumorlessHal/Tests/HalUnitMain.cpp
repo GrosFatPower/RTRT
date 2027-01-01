@@ -85,6 +85,7 @@ bool TestGraphicsSettings()
   bool ok = Check(ResolvePreset(Preset::Auto, false, true) == Preset::Ultra, "Windows keeps Ultra");
   ok &= Check(ResolveAA(AntiAliasing::Auto, Preset::Ultra, false, true) == AntiAliasing::DLAA, "DLAA on supported Windows GPUs");
   ok &= Check(ResolveAA(AntiAliasing::Auto, Preset::Ultra, false, false) == AntiAliasing::FXAA, "Ultra FXAA fallback");
+  ok &= Check(ResolvePreset(Preset::Auto, false, false) == Preset::Low, "Vulkan raster fallback");
   ok &= Check(ResolvePreset(Preset::Auto, true, true) == Preset::Medium, "Metal hybrid default");
   ok &= Check(ResolvePreset(Preset::Auto, true, false) == Preset::Low, "Metal without native shaders");
   ok &= Check(ResolveAA(AntiAliasing::DLAA, Preset::Medium, true, false) == AntiAliasing::Off, "Revalidate unsupported AA");

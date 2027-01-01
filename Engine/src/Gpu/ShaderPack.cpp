@@ -265,6 +265,8 @@ std::vector<ShaderManifestEntry> ShaderPack::GetEngineShaderManifest( bool iIncl
   add("Shaders/Slang/PostProcess/SelectionOutline.slang", "FSMain", ShaderStage::Fragment, postPaths);
 
   // Deferred Pipeline
+  add("Shaders/Slang/Deferred/SunShadow.slang", "VSMain", ShaderStage::Vertex, defPaths);
+  add("Shaders/Slang/Deferred/SunShadow.slang", "FSMain", ShaderStage::Fragment, defPaths);
   add("Shaders/Slang/Deferred/GBuffer.slang", "VSMain", ShaderStage::Vertex, defPaths);
   add("Shaders/Slang/Deferred/GBuffer.slang", "FSMain", ShaderStage::Fragment, defPaths);
   add("Shaders/Slang/Deferred/Lighting.slang", "VSMain", ShaderStage::Vertex, defPaths);

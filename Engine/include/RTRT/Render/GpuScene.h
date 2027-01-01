@@ -86,6 +86,7 @@ public:
   uint32_t GetMeshCount()          const { return static_cast<uint32_t>(_CpuMeshHeaders.size()); }
   uint32_t GetMaterialCount()      const { return static_cast<uint32_t>(_CpuMaterials.size()); }
   uint32_t GetInstanceCount()      const { return static_cast<uint32_t>(_CpuInstances.size()); }
+  const std::vector<GpuLightData> & GetCpuLights() const { return _CpuLights; }
   uint32_t GetLightCount()         const { return static_cast<uint32_t>(_CpuLights.size()); }
   uint32_t GetTextureCount()       const { return static_cast<uint32_t>(_TextureMap.size()); }
   uint32_t GetActiveSkinJobCount() const { return static_cast<uint32_t>(_PendingSkinJobs.size()); }

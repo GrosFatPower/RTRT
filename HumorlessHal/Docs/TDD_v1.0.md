@@ -246,13 +246,17 @@ Use stable identifiers for links between gameplay definitions and scene entities
 
 **M6.1b.1 — Measurement.** Report actual framebuffer and internal pixels separately from logical window size. Keep HUD and presentation at output resolution. Use the host RenderGraph timings for the previous frame. Exclude warmup, spawning and frames outside the requested population from horde percentiles. Report sample counts and identify empty runs. Compare the same camera and workload with VSync off.
 
-**M6.1b.2 — Hybrid rendering.** Preserve Windows Ultra at native resolution with its existing AA selection, two diffuse samples, reflections, temporal and four spatial filter passes. High retains one full-resolution sample. Medium uses deterministic RT sun visibility, environment diffuse and specular lighting, material AO and first-person fill. Use Medium on the base Apple M4 with a 1920×1080 internal ceiling and AA off for headroom. Offer faster FXAA separately. Persist manual graphics choices per user, apply command-line overrides for one run and invalidate temporal history when switching. Include hardware and compute variants in Metal packs and cross-compilation tests. Low initially provides a no-RT measurement baseline without sun shadows.
+**M6.1b.2 — Hybrid rendering.** Preserve Windows Ultra at native resolution with its existing AA selection, two diffuse samples, reflections, temporal and four spatial filter passes. High retains one full-resolution sample. Medium uses deterministic RT sun visibility, environment diffuse and specular lighting, material AO and first-person fill. Use Medium on the base Apple M4 with a 1920×1080 internal ceiling and AA off for headroom. Offer faster FXAA separately. Persist manual graphics choices per user, apply command-line overrides for one run and invalidate temporal history when switching. Include hardware and compute variants in Metal packs and cross-compilation tests.
 
-**M6.1b.3 — Compatibility.** Complete Low with cached static raster sun shadows and nearby dynamic casters. Skip RT acceleration builds and dispatches. Revalidate requested settings, fall back to a supported tier on optional pipeline failure and show the effective choice. Default unknown devices to Low once raster shadows are available. Validate compute BVH independently.
+**M6.1b.3 — Raster sun shadows.** Low samples two orthographic D32 maps for the directional light at index zero. Both use a 9.375 cm texel footprint, normal and depth bias, four filtered depth comparisons per map and a fade over the outer 10% of the projected radius. The lighting pass applies the darker visibility to direct sunlight only. Sky lighting and material AO remain active. Opaque casters use their rendered geometry. The depth pass skips hidden instances, non-casters and objects excluded by ray mask bit zero, including first-person rigs. Alpha cutouts are treated as solid silhouettes.
+
+- `Sun_Static` covers 192 m at 2048². Its origin follows the camera in 12 m steps. Moving to a new cell, changing sun direction, changing the visible light-space caster set or transforms, updating geometry or resetting history refreshes the map.
+- `Sun_Dynamic` covers 96 m at 1024² and runs after skinning each frame. Skinned actors and recently moving objects use this map. Rigid objects return to the static set after 30 still frames so fixed-step animation does not invalidate the cache between ticks. Both passes cull against the light frustum to include off-camera blockers.
+- Low skips BLAS and TLAS builds, ray dispatches and GI filters. The two depth maps occupy 20 MiB. The shorter dynamic range and finite texel size trade distant shadows and contact detail for performance. Test edge fades and camera cell transitions during qualification.
 
 **Future options.** Profile compact G-buffer formats, TLAS synchronization and instancing. Consider offline path-traced lightmaps and irradiance probes for moving characters in the M6.2 editor. Evaluate half-resolution GI and depth-aware reconstruction separately from Ultra. Consider MetalFX spatial or temporal upscaling on macOS, with capability checks and native fallback. Keep upscaling independent of lighting quality and exclude DLSS, MetalFX and dynamic resolution from native performance qualification.
 
-**Controls.** The pause menu saves the preset, AA and render size in `graphics.json` under `%LOCALAPPDATA%/HumorlessHal` or `~/Library/Application Support/HumorlessHal`. Command-line choices override saved values for the session. Auto currently selects Ultra on Vulkan and Medium on Metal with native ray pipelines, otherwise Low on Metal. Only the base M4 has been benchmarked here. High and Ultra default to full output dimensions. Explicit DLAA and DLSS Quality control their own internal size. Medium and High FXAA estimate edge contrast in compressed luminance and apply ACES and sRGB conversion once per output pixel. Ultra retains the original display-space FXAA.
+**Controls.** The pause menu saves the preset, AA and render size in `graphics.json` under `%LOCALAPPDATA%/HumorlessHal` or `~/Library/Application Support/HumorlessHal`. Command-line choices override saved values for the session. Auto selects Ultra on Vulkan with native RT and Medium on the tested Apple M4 with native RT. Other Metal devices default to Low until benchmarked. Manual RT choices remain available on capable hardware. Missing native pipelines or a failed acceleration build fall back to Low without overwriting the saved preference. Explicit `--compute-bvh` allows diagnostic compute traversal. High and Ultra default to full output dimensions. Explicit DLAA and DLSS Quality control their own internal size. Medium and High FXAA estimate edge contrast in compressed luminance and apply ACES and sRGB conversion once per output pixel. Ultra retains the original display-space FXAA.
 
 - `--preset auto|low|medium|high|ultra` and `--aa auto|off|fxaa|dlaa|dlss` select graphics options.
 - `--output-size WxH` requests physical framebuffer pixels. `--render-size auto|native|WxH` controls scene resolution. Verify both dimensions in `HAL_GRAPHICS`. The current scaled path samples HDR with linear filtering.
@@ -290,6 +294,27 @@ With the default Retina output (1080p internal → 1440p), 200 enemies on Auto p
 | Ultra, original FXAA | 1080p → 1080p | 48.99 | 50.74 | 51.31 |
 
 The native horde runs cleared 16.67 ms p99. The Colonnade still needs headroom, especially for G-buffer geometry and overdraw. High and Ultra are visual reference modes on this GPU. Verify sustained combat, heat, other Apple chips, Windows Ultra visuals and packaged game builds in .4. Both shader targets compiled 60 variants and the Metal deferred pipeline booted from a pack without live compilation.
+
+#### M6.1b.3 Low versus Medium
+
+Release ARM64 on the same M4, native Metal, 1920×1080 internal and output, VSync and AA off. Repeat the Crucible run in Low, Medium, Medium, Low order. The table follows execution order and includes only intervals with exactly 200 enemies alive after warmup. The earlier unshadowed Low preview above is historical.
+
+```sh
+for preset in low medium medium low; do
+  build/Release/HumorlessHal --preset "$preset" --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --smoke-frames 450
+done
+```
+
+| Preset | Samples | p50 ms | p95 ms | p99 ms | Median FPS |
+|---|---:|---:|---:|---:|---:|
+| Low | 345 | 11.07 | 13.00 | 13.58 | 90.4 |
+| Medium | 315 | 11.82 | 14.49 | 15.20 | 84.6 |
+| Medium | 311 | 11.96 | 14.31 | 15.48 | 83.6 |
+| Low | 348 | 11.01 | 13.70 | 15.29 | 90.8 |
+
+Both presets met the 16.67 ms p99 target. Low saved about 0.85 ms comparing the average of the two medians per preset. The isolated dynamic depth pass averaged 1.22–1.23 ms versus 1.05–1.06 ms for the RT shadow dispatch. These timings exclude acceleration maintenance outside the graph. The static map was reused throughout both measured Low intervals, so these runs do not establish the cost of frequent cache invalidations. Keep Medium as Auto on the M4 for wider shadow coverage. Low provides extra median headroom. A separate empty Colonnade Low run at the same native resolution measured 9.96 / 10.86 / 11.13 ms p50 / p95 / p99 across 140 eligible frames.
+
+**Validation.** The Metal pixel test covers static occlusion, cache reuse, a moving blocker, removal of its old shadow and exclusion of a non-caster. The offline pipeline test boots with and without native ray-query variants. All 62 Metal and SPIR-V shader variants compiled. Windows rendering, unsupported hardware, moving-camera visual checks and the 15-minute stress run remain open.
 
 **Verification**
 
