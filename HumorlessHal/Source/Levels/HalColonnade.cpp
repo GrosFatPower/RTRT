@@ -27,7 +27,7 @@ struct PieceSpec
 {
   const char * _Prefix;
   Piece * _Output;
-  std::initializer_list<const char *> _Companions;
+  std::initializer_list<const char *> _Companions = {};
 };
 
 // Keep related parts in sheet space until the entire assembly can be centered and scaled.
