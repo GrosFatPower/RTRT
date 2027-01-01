@@ -373,6 +373,66 @@ Use the timed command above with `--smoke-frames 450` in place of `--stress-seco
 
 **Regression checks.** All 18 Hal tests and nine targeted engine tests passed on M4, covering AppHost, offline and cross-backend shaders, deferred rendering, acceleration structures, hybrid RT and sky LUTs. A four-second shipping rerun verified the final population guard. Invalid durations and incompatible stress options returned nonzero.
 
+#### M6.1b.5 Sustained combat profile on M4
+
+**Decision.** Keep Medium as the M4 default while optimizing crowded views. The native 1080p target remains p99 ≤ 16.67 ms with 200 live enemies for 15 minutes. The qualification run above needs to shed **about 8 ms** at p99. A one-minute pass is a screening result only.
+
+**Method.** Same M4 and offline Release package as M6.1b.4, based on `19b3b8d`. Each process restarted the rotating Crucible workload from the same spawn, sustained 200 enemies and recorded 308 kills. Every row measured 60 seconds after warmup, with GI, reflections, denoising, AA and VSync off. Output was always 1920×1080. The number of rendered frames and exact camera samples varied with throughput. Read the repeated Medium runs as a check on drift. The [profile data](../../BenchmarkResults/HumorlessHal_M4_Combat_Profile.json) includes frame counts, timings, scene counters and the test order.
+
+```sh
+./bin/HumorlessHal --horde-bench 200 --stress-seconds 60 --output-size 1920x1080 --render-size native --preset medium --aa off
+```
+
+For the supported comparisons use `--preset low`, add `--no-shadows` or change `--render-size`. The no-decal probe passed a null decal renderer to the deferred pipeline while keeping spawning, lifetimes and all other simulation active. The particle probe likewise skipped rendering while keeping the simulation. The sort probe used stable near-to-far G-buffer submission by squared distance to transformed mesh centers. These experiments and the extra timers used temporary profiling builds. The shipped presets and Windows Ultra remain unchanged.
+
+| Run in test order | Frames | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|
+| Medium native | 4,938 | 11.83 | 18.52 | 20.40 |
+| Medium without decal rendering | 5,607 | 9.26 | 17.52 | 19.89 |
+| Medium 1280×720 internal | 6,365 | 8.98 | 12.92 | 14.29 |
+| Medium without shadows or TLAS | 6,021 | 9.31 | 14.53 | 16.20 |
+| Low native, raster shadows | 5,225 | 11.50 | 16.66 | 18.61 |
+| Medium native repeat | 4,847 | 12.20 | 18.48 | 20.51 |
+| Medium native, detailed counters | 4,834 | 12.23 | 18.74 | 20.73 |
+| Medium native, near-first probe | 4,875 | 12.31 | 17.70 | 19.41 |
+| Shipping Medium 1600×900 internal | 5,694 | 9.70 | 15.55 | 17.10 |
+| Shipping Medium 1280×720 internal | 6,364 | 8.99 | 12.95 | 14.29 |
+| Medium native, particle rendering off | 5,002 | 11.77 | 18.06 | 19.99 |
+
+**Timing attribution.** The temporary probes used a frame ID for CPU scopes, the Metal submission completion handler and scene counts. For an interval between two render callbacks, pair the earlier submitted render command buffer and visible instances with the following simulation and acceleration update. Medium waits for that update on the same queue. With Low or shadows off, more than one frame can be outstanding, so compare aggregate GPU distributions only. Durations overlap. Adding CPU waits and GPU durations double-counts work.
+
+- **GPU pressure.** In the first Medium run, frame time correlated with render command buffer GPU duration (Pearson r = 0.991). In the slowest 1% of intervals, wall time averaged 21.44 ms, GPU rendering 19.61 ms and sampled CPU work outside acceleration and acquisition 6.47 ms. Fixed simulation averaged 1.36 ms there, including enemy AI and physics. The view weapon, animation, hierarchy, LOD and skinning preparation group averaged 3.95 ms. Preserve simulation rate and gameplay events.
+- **Crowded views.** Of 519 over-budget intervals, 462 had at least 500 frustum-visible render instances. These are mesh instances, including scenery and multiple parts per actor. No interval with fewer than 100 visible instances missed. All intervals still had 200 live enemies. Removing decals helped average throughput but left 370 misses in the ≥500 group.
+- **Synchronization.** In that same slowest 1%, the CPU spent 13.62 ms inside Metal TLAS commit and completion while the TLAS command buffer itself averaged 0.68 ms on GPU. `GpuAccelStruct::BuildHwTlas` waits behind earlier rendering. Removing shadows also skips TLAS maintenance and shifts backpressure to drawable acquisition (5.69 ms mean). The difference from Medium measures both changes. Removing the wait alone cannot recover 13.62 ms.
+
+**Where the GPU time goes.** The detailed Medium probe collected the prior render graph timestamps after the synchronous TLAS update, before reusing the Metal counter slots. This avoids assigning an immediate post-submit read to a still-running frame. The pass sum averaged 10.80 ms and the independently timed render command buffer averaged 10.80 ms. The slowest 49 of 4,834 intervals averaged 21.96 ms wall and 20.05 ms GPU. The table compares means for those same intervals. Individual pass percentiles would select different frames.
+
+| Measurement | All intervals | Slowest 1% |
+|---|---:|---:|
+| G-buffer | 3.14 ms | **8.55 ms** |
+| Billboard particles | 0.34 ms | **2.95 ms** |
+| RT sun shadows | 1.59 ms | 2.58 ms |
+| Deferred lighting | 2.62 ms | 2.47 ms |
+| GPU skinning | 0.85 ms | **2.05 ms** |
+| Post-process | 0.57 ms | 0.66 ms |
+| Projected decals | 1.44 ms | 0.50 ms |
+| Visible instance triangles before depth rejection | 0.65 M | 1.81 M |
+| Skinning dispatches / vertices | 226 / 0.71 M | 554 / 1.41 M |
+
+G-buffer time tracked visible triangle count (r = 0.894). The renderer already frustum-culls mesh bounds but issues one indexed draw per surviving G-buffer instance. Skinning dispatches once per pending job. The data points to expensive crowded views, with both geometry and pixel work contributing. The near-first probe reduced p99 from 20.73 to 19.41 ms. Its slowest 1% shifted toward particle-heavy frames. Skipping particle rendering alone with the original order measured 19.99 ms p99. These tests select different slow frames, so their gains cannot be added.
+
+A separate problem appears when looking away from the crowd. Projected decal cost tracked summed screen rectangle area including overlap (r = 0.959). On 2,261 frames with a full-screen decal rectangle, the decal pass averaged 2.58 ms, versus 0.44 ms on the remaining 2,573. In `ComputeDecalNdcRect`, even one corner behind the eye can expand a surviving box to the entire screen. Some nearby marks really do cover the view, so measure the benefit of tighter bounds before reducing decal density.
+
+**Scaled fallback.** At 1080p output the uninstrumented shipping build measured 17.10 ms p99 at 1600×900 internal and 14.29 ms at 1280×720. This used the existing linear filter. Try `--preset medium --aa off --output-size 1920x1080 --render-size 1280x720` for current playtesting. Evaluate optional MetalFX against that baseline, including reconstruction time, edge shimmer and ghosting. Keep output-resolution UI and a native option. Neither MetalFX nor sustained 15-minute performance at the reduced size was measured.
+
+**Proposed optimization sequence.** Treat these as experiments. Compare one change at a time against the same build and camera script. Savings from different runs can overlap.
+
+1. **Reduce horde geometry and skinning together.** Test the near-first ordering behind a Medium/Low switch. Use projected size with hysteresis for shared lower-poly enemy meshes, including coarser skeletons where practical. Preserve close silhouettes, animation events, projectile hitboxes and off-screen shadow casters. Reuse unchanged skin outputs and batch compatible skin jobs. Track visible triangles, skinned vertices, draw count and the slowest 1% G-buffer time. Check depth ties, masked materials and LOD transitions in motion.
+2. **Limit particle fill during close combat.** Measure projected area per effect. Fade oversized near-camera smoke, merge overlapping low-opacity sprites and prototype half-resolution soft particles with depth-aware compositing. Keep projectile cues, muzzle flashes and HUD sharp. Verify readability during explosions against the baseline.
+3. **Reduce shadow work and serialization.** Test reduced-resolution RT visibility with depth/normal-aware reconstruction on Medium. On Low, use simplified caster meshes in the dynamic sun pass. Then test frame-owned Metal TLAS input, scratch and output resources with explicit GPU dependencies and deferred retirement. Check shadow stability, stale transforms, resource lifetimes and frame latency. Retain the current synchronization until those checks pass.
+4. **Recover average GPU headroom.** Clip decal box edges against the near plane before computing conservative screen bounds. Check camera-inside cases and compare edge coverage. If bandwidth remains limiting, test packing the four RGBA16F G-buffer attachments on Low/Medium, starting with albedo/metalness. Retain precision for depth, velocity and temporal consumers. Keep the existing Windows Ultra path as the visual reference.
+5. **Validate and qualify.** Repeat 60-second baseline/change pairs in both orders. Keep the 100-enemy gate and report 250 separately. For candidates passing 200, repeat native 1080p for 900 seconds and report per-minute p99, overall p99, missed frames and worst frame. Run a separate scaled test for any macOS fallback and compare the Colonnade in motion. Recheck Windows Vulkan Ultra and M1/M2-class hardware before closing qualification.
+
 **Verification**
 
 - Launch packaged builds without a live shader compiler on Windows Vulkan and Apple Silicon Metal. Cover non-NVIDIA hardware, an M1/M2-class Mac and a hardware-accelerated RT Mac where available. Record untested devices explicitly.
