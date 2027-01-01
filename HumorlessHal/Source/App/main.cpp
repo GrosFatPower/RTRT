@@ -6,6 +6,7 @@
 #include <RTRT/Framework/App/AppHost.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -20,6 +21,7 @@ void PrintUsage( const char * iExeName )
   std::cout << "Options:" << std::endl;
   std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
+  std::cout << "  --stress-seconds N         Sustain --horde-bench with scripted combat for N seconds" << std::endl;
   std::cout << "  --preset auto|low|medium|high|ultra\n"
                "  --output-size WxH          Request a framebuffer size in physical pixels\n"
                "  --render-size auto|native|WxH   Internal size (explicit DLAA/DLSS selects its own size)\n"
@@ -46,6 +48,7 @@ int main( int iArgc, char ** iArgv )
   bool        rebuildGym  = false;
   uint32_t    smokeFrames = 0u;
   uint32_t    hordeBench  = 0u;
+  uint32_t    stressSeconds = 0u;
   Hal::GraphicsOptions graphics;
   graphics._Settings = Hal::LoadGraphics(Hal::GraphicsPath());
 
@@ -61,10 +64,19 @@ int main( int iArgc, char ** iArgv )
     {
       mapPreset = iArgv[++i];
     }
-    else if ( ( arg == "--horde-bench" ) && ( ( i + 1 ) < iArgc ) )
+    else if ( ( arg == "--horde-bench" || arg == "--stress-seconds" ) && ( i + 1 < iArgc ) )
     {
-      hordeBench = static_cast<uint32_t>(std::max(1, std::atoi(iArgv[++i])));
-      mapPreset  = "crucible";
+      const std::string value = iArgv[++i];
+      const char * end = value.data() + value.size();
+      uint32_t & count = arg == "--horde-bench" ? hordeBench : stressSeconds;
+      const auto result = std::from_chars(value.data(), end, count);
+      if ( result.ec != std::errc{} || result.ptr != end || count == 0u )
+      {
+        std::cerr << arg << " requires a positive integer." << std::endl;
+        return 1;
+      }
+      if ( arg == "--horde-bench" )
+        mapPreset = "crucible";
     }
     else if ( arg == "--no-shadows" )
       graphics._Shadows = false;
@@ -95,6 +107,15 @@ int main( int iArgc, char ** iArgv )
     }
   }
 
+  if ( stressSeconds )
+  {
+    if ( !hordeBench || smokeFrames || mapPreset != "crucible" || !worldPath.empty() )
+    {
+      std::cerr << "--stress-seconds requires --horde-bench without --smoke-frames or a custom map." << std::endl;
+      return 1;
+    }
+    smokeFrames = UINT32_MAX;
+  }
   if ( ( hordeBench > 0u ) && ( smokeFrames == 0u ) )
     smokeFrames = 180u;
 
@@ -123,5 +144,7 @@ int main( int iArgc, char ** iArgv )
   app.SetSmokeFrameLimit(smokeFrames);
   app.SetHordeBenchCount(hordeBench);
   app.SetGraphics(graphics);
-  return host.Run(app);
+  app.SetStressSeconds(stressSeconds);
+  const int result = host.Run(app);
+  return result == 0 && stressSeconds && !app.StressComplete() ? 2 : result;
 }

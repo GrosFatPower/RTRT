@@ -14,6 +14,8 @@ void HalWaveDirector::Reset()
   _Active                = false;
   _Victory               = false;
   _BenchmarkMode         = false;
+  _SustainHorde          = false;
+  _TargetCounts.fill(0u);
   _CourtMode             = false;
   _CurrentWaveIndex      = 0u;
   _CurrentWaveSize       = 0u;
@@ -128,10 +130,11 @@ void HalWaveDirector::StartCourt( std::vector<HalWaveDef> iWaves, const Vec3 & i
   EnqueueWave(0u);
 }
 
-void HalWaveDirector::StartBenchmarkHorde( uint32_t iCount )
+void HalWaveDirector::StartBenchmarkHorde( uint32_t iCount, bool iSustain )
 {
   Reset();
   _BenchmarkMode = true;
+  _SustainHorde = iSustain;
   _Active        = true;
   _MusicState    = HalMusicState::Climax;
 
@@ -149,7 +152,11 @@ void HalWaveDirector::StartBenchmarkHorde( uint32_t iCount )
   };
 
   for ( uint32_t i = 0u; i < iCount; ++i )
-    _PendingQueue.push_back(PendingSpawn{ pattern[i % 10u], 1u });
+  {
+    const auto type = pattern[i % 10u];
+    _PendingQueue.push_back(PendingSpawn{ type, 1u });
+    ++_TargetCounts[static_cast<size_t>(type)];
+  }
 
   _CurrentWaveIndex = 1u;
   _CurrentWaveSize  = iCount;
@@ -208,6 +215,27 @@ void HalWaveDirector::FixedTick( float iFixedDt,
     }
   }
 
+  // Timed stress runs replace casualties after combat, before rendering.
+  // Keep the initial spawn throttle and the original mix of archetypes.
+  const bool replenish = _SustainHorde && _PendingQueue.empty();
+  if ( replenish )
+  {
+    auto missing = _TargetCounts;
+    if ( const auto * pool = ioWorld.TryGetPool<HalEnemyComponent>() )
+    {
+      for ( size_t i = 0; i < pool->Handles().size(); ++i )
+      {
+        const auto * vit = ioWorld.GetComponent<HalVitalityComponent>(pool->Handles()[i]);
+        auto & count = missing[static_cast<size_t>(pool->Data()[i]._Archetype)];
+        if ( vit && !vit->_Dead && count )
+          --count;
+      }
+    }
+    for ( size_t i = 0; i < missing.size(); ++i )
+      for ( uint32_t n = 0; n < missing[i]; ++n )
+        _PendingQueue.push_back({ static_cast<HalEnemyArchetype>(i), 1u });
+  }
+
   // 2. Drain spawn queue (fast burst in benchmark mode; paced trickle + active cap in gameplay)
   if ( !_PendingQueue.empty() )
   {
@@ -253,7 +281,7 @@ void HalWaveDirector::FixedTick( float iFixedDt,
     uint32_t toSpawn = 0u;
     if ( _BenchmarkMode )
     {
-      toSpawn = std::min<uint32_t>(kMaxSpawnsPerTick, queueSize);
+      toSpawn = replenish ? queueSize : std::min<uint32_t>(kMaxSpawnsPerTick, queueSize);
     }
     else
     {

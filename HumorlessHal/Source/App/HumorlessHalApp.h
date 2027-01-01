@@ -66,6 +66,8 @@ public:
   void SetInitialMapPreset( const std::string & iPreset ) { _MapPreset = iPreset; }
   void SetRebuildGym( bool iRebuild ) noexcept { _RebuildGym = iRebuild; }
   void SetSmokeFrameLimit( uint32_t iMaxFrames ) noexcept { _SmokeFrameLimit = iMaxFrames; }
+  void SetStressSeconds( uint32_t iSeconds ) noexcept { _StressSeconds = iSeconds; }
+  bool StressComplete() const noexcept { return _StressComplete; }
   void SetHordeBenchCount( uint32_t iCount ) noexcept { _HordeBenchCount = iCount; }
   void SetGraphics( const GraphicsOptions & iGraphics ) { _Graphics = iGraphics; }
 
@@ -216,6 +218,12 @@ private:
   int32_t             _HudFontPreset            = 1; // 0 = Small (1.0x), 1 = Standard (1.20x), 2 = Large (1.35x)
   RTRT::Core::TextureHandle        _BulletHoleDecalTex;
   RTRT::Core::TextureHandle        _ScorchCraterDecalTex;
+  uint32_t _StressSeconds = 0u;
+  bool _StressComplete = false;
+  double _StressStart = 0.0;
+  double _StressLast = 0.0;
+  double _StressReport = 60.0;
+  size_t _StressOffset = 0u;
   uint32_t                         _BenchWarmupFrames = 0u;
   std::vector<float>               _BenchFrameMs;
 

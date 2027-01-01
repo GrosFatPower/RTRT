@@ -35,6 +35,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -994,6 +995,29 @@ bool TestWaveDirectorOverlapAndBaitAmbush()
   director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
   bool ok = true;
   ok &= Check(enemySys.CountAliveEnemies(world) == Hal::HalWaveDirector::kMaxSpawnsPerTick, "Benchmark spawn throttle == 16/tick");
+
+  // Stress mode keeps the spawn throttle, then replaces casualties by type.
+  enemySys.ClearAllEnemies(world, physics);
+  director.StartBenchmarkHorde(40u, true);
+  auto tick = [&]() {
+    director.FixedTick(kFixedDt, db, enemySys, gates, player, world, assets, physics, &fb);
+  };
+  tick();
+  ok &= Check(enemySys.CountAliveEnemies(world) == 16u, "Stress initial spawn throttle");
+  tick();
+  tick();
+  auto * enemies = world.TryGetPool<Hal::HalEnemyComponent>();
+  if ( !Check(enemies && enemies->Handles().size() == 40u, "Stress roster spawned") )
+    return false;
+  for ( size_t i = 0u; i < 21u; ++i )
+    world.GetComponent<Hal::HalVitalityComponent>(enemies->Handles()[i])->_Dead = true;
+  tick();
+  tick();
+  std::array<uint32_t, 5> counts{};
+  for ( size_t i = 0; i < enemies->Handles().size(); ++i )
+    if ( !world.GetComponent<Hal::HalVitalityComponent>(enemies->Handles()[i])->_Dead )
+      ++counts[static_cast<size_t>(enemies->Data()[i]._Archetype)];
+  ok &= Check(counts == std::array<uint32_t, 5>{ 16, 8, 8, 4, 4 }, "Stress replaces a burst without counting lingering corpses twice");
 
   // Reset and verify paced Crucible waves
   enemySys.ClearAllEnemies(world, physics);

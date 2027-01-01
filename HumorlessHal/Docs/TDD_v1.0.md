@@ -314,7 +314,64 @@ done
 
 Both presets met the 16.67 ms p99 target. Low saved about 0.85 ms comparing the average of the two medians per preset. The isolated dynamic depth pass averaged 1.22–1.23 ms versus 1.05–1.06 ms for the RT shadow dispatch. These timings exclude acceleration maintenance outside the graph. The static map was reused throughout both measured Low intervals, so these runs do not establish the cost of frequent cache invalidations. Keep Medium as Auto on the M4 for wider shadow coverage. Low provides extra median headroom. A separate empty Colonnade Low run at the same native resolution measured 9.96 / 10.86 / 11.13 ms p50 / p95 / p99 across 140 eligible frames.
 
-**Validation.** The Metal pixel test covers static occlusion, cache reuse, a moving blocker, removal of its old shadow and exclusion of a non-caster. The offline pipeline test boots with and without native ray-query variants. All 62 Metal and SPIR-V shader variants compiled. Windows rendering, unsupported hardware, moving-camera visual checks and the 15-minute stress run remain open.
+**Validation.** The Metal pixel test covers static occlusion, cache reuse, a moving blocker, removal of its old shadow and exclusion of a non-caster. The offline pipeline test boots with and without native ray-query variants. All 62 Metal and SPIR-V shader variants compiled. See M6.1b.4 below for platform coverage and sustained combat results.
+
+#### M6.1b.4 M4 qualification
+
+**Scope.** Base Apple M4 MacBook Air with 24 GB unified memory, ARM64 Release, native Metal, VSync off. The shipping executable was built with `RTRT_SHIPPING=ON`, `RTRT_GPU_BACKEND=METAL` and `RTRT_ENABLE_SLANG=OFF`. Its dynamic dependencies contained no Slang library. Launch from a staged directory containing `bin/HumorlessHal`, its runtime libraries, `Shaders.rtrtpack`, `Assets.rtrtpak` and the Hal assets and config tree for direct file readers. Use a separate profile directory for QA. This tests a local shipping layout. A signed macOS application bundle and clean machine deployment remain separate checks.
+
+The first offline game launch failed while loading SunShadow. AppHost now initializes the compiler wrapper when a global shader pack is mounted, including builds without live Slang. Both the actual game launch and the offline pipeline tests are needed to cover this path.
+
+**Timed combat.** The short benchmark fills the arena once. The timed mode keeps the original composition alive across the entire sample. For 200 enemies that means 80 Jackals, 40 Solar Casters, 40 Overload Zealots, 20 Bronze Minotaurs and 20 Sand Gargoyles. Initial spawns remain limited to 16 per tick. After combat each fixed tick the director replaces casualties by archetype using the spawn alcoves. Dead bodies can linger but do not count toward the target. Hal turns once per 12 simulated seconds and holds fire with health replenished. Movement input is zero, knockback is active and pickup ambushes are suppressed. This workload measures scripted combat.
+
+```sh
+./bin/HumorlessHal --preset auto --aa auto --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 900
+```
+
+Timing begins after 20 consecutive eligible frames. The stress clock measures elapsed time between frame recording callbacks, including waits and stalls, independently of the simulation delta clamp. Each minute logs its own percentiles and cumulative kills. The final percentiles come from all recorded intervals. A population mismatch after warmup aborts the run. A successful process exit indicates completion, and the p99 budget is assessed separately.
+
+**200-enemy stress outcome — completed, performance target missed.** Auto selected Medium with native ray queries, RT sun shadows and AA off. The shipping process exited normally after 900.007 measured seconds. All 59,786 intervals had 200 live enemies at both endpoints. The minute totals reconcile with the full run. There were 1,877 kills. The game averaged 66.43 FPS, with p50 **14.44 ms**, p95 **22.22 ms** and p99 **24.64 ms**. Every minute exceeded the 16.67 ms p99 target. The last minute averaged 55.7 FPS. Enemy turnover varied sharply even at a constant population. A minute with few kills can still include many nearby enemies and effects.
+
+| Minute | Frames | Kills in minute | p50 ms | p95 ms | p99 ms | Max ms |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4960 | 308 | 11.74 | 18.36 | 20.06 | 25.47 |
+| 2 | 4232 | 139 | 13.40 | 19.15 | 21.02 | 32.33 |
+| 3 | 4263 | 135 | 13.68 | 19.87 | 21.72 | 30.74 |
+| 4 | 4260 | 138 | 13.60 | 19.79 | 21.04 | 23.04 |
+| 5 | 3925 | 2 | 14.23 | 21.39 | 22.65 | 24.84 |
+| 6 | 4005 | 249 | 14.16 | 21.75 | 23.75 | 49.17 |
+| 7 | 3752 | 1 | 15.11 | 22.01 | 23.31 | 26.04 |
+| 8 | 3839 | 125 | 14.73 | 22.60 | 24.53 | 42.87 |
+| 9 | 4348 | 114 | 13.27 | 22.40 | 24.90 | 44.78 |
+| 10 | 3826 | 140 | 14.52 | 22.06 | 23.87 | 31.28 |
+| 11 | 3542 | 3 | 15.69 | 24.20 | 25.87 | 29.01 |
+| 12 | 3798 | 141 | 15.15 | 23.22 | 25.23 | 33.75 |
+| 13 | 3934 | 243 | 14.81 | 24.17 | 26.60 | 60.11 |
+| 14 | 3762 | 136 | 15.57 | 23.08 | 24.83 | 42.94 |
+| 15 | 3340 | 3 | 17.21 | 23.67 | 24.71 | 27.99 |
+
+**Profiling priorities.** GPU pass means per measured frame were 4.00 ms for G-buffer, 2.82 ms for lighting, 2.27 ms for decals, 1.90 ms for RT shadows and 1.14 ms for skinning. Decals ran on 55,233 frames. These averages cannot isolate the slowest frames. Log per-frame CPU, acceleration update and GPU timings together with visible actor and decal counts before attributing the p99 misses. Compare matched camera paths with decals toggled and measure a full Low run before changing Auto. The test did not log temperature or clocks, so it cannot establish thermal throttling.
+
+**Short Crucible runs.** These single-spawn runs followed the stress test, using a 450-frame limit except for the compute diagnostic at native 1920×1080 with VSync and AA off. Measure only eligible frames before the first population drop. The short-run p99 gate is 16.67 ms at 100 enemies, with 200 and 250 reported separately.
+
+| Preset and ray path | Live | Measured frames | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|
+| Auto → Medium hardware | 100 | 418 | 9.23 | 10.28 | 10.54 |
+| Auto → Medium hardware | 200 | 316 | 12.03 | 14.05 | 14.79 |
+| Auto → Medium hardware | 250 | 276 | 13.51 | 15.75 | 16.65 |
+| Auto → Medium hardware | 250 | 275 | 13.48 | 15.81 | 17.32 |
+| Auto → Medium hardware | 200 | 312 | 12.13 | 14.39 | 15.29 |
+| Auto → Medium hardware | 100 | 420 | 9.12 | 10.87 | 12.49 |
+| Low raster | 200 | 347 | 11.08 | 13.56 | 14.30 |
+| Medium compute BVH | 200 | 139 | 14.69 | 16.27 | 16.92 |
+
+Use the timed command above with `--smoke-frames 450` in place of `--stress-seconds 900` and vary `--horde-bench`. The final compute diagnostic used `--compute-bvh --preset medium --smoke-frames 160`. Both 100 and 200 cleared the budget twice on Auto. The 250 results straddled the threshold. In a separate 60.001 s Low combat sample, 200 enemies stayed alive across 4,641 intervals with 308 kills. Low measured 12.90 / 19.61 / 21.72 ms at p50 / p95 / p99. Medium's first minute also missed at 20.06 ms p99. Only Medium ran for 15 minutes. Keep Medium on M4 pending sustained comparisons. See the [benchmark data and GPU timings](../../BenchmarkResults/HumorlessHal_M6.1b.4_M4.json).
+
+**Offline launch and fallback.** With the 62-variant Metal pack, the staged game restored a seeded High profile at 1280×720. A command-line override selected Low with raster shadows at 960×540 internal. Restart restored High and the preferences file remained byte-identical. With the 57-variant pack built using `--no-hw-rt`, the same High preference fell back to Low. Explicit Medium with compute BVH also launched. This simulates missing shaders on M4. M1/M2 devices and Windows Vulkan including NVIDIA Ultra still require separate testing.
+
+**Colonnade visual check.** A temporary capture build sampled seven matching camera poses per tier at native 1080p with Auto AA, starting at (0, 1.62, 35), panning right 28.8° and returning. Camera logs matched across all tiers. The pickup animation varied with simulation time. The column shadows remained visible across all four presets and the pistol silhouette stayed clear. Low softened the pickup shadow compared with Medium. High and Ultra enabled GI, reflections, denoising and FXAA and showed darker shaded masonry. Sampled views showed no obvious long trails or large patches of GI noise. Still frames cannot rule out brief ghosting or temporal shimmer. Readback stalls exclude these captures from performance measurements.
+
+**Regression checks.** All 18 Hal tests and nine targeted engine tests passed on M4, covering AppHost, offline and cross-backend shaders, deferred rendering, acceleration structures, hybrid RT and sky LUTs. A four-second shipping rerun verified the final population guard. Invalid durations and incompatible stress options returned nonzero.
 
 **Verification**
 

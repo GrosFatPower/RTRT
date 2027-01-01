@@ -321,7 +321,7 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
   if ( _Feedback._EncounterLockedIn )
     _AudioDirector.TriggerVoiceLine(_Audio, "vox_arena_lock");
 
-  if ( !_Feedback._TriggeredBaitId.empty() )
+  if ( !_StressSeconds && !_Feedback._TriggeredBaitId.empty() )
   {
     _WaveDirector.TriggerBaitAmbush(6u);
     _AudioDirector.PlaySfx2D(_Audio, "sfx_gate_slam", 0.82f, 1.15f);
@@ -474,7 +474,7 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
       }
     }
     if ( _HordeBenchCount > 0u )
-      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
+      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount, _StressSeconds != 0u);
     else
       _AudioDirector.TriggerVoiceLine(_Audio, "vox_level_start", 0.45f);
   }
@@ -620,7 +620,7 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
     if ( auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )
       _WeaponSys.GrantAllWeaponsAndAmmo(*inv, _CombatDb);
     if ( _HordeBenchCount > 0u )
-      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount);
+      _WaveDirector.StartBenchmarkHorde(_HordeBenchCount, _StressSeconds != 0u);
   }
 
   _AudioDirector.ResetEncounterState(_Audio);
@@ -886,6 +886,14 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   move._WalkHeld              = _Input.IsActionDown("Walk");
   move._TestRocketJumpPressed = ( _MapPreset == "gym" ) && _Input.ConsumeBufferedActionPress("TestRocketJump");
 
+  if ( _StressSeconds )
+  {
+    move = {};
+    move._LookDeltaYawRad = iFixedDt * ( 2.0f * kPi / 12.0f );
+    if ( auto * vit = _World.GetComponent<HalVitalityComponent>(_PlayerEntity) )
+      vit->_Health = 100000.0f;
+  }
+
   _PendingLookYawRad   = 0.0f;
   _PendingLookPitchRad = 0.0f;
 
@@ -914,7 +922,7 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
     _Audio.UpdateListener(eyePos, fwd, up, player->_Velocity);
 
     HalWeaponInput wepIn;
-    wepIn._FireHeld           = _CursorCaptured && _Input.IsActionDown("Fire");
+    wepIn._FireHeld           = _StressSeconds || ( _CursorCaptured && _Input.IsActionDown("Fire") );
     wepIn._FirePressed        = _CursorCaptured && _Input.IsActionPressed("Fire");
     wepIn._SelectSlot         = _PendingWeaponSlot;
     wepIn._CycleDelta         = _PendingWeaponCycle;
@@ -948,10 +956,13 @@ void HumorlessHalApp::OnFixedUpdate( RTRT::Framework::AppContext & ioContext, fl
   }
 
   _GateSys.FixedTick(iFixedDt, _World, _Physics);
-  _WaveDirector.FixedTick(iFixedDt, _EnemyDb, _EnemySys, _GateSys, _PlayerEntity, _World, _Assets, _Physics, &_Feedback);
+  if ( !_StressSeconds )
+    _WaveDirector.FixedTick(iFixedDt, _EnemyDb, _EnemySys, _GateSys, _PlayerEntity, _World, _Assets, _Physics, &_Feedback);
   _EnemySys.FixedTick(iFixedDt, _EnemyDb, _Config, _DamageSys, _PlayerEntity, _FlowField, _World, _Assets, _Physics, &_Feedback);
 
   _ProjectileSys.FixedTick(iFixedDt, _Config, _DamageSys, _World, _Physics, &_Feedback);
+  if ( _StressSeconds )
+    _WaveDirector.FixedTick(iFixedDt, _EnemyDb, _EnemySys, _GateSys, _PlayerEntity, _World, _Assets, _Physics, &_Feedback);
   _DamageSys.TickVitalityAndDummies(iFixedDt, _World, &_Physics);
   _PickupSys.FixedTick(iFixedDt, _CombatDb, _WeaponSys, _PlayerEntity, _World, _Assets, &_Feedback);
   if ( _MapPreset == "colonnade" )
@@ -2076,9 +2087,41 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   {
     const bool eligible = !_HordeBenchCount || ( !_WaveDirector.GetPendingSpawns()
       && _EnemySys.CountAliveEnemies(_World) == _HordeBenchCount );
+    const double now = _StressSeconds ? glfwGetTime() : 0.0;
+    if ( _StressSeconds && !_MeasurePrevious && !_WaveDirector.GetPendingSpawns() && !eligible )
+    {
+      std::cerr << "STRESS aborted: spawn queue drained without the target population." << std::endl;
+      ioContext._ShouldQuit = true;
+    }
+    if ( _StressSeconds && _MeasurePrevious && !eligible )
+    {
+      std::cerr << "STRESS aborted: population changed, alive=" << _EnemySys.CountAliveEnemies(_World) << std::endl;
+      ioContext._ShouldQuit = true;
+    }
     if ( eligible && _MeasurePrevious )
     {
-      _BenchFrameMs.push_back(_LastDeltaTime * 1000.0f);
+      const double dt = _StressSeconds ? now - _StressLast : _LastDeltaTime;
+      _BenchFrameMs.push_back(static_cast<float>(dt * 1000.0));
+      if ( _StressSeconds )
+      {
+        const double elapsed = now - _StressStart;
+        _StressComplete = elapsed >= _StressSeconds;
+        if ( elapsed >= _StressReport || _StressComplete )
+        {
+          std::vector<float> window(_BenchFrameMs.begin() + _StressOffset, _BenchFrameMs.end());
+          std::sort(window.begin(), window.end());
+          std::cout << "STRESS seconds=" << elapsed << " alive=" << _HordeBenchCount
+                    << " kills=" << _TotalKills << " frames=" << window.size()
+                    << " p50=" << window[(window.size() - 1u) / 2u]
+                    << " p95=" << window[(window.size() - 1u) * 95u / 100u]
+                    << " p99=" << window[(window.size() - 1u) * 99u / 100u]
+                    << " max=" << window.back() << std::endl;
+          _StressOffset = _BenchFrameMs.size();
+          _StressReport += 60.0;
+        }
+        if ( _StressComplete )
+          ioContext._ShouldQuit = true;
+      }
       for ( const auto & pass : timings )
       {
         auto & stats = _PassTotals[pass._Name];
@@ -2089,6 +2132,15 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     }
     _BenchWarmupFrames = eligible ? _BenchWarmupFrames + 1u : 0u;
     _MeasurePrevious = _BenchWarmupFrames >= 20u;
+    if ( _StressSeconds )
+    {
+      _StressLast = now;
+      if ( _BenchWarmupFrames == 20u )
+      {
+        _StressStart = now;
+        std::cout << "STRESS start seconds=" << _StressSeconds << " alive=" << _HordeBenchCount << std::endl;
+      }
+    }
   }
 
   const uint32_t w = static_cast<uint32_t>(std::max(1, ioContext._Width));

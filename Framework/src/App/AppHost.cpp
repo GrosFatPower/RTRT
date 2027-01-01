@@ -409,8 +409,15 @@ bool AppHost::InitializeVulkanBackend()
     return false;
   }
 
-  if ( Gpu::SlangCompiler::IsAvailable() )
-    _SlangCompiler->Initialize();
+  // Offline shader lookup also requires an initialized compiler wrapper.
+  if ( Gpu::SlangCompiler::IsAvailable() || Gpu::SlangCompiler::GetGlobalShaderPack() )
+  {
+    if ( !_SlangCompiler->Initialize(&err) )
+    {
+      std::cerr << "AppHost : Shader initialization failed: " << err << std::endl;
+      return false;
+    }
+  }
 
   int fbW = _Config._Width;
   int fbH = _Config._Height;

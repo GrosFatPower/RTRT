@@ -5,6 +5,7 @@
 #include "Encounters/HalArenaGateSystem.h"
 #include "Enemies/HalEnemySystem.h"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <utility>
@@ -48,7 +49,7 @@ public:
   void StartCourt( std::vector<HalWaveDef> iWaves, const Vec3 & iCenter );
   void StartCrucibleEncounter( RTRT::World::EntityWorld & ioWorld,
                                const HalArenaGateSystem & iGates );
-  void StartBenchmarkHorde( uint32_t iCount );
+  void StartBenchmarkHorde( uint32_t iCount, bool iSustain = false );
   void TriggerBaitAmbush( uint32_t iZealotCount = 6u );
 
   void FixedTick( float iFixedDt,
@@ -69,6 +70,9 @@ public:
   HalMusicState GetMusicState() const noexcept { return _MusicState; }
 
 private:
+  bool _SustainHorde = false;
+  std::array<uint32_t, static_cast<size_t>(HalEnemyArchetype::Count)> _TargetCounts{};
+
   struct PendingSpawn
   {
     HalEnemyArchetype _Archetype = HalEnemyArchetype::JackalSwarmer;
