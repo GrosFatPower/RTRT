@@ -318,8 +318,11 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
   _TotalKills += _Feedback._EnemiesKilled;
   _TotalScore += _Feedback._ScoreEarned;
 
-  if ( _Feedback._EncounterLockedIn )
-    _AudioDirector.TriggerVoiceLine(_Audio, "vox_arena_lock");
+  if ( _Feedback._EncounterLockedIn && !_ColonnadeLockCalloutPlayed )
+  {
+    if ( _AudioDirector.TriggerVoiceLine(_Audio, "vox_arena_lock") && _MapPreset == "colonnade" )
+      _ColonnadeLockCalloutPlayed = true;
+  }
 
   if ( !_StressSeconds && !_Feedback._TriggeredBaitId.empty() )
   {
@@ -455,6 +458,7 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   _PrevPlayerDead         = false;
   _LowHealthCalloutArmed  = true;
   _RangeHeavyCalloutPlayed = false;
+  _ColonnadeLockCalloutPlayed = false;
   _MinotaurCalloutPlayed  = false;
   _FlyersCalloutPlayed    = false;
 

@@ -211,6 +211,7 @@ private:
   bool                _PrevPlayerDead    = false;
   bool                _LowHealthCalloutArmed    = true;
   bool                _RangeHeavyCalloutPlayed  = false;
+  bool                _ColonnadeLockCalloutPlayed = false;
   bool                _MinotaurCalloutPlayed    = false;
   bool                _FlyersCalloutPlayed      = false;
   ImFont *            _HudBodyFont              = nullptr;
