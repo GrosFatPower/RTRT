@@ -1,0 +1,462 @@
+{
+  "milestone": "M6.1b.7",
+  "baseline": "780e230",
+  "platform": "MacBook Air M4, 24 GB, arm64 Metal, Release shipping, offline shaders",
+  "command": "./bin/HumorlessHal --preset <low|medium> --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120",
+  "target_p99_ms": 16.67,
+  "order": [
+    "probeBefore",
+    "beforeMedium",
+    "beforeLow",
+    "QA and regression checks",
+    "probeAfter",
+    "afterLow",
+    "afterMedium"
+  ],
+  "units": "Frame percentiles and maxima in ms. Minute seconds and kills are cumulative. Pass means use recorded samples only.",
+  "shipping": {
+    "beforeMedium": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0",
+      "overall": {
+        "enemies": 200,
+        "frames": 10235,
+        "p50": 11.7775,
+        "p95": 14.7499,
+        "p99": 16.8182,
+        "avg_fps": 85.28
+      },
+      "minutes": [
+        {
+          "seconds": 60.0028,
+          "alive": 200,
+          "kills": 308,
+          "frames": 5480,
+          "p50": 10.8883,
+          "p95": 14.3769,
+          "p99": 15.8052,
+          "max": 23.4369
+        },
+        {
+          "seconds": 120.017,
+          "alive": 200,
+          "kills": 447,
+          "frames": 4755,
+          "p50": 12.4225,
+          "p95": 15.1067,
+          "p99": 17.5695,
+          "max": 37.8082
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.73433,
+          "frames": 9707
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.57407,
+          "frames": 10235
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.60857,
+          "frames": 10235
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.2954,
+          "frames": 10206
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0135,
+          "frames": 1564
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.562606,
+          "frames": 10235
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.420358,
+          "frames": 10235
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 1.72097,
+          "frames": 10235
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.046654,
+          "frames": 10235
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.177831,
+          "frames": 10235
+        }
+      }
+    },
+    "beforeLow": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0",
+      "overall": {
+        "enemies": 200,
+        "frames": 11718,
+        "p50": 10.1885,
+        "p95": 12.8384,
+        "p99": 14.13,
+        "avg_fps": 97.65
+      },
+      "minutes": [
+        {
+          "seconds": 60.004,
+          "alive": 200,
+          "kills": 308,
+          "frames": 6232,
+          "p50": 9.18808,
+          "p95": 12.3169,
+          "p99": 13.7379,
+          "max": 25.236
+        },
+        {
+          "seconds": 120,
+          "alive": 200,
+          "kills": 447,
+          "frames": 5486,
+          "p50": 10.8463,
+          "p95": 13.1061,
+          "p99": 14.286,
+          "max": 35.1407
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.7307,
+          "frames": 11081
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.70555,
+          "frames": 11718
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.92632,
+          "frames": 11718
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.296371,
+          "frames": 11686
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0163918,
+          "frames": 1759
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.582004,
+          "frames": 11718
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.442646,
+          "frames": 11718
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0463081,
+          "frames": 11718
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.170111,
+          "frames": 11718
+        },
+        "Sun_Dynamic": {
+          "mean_ms": 0.930192,
+          "frames": 11718
+        },
+        "Sun_Static": {
+          "mean_ms": 0.000735176,
+          "frames": 19
+        }
+      }
+    },
+    "afterLow": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0 burstStride=4 clipDecals=1",
+      "overall": {
+        "enemies": 200,
+        "frames": 12596,
+        "p50": 9.41537,
+        "p95": 11.5548,
+        "p99": 12.5457,
+        "avg_fps": 104.96
+      },
+      "minutes": [
+        {
+          "seconds": 60.0102,
+          "alive": 200,
+          "kills": 308,
+          "frames": 6556,
+          "p50": 8.90867,
+          "p95": 11.2954,
+          "p99": 12.0754,
+          "max": 20.9906
+        },
+        {
+          "seconds": 120.011,
+          "alive": 200,
+          "kills": 447,
+          "frames": 6040,
+          "p50": 9.95317,
+          "p95": 11.7628,
+          "p99": 12.9425,
+          "max": 30.3455
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.38061,
+          "frames": 11918
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.56269,
+          "frames": 12596
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.76844,
+          "frames": 12596
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.206961,
+          "frames": 12564
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0198329,
+          "frames": 1909
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.553493,
+          "frames": 12596
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.434021,
+          "frames": 12596
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0458153,
+          "frames": 12596
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.163165,
+          "frames": 12596
+        },
+        "Sun_Dynamic": {
+          "mean_ms": 0.89922,
+          "frames": 12596
+        },
+        "Sun_Static": {
+          "mean_ms": 0.000866889,
+          "frames": 20
+        }
+      }
+    },
+    "afterMedium": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 burstStride=2 clipDecals=1",
+      "overall": {
+        "enemies": 200,
+        "frames": 10495,
+        "p50": 11.4515,
+        "p95": 14.4893,
+        "p99": 16.1611,
+        "avg_fps": 87.46
+      },
+      "minutes": [
+        {
+          "seconds": 60.0138,
+          "alive": 200,
+          "kills": 308,
+          "frames": 5608,
+          "p50": 10.5707,
+          "p95": 14.0494,
+          "p99": 15.2499,
+          "max": 18.2296
+        },
+        {
+          "seconds": 120.001,
+          "alive": 200,
+          "kills": 447,
+          "frames": 4887,
+          "p50": 12.0826,
+          "p95": 14.9368,
+          "p99": 17.3635,
+          "max": 23.9097
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.45032,
+          "frames": 9976
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.57425,
+          "frames": 10495
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.63518,
+          "frames": 10495
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.240455,
+          "frames": 10468
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0131121,
+          "frames": 1653
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.568046,
+          "frames": 10495
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.421172,
+          "frames": 10495
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 1.7299,
+          "frames": 10495
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0438527,
+          "frames": 10495
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.178018,
+          "frames": 10495
+        }
+      }
+    }
+  },
+  "medium_profile_notes": "Separate instrumented runs. Groups are means over all matched intervals or the slowest 1% ranked by the named metric. Times in ms, absent passes counted as zero. area and billboard_area sum viewport-clamped decal and billboard rectangles in screen units including overlaps. full counts decals covering at least 99.999% of the screen by bounds. any_full counts intervals with any such decal. Pearson correlations pair gpu with wall and each area with its pass.",
+  "medium_profiles": {
+    "probeBefore": {
+      "frames": 10236,
+      "mean": {
+        "wall": 11.7249,
+        "gpu": 10.0955,
+        "Deferred_GBuffer": 2.5599,
+        "Deferred_Lighting": 2.5929,
+        "HybridRT_Shadows": 1.7066,
+        "GpuSkinning": 0.4295,
+        "Deferred_Decals": 1.7143,
+        "Deferred_Particles_Billboards": 0.2949,
+        "area": 5.827,
+        "full": 2.2094,
+        "billboard_area": 1.2681
+      },
+      "slowest_wall": {
+        "wall": 19.2549,
+        "gpu": 17.3554,
+        "Deferred_GBuffer": 4.0255,
+        "Deferred_Lighting": 2.4423,
+        "HybridRT_Shadows": 2.1461,
+        "GpuSkinning": 0.6196,
+        "Deferred_Decals": 1.0047,
+        "Deferred_Particles_Billboards": 6.1909,
+        "area": 3.9662,
+        "full": 1.5049,
+        "billboard_area": 14.0711
+      },
+      "slowest_billboards": {
+        "wall": 18.1582,
+        "gpu": 16.4567,
+        "Deferred_GBuffer": 2.0045,
+        "Deferred_Lighting": 2.3127,
+        "HybridRT_Shadows": 1.2663,
+        "GpuSkinning": 0.3033,
+        "Deferred_Decals": 1.218,
+        "Deferred_Particles_Billboards": 8.398,
+        "area": 4.5487,
+        "full": 1.7961,
+        "billboard_area": 18.8334
+      },
+      "slowest_decals": {
+        "wall": 13.5363,
+        "gpu": 12.0309,
+        "Deferred_GBuffer": 1.2408,
+        "Deferred_Lighting": 2.7674,
+        "HybridRT_Shadows": 1.1718,
+        "GpuSkinning": 0.0805,
+        "Deferred_Decals": 5.8296,
+        "Deferred_Particles_Billboards": 0.1688,
+        "area": 15.2166,
+        "full": 5.8155,
+        "billboard_area": 1.0402
+      },
+      "any_full": 5772,
+      "correlation": {
+        "gpu": 0.986,
+        "area": 0.958,
+        "billboard_area": 0.918
+      }
+    },
+    "probeAfter": {
+      "frames": 10588,
+      "mean": {
+        "wall": 11.3349,
+        "gpu": 9.6892,
+        "Deferred_GBuffer": 2.5298,
+        "Deferred_Lighting": 2.5919,
+        "HybridRT_Shadows": 1.6882,
+        "GpuSkinning": 0.4285,
+        "Deferred_Decals": 1.4214,
+        "Deferred_Particles_Billboards": 0.2354,
+        "area": 4.0217,
+        "full": 0.0,
+        "billboard_area": 1.1456
+      },
+      "slowest_wall": {
+        "wall": 18.2572,
+        "gpu": 15.101,
+        "Deferred_GBuffer": 5.6778,
+        "Deferred_Lighting": 2.5941,
+        "HybridRT_Shadows": 3.0382,
+        "GpuSkinning": 1.0443,
+        "Deferred_Decals": 0.5864,
+        "Deferred_Particles_Billboards": 1.3259,
+        "area": 2.0379,
+        "full": 0.0,
+        "billboard_area": 3.5705
+      },
+      "slowest_billboards": {
+        "wall": 14.1424,
+        "gpu": 12.5186,
+        "Deferred_GBuffer": 1.8899,
+        "Deferred_Lighting": 2.291,
+        "HybridRT_Shadows": 1.229,
+        "GpuSkinning": 0.2382,
+        "Deferred_Decals": 1.0516,
+        "Deferred_Particles_Billboards": 4.8819,
+        "area": 3.129,
+        "full": 0.0,
+        "billboard_area": 11.4601
+      },
+      "slowest_decals": {
+        "wall": 12.6591,
+        "gpu": 11.1389,
+        "Deferred_GBuffer": 1.2656,
+        "Deferred_Lighting": 2.7683,
+        "HybridRT_Shadows": 1.1488,
+        "GpuSkinning": 0.077,
+        "Deferred_Decals": 4.8574,
+        "Deferred_Particles_Billboards": 0.265,
+        "area": 10.1389,
+        "full": 0.0,
+        "billboard_area": 1.6162
+      },
+      "any_full": 0,
+      "correlation": {
+        "gpu": 0.905,
+        "area": 0.984,
+        "billboard_area": 0.852
+      }
+    }
+  },
+  "identical_medium_png_frames_clipping_only": [
+    100,
+    550,
+    575,
+    615,
+    750,
+    782,
+    798,
+    841
+  ]
+}

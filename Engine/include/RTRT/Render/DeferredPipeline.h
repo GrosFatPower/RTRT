@@ -55,6 +55,8 @@ struct DeferredCameraData
   bool     _ShowLights         = false;
   bool     _FXAA               = false;
   bool     _FastFXAA           = false;
+  bool     _ClipDecalBounds    = false;
+  uint32_t _AdditiveBurstStride = 1u; // Draw every 1st, 2nd or 4th sprite of opted-in bursts.
 };
 
 struct DeferredHybridSettings

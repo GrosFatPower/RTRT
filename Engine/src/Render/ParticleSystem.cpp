@@ -90,6 +90,7 @@ std::string ParticlePresetDesc::SaveToJsonString( const ParticlePresetDesc & iPr
   j["name"]                  = iPreset._Name;
   j["renderMode"]            = RenderModeToString(iPreset._RenderMode);
   j["blendMode"]             = BlendModeToString(iPreset._BlendMode);
+  j["scalableBurst"]         = iPreset._ScalableBurst;
   j["emitRate"]              = iPreset._EmitRate;
   j["burstCount"]            = iPreset._BurstCount;
   j["lifetimeRange"]         = { iPreset._LifetimeRange.x, iPreset._LifetimeRange.y };
@@ -150,6 +151,7 @@ bool ParticlePresetDesc::LoadFromJsonString(
   p._Name                  = j.value("name", p._Name);
   p._RenderMode            = RenderModeFromString(j.value("renderMode", std::string("Billboard")));
   p._BlendMode             = BlendModeFromString(j.value("blendMode", std::string("Additive")));
+  p._ScalableBurst         = j.value("scalableBurst", false);
   p._EmitRate              = j.value("emitRate", p._EmitRate);
   p._BurstCount            = j.value("burstCount", p._BurstCount);
   p._LifetimeRange         = readVec2("lifetimeRange", p._LifetimeRange);
@@ -436,6 +438,7 @@ void ParticleSystem::Reserve( uint32_t iMaxParticles )
   _Roughness.resize(_MaxParticles, 0.6f);
   _RenderMode.resize(_MaxParticles, 0u);
   _BlendMode.resize(_MaxParticles, 0u);
+  _BurstPhase.resize(_MaxParticles, 0xFFu);
   _FloorBounce.resize(_MaxParticles, 0u);
   _AtlasPacked.resize(_MaxParticles, 0u);
   _TexHandleU64.resize(_MaxParticles, 0u);
@@ -503,6 +506,10 @@ uint32_t ParticleSystem::SpawnBurst(
   const float cosMax = std::cos(std::clamp(iPreset._SpreadConeDegrees, 0.0f, 180.0f) * kDegToRad);
 
   const uint32_t count = std::min(desired, _MaxParticles - _AliveCount);
+  // Only thin complete groups of four. Small bursts and trailing sprites stay intact.
+  const bool scalable = iPreset._ScalableBurst && iPreset._RenderMode == ParticleRenderMode::Billboard
+    && iPreset._BlendMode == ParticleBlendMode::Additive;
+  const uint32_t scalableCount = scalable ? count - count % 4u : 0u;
   for ( uint32_t i = 0u; i < count; ++i )
   {
     const uint32_t slot = _AliveCount++;
@@ -560,6 +567,7 @@ uint32_t ParticleSystem::SpawnBurst(
     _Roughness[slot]     = std::clamp(iPreset._MeshRoughness, 0.05f, 1.0f);
     _RenderMode[slot]    = static_cast<uint8_t>(iPreset._RenderMode);
     _BlendMode[slot]     = static_cast<uint8_t>(iPreset._BlendMode);
+    _BurstPhase[slot]    = i < scalableCount ? static_cast<uint8_t>(i % 4u) : 0xFFu;
     const uint32_t aCols = std::clamp(iPreset._AtlasCols, 1u, 255u);
     const uint32_t aRows = std::clamp(iPreset._AtlasRows, 1u, 255u);
     const uint32_t aTileEnc = ( iPreset._AtlasTileIndex >= 0 )
@@ -756,6 +764,7 @@ void ParticleSystem::Step( float iDeltaTime )
         _Roughness[i]     = _Roughness[last];
         _RenderMode[i]    = _RenderMode[last];
         _BlendMode[i]     = _BlendMode[last];
+        _BurstPhase[i]    = _BurstPhase[last];
         _FloorBounce[i]   = _FloorBounce[last];
         _AtlasPacked[i]   = _AtlasPacked[last];
         _TexHandleU64[i]  = _TexHandleU64[last];
@@ -816,9 +825,14 @@ void ParticleSystem::RecordPasses(
     GpuMeshParticle _Data;
   };
   std::vector<PendingMeshInstance> pendingMeshes;
+  const uint32_t stride = iCamera._AdditiveBurstStride == 4u ? 4u : ( iCamera._AdditiveBurstStride == 2u ? 2u : 1u );
 
   for ( uint32_t i = 0u; i < _AliveCount; ++i )
   {
+    const bool thin = stride > 1u && _BurstPhase[i] != 0xFFu;
+    if ( thin && _BurstPhase[i] % stride != 0u )
+      continue;
+
     const float t    = std::clamp(_Age[i] * _InvLifetime[i], 0.0f, 1.0f);
     const float size = _StartSize[i] + ( _EndSize[i] - _StartSize[i] ) * t;
     if ( size <= 1e-4f )
@@ -910,9 +924,11 @@ void ParticleSystem::RecordPasses(
     bp._AxisUp[1]     = axisU.y;
     bp._AxisUp[2]     = axisU.z;
     bp._AxisUp[3]     = 0.0f;
-    bp._ColorHdr[0]   = cr;
-    bp._ColorHdr[1]   = cg;
-    bp._ColorHdr[2]   = cb;
+    // Compensate additive energy in expectation without changing alpha or simulation.
+    const float gain = thin ? static_cast<float>(stride) : 1.0f;
+    bp._ColorHdr[0]   = cr * gain;
+    bp._ColorHdr[1]   = cg * gain;
+    bp._ColorHdr[2]   = cb * gain;
     bp._ColorHdr[3]   = ca;
     bp._TexIdx        = texIdx;
     {

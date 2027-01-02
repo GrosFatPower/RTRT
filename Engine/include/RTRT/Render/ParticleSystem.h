@@ -74,6 +74,7 @@ struct ParticlePresetDesc
   Core::TextureHandle _TextureHandle;
   std::string         _MeshAssetKey;
   Core::MeshHandle    _MeshHandle;
+  bool                _ScalableBurst         = false;
 
   static std::string SaveToJsonString( const ParticlePresetDesc & iPreset );
   static bool LoadFromJsonString(
@@ -241,6 +242,7 @@ private:
   std::vector<float>    _Roughness;
   std::vector<uint8_t>  _RenderMode;
   std::vector<uint8_t>  _BlendMode;
+  std::vector<uint8_t>  _BurstPhase; // Stable across particle compaction. 0xff keeps full density.
   std::vector<uint8_t>  _FloorBounce;
   std::vector<uint32_t> _AtlasPacked; // cols[0..7] | rows[8..15] | (tile+1)[16..31] (0 = auto animate)
   std::vector<uint64_t> _TexHandleU64;

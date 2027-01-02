@@ -772,6 +772,34 @@ bool TestRenderFrustumCullingParticlesDecalsAndSkinnedBlas()
   }
   decals.Clear();
 
+  // Compare rendered pixels with the full-screen fallback for a near-plane
+  // crossing floor box and a volume containing the camera.
+  for ( float depth : { 0.3f, 5.0f } )
+  {
+    decal._Center = Vec3(0.0f, 0.0f, 3.0f);
+    decal._HalfExtents = Vec3(1.6f, 7.0f, depth);
+    decals.SpawnDecal(decal);
+    std::vector<uint8_t> reference;
+    std::vector<uint8_t> clipped;
+    cam._ClipDecalBounds = false;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, reference, nullptr, nullptr, nullptr, nullptr, &decals, nullptr) )
+      return false;
+    cam._ClipDecalBounds = true;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, clipped, nullptr, nullptr, nullptr, nullptr, &decals, nullptr)
+      || decals.LastRenderedDecalCount() != 1u || clipped.size() != reference.size() || reference == imgBase )
+      return false;
+    for ( size_t i = 0; i < reference.size(); ++i )
+    {
+      if ( std::abs(int(clipped[i]) - int(reference[i])) > 2 )
+      {
+        std::cerr << "Unit test failed: clipped decal changed coverage at byte " << i << std::endl;
+        return false;
+      }
+    }
+    decals.Clear();
+  }
+  cam._ClipDecalBounds = false;
+
   // Verify ParticleSystem floor bounce + soft HDR billboard & 3D mesh particle rendering
   Render::ParticlePresetDesc meshBurst = presetOut;
   meshBurst._MeshHandle      = boxMeshH;
@@ -824,6 +852,37 @@ bool TestRenderFrustumCullingParticlesDecalsAndSkinnedBlas()
   {
     std::cerr << "Unit test failed: Additive HDR billboard particle did not brighten target pixel." << std::endl;
     return false;
+  }
+  particles.ClearParticles();
+
+  // A short-lived burst forces swap removal. Sampling must follow the
+  // surviving particles, and toggling quality must restore the whole burst.
+  glowBillboard._ScalableBurst = true;
+  Render::ParticlePresetDesc scalable;
+  if ( !Render::ParticlePresetDesc::LoadFromJsonString(Render::ParticlePresetDesc::SaveToJsonString(glowBillboard), scalable)
+    || !scalable._ScalableBurst )
+    return false;
+  const Vec3 origin(0.0f, 0.6f, 0.0f);
+  glowBillboard._LifetimeRange = Vec2(0.03f);
+  glowBillboard._BurstCount = 1u;
+  particles.SpawnBurst(glowBillboard, origin);
+  Render::ParticlePresetDesc unscaled = scalable;
+  unscaled._ScalableBurst = false;
+  particles.SpawnBurst(unscaled, origin);
+  scalable._BurstCount = 2u;
+  particles.SpawnBurst(scalable, origin);
+  scalable._BurstCount = 4u;
+  particles.SpawnBurst(scalable, origin);
+  particles.Step(0.05f);
+  for ( uint32_t stride : { 2u, 4u, 1u } )
+  {
+    cam._AdditiveBurstStride = stride;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, kW, kH, imgParticles, nullptr, nullptr, nullptr, nullptr, nullptr, &particles)
+      || particles.ActiveParticleCount() != 10u || particles.LastRenderedBillboardCount() != 6u + 4u / stride )
+    {
+      std::cerr << "Unit test failed: additive burst sampling at stride " << stride << std::endl;
+      return false;
+    }
   }
   particles.ClearParticles();
 

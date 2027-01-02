@@ -495,9 +495,56 @@ Over frames 51–751 of this replay, both paths reached 138 kills. Mean visible 
 | Lighting | 2.82 | 3.11 |
 | Billboards | 0.25 | 0.27 |
 
-Keep Medium on M4 pending a full Low comparison. Repeat the M6.1b.5 frame-level profiling on the new build before prioritizing the remaining GPU passes. Measure billboard coverage in explosions and clip decal bounds near the camera. Use the same 900-second workload to qualify each candidate. Keep optional MetalFX evaluation separate from native rendering.
+M6.1b.7 follows up on billboard and decal coverage. Use the same 900-second workload to qualify each candidate. Keep optional MetalFX evaluation separate from native rendering.
 
 **Validation.** All 19 Hal unit tests and seven targeted RenderRegression tests passed on M4. Coverage includes geometry selection and hysteresis, pose reuse, mesh changes in a recycled vertex allocation, quality restoration, deferred rendering, hybrid RT and offline shader startup. A five-second M4 Ultra smoke test with AA explicitly off retained hardware RT shadows, two GI samples, reflections and denoising. Windows Vulkan Ultra still requires hardware validation.
+
+#### M6.1b.7 Particle overdraw and decal coverage
+
+**Diagnosis.** In a fresh two-minute Medium profile with 200 enemies, the slowest 1% of frame intervals averaged 19.25 ms. The GPU took 17.36 ms, including 6.19 ms for billboards, 4.03 ms for the G-buffer and 2.15 ms for shadows. Billboards averaged only 0.29 ms across the run. Decals had a different cost pattern. Their worst 1% averaged 5.83 ms, but they accounted for only 1.00 ms in the slowest 1% of frames. Estimated screen coverage correlated with pass time for both billboards (r = 0.918) and decals (r = 0.958).
+
+**Preset behavior.** Low and Medium clip projected decal box faces against the near and four viewport planes when a box crosses a boundary. This tightens the draw rectangle while retaining decal count, lifetime, texture and shading. Leaving the far plane open preserves the exit face when the camera is inside a volume.
+
+Only Explosion and ExplosionRing opt into additive billboard sampling. Within each complete group of four sprites, Medium submits two and Low submits one. Remaining sprites outside a complete group draw normally. Each selected sprite keeps its phase through particle removal and receives a 2× or 4× linear RGB multiplier to approximate the original aggregate brightness. Individual bursts can look sparser or locally brighter. Simulation, random draws, mesh debris, muzzle flashes and impact sparks are unchanged. High and Ultra use full bursts and the original decal bounds on all platforms, including Windows Vulkan.
+
+**Shipping benchmark.** Apple M4 MacBook Air, 24 GB, arm64 Metal Release with offline shaders, native 1920×1080, VSync and AA off. Run each preset from the staged game directory.
+
+```sh
+./bin/HumorlessHal --preset low --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120
+./bin/HumorlessHal --preset medium --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120
+```
+
+| Preset | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Minute 1 p99 ms | Minute 2 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Low before | 11,718 | 97.65 | 10.19 | 12.84 | 14.13 | 13.74 | 14.29 |
+| Low after | 12,596 | 104.96 | 9.42 | 11.55 | 12.55 | 12.08 | 12.94 |
+| Medium before | 10,235 | 85.28 | 11.78 | 14.75 | 16.82 | 15.81 | 17.57 |
+| Medium after | 10,495 | 87.46 | 11.45 | 14.49 | 16.16 | 15.25 | 17.36 |
+
+Low improved by 11.2% at p99 and cleared 16.67 ms in both minutes. Medium p99 fell by 3.9% and cleared the two-minute target overall. It passed minute one at 15.25 ms and missed minute two at 17.36 ms. The 15-minute qualification remains open. Each minute ended with 200 live enemies and cumulative kills of 308 then 447. One run per configuration limits precision. The baseline ran Medium then Low, and the optimized build ran Low then Medium in a later session. Clock speeds and temperatures were uncontrolled. See the [benchmark data](../../BenchmarkResults/HumorlessHal_M6.1b.7_M4.json) for pass means, settings and per-minute results.
+
+**Separate Medium profiles.** Temporary instrumentation paired each interval with the preceding Metal submission. The table shows means in ms unless labeled otherwise. Each slowest 1% group is ranked independently. Coverage sums viewport-clamped bounding rectangles, counting overlap. It estimates overdraw without measuring actual fragment invocations.
+
+| Medium metric | Before | After |
+|---|---:|---:|
+| Matched intervals | 10,236 | 10,588 |
+| Mean decal coverage in screens | 5.83 | 4.02 |
+| Intervals with a full-screen decal rectangle | 5,772 | 0 |
+| Mean billboard coverage in screens | 1.27 | 1.15 |
+| Mean decal time | 1.714 | 1.421 |
+| Mean billboard time | 0.295 | 0.235 |
+| Worst 1% by decal time, decals | 5.83 | 4.86 |
+| Worst 1% by billboard time, billboards | 8.40 | 4.88 |
+| Slowest 1% by frame time, wall | 19.25 | 18.26 |
+| Slowest 1% by frame time, GPU | 17.36 | 15.10 |
+| Slowest 1% by frame time, billboards | 6.19 | 1.33 |
+| Slowest 1% by frame time, decals | 1.00 | 0.59 |
+| Slowest 1% by frame time, G-buffer | 4.03 | 5.68 |
+| Slowest 1% by frame time, RT shadows | 2.15 | 3.04 |
+
+The worst 1% of billboard and decal pass times fell by 42% and 17% respectively. The slowest frames now skew toward crowded views. The two samples contain different frames, so the G-buffer and shadow numbers do not establish a regression. Next, measure visible enemy triangles and shadow rays in those views. Compare tighter enemy LOD thresholds and reduced Medium sun shadow cost independently. Keep Medium as the M4 default pending 900-second runs of both presets.
+
+**Verification.** All 19 Hal unit tests and four targeted deferred, hybrid RT and offline shader tests passed. Eight fixed-step Medium captures with clipping alone were byte-identical to their unclipped counterparts. The combined frustum test passed the new near-plane, camera-inside, serialization, particle compaction and preset restoration checks, then failed the existing exact skinned hardware shadow assertion on Metal (228 vs 228). Rebuilding the original test and affected rendering sources from `780e230` reproduced the same failure. A five-second M4 Ultra smoke test logged full bursts, original decal bounds, hardware RT shadows, two GI samples, reflections and denoising with AA explicitly off. Windows Ultra still needs a Vulkan hardware check.
 
 **Verification**
 

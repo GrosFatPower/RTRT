@@ -80,14 +80,76 @@ void BuildDecalWorldMatrix( const DecalDesc & iDesc,
   oInvWorld = invScale * invRot * invTrans;
 }
 
+// Clip box faces in homogeneous space. Side planes matter for grazing impacts
+// where the closest corners are below the screen or behind the camera.
+// Leaving the far plane open keeps the exit face when the eye is inside.
+bool ClipDecalFaces( const Vec4 iCorners[8], float oRect[4] )
+{
+  static constexpr int faces[6][4] = {
+    { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 2, 6, 4 },
+    { 1, 3, 7, 5 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }
+  };
+  static const Vec4 planes[] = {
+    { 0, 0, 1, 0 }, { 1, 0, 0, 1 }, { -1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 0, -1, 0, 1 }
+  };
+
+  Vec2 low(1.0f);
+  Vec2 high(-1.0f);
+  for ( const auto & face : faces )
+  {
+    // Each half-space can add at most one vertex to a convex polygon.
+    Vec4 buffers[2][9];
+    Vec4 * input = buffers[0];
+    Vec4 * output = buffers[1];
+    int count = 4;
+    for ( int i = 0; i < count; ++i )
+      input[i] = iCorners[face[i]];
+
+    for ( const Vec4 & plane : planes )
+    {
+      int written = 0;
+      Vec4 prev = input[count - 1];
+      float prevDist = glm::dot(plane, prev);
+      for ( int i = 0; i < count; ++i )
+      {
+        const Vec4 curr = input[i];
+        const float dist = glm::dot(plane, curr);
+        if ( ( prevDist < 0.0f && dist > 0.0f ) || ( prevDist > 0.0f && dist < 0.0f ) )
+          output[written++] = glm::mix(prev, curr, prevDist / ( prevDist - dist ));
+        if ( dist >= 0.0f )
+          output[written++] = curr;
+        prev = curr;
+        prevDist = dist;
+      }
+      count = written;
+      if ( count == 0 )
+        break;
+      std::swap(input, output);
+    }
+
+    for ( int i = 0; i < count; ++i )
+    {
+      const Vec2 ndc = Vec2(input[i]) / input[i].w;
+      low = glm::min(low, ndc);
+      high = glm::max(high, ndc);
+    }
+  }
+  oRect[0] = low.x;
+  oRect[1] = low.y;
+  oRect[2] = high.x;
+  oRect[3] = high.y;
+  return high.x > low.x && high.y > low.y;
+}
+
 bool ComputeDecalNdcRect( const Mat4x4 & iViewProj,
                           const Mat4x4 & iDecalWorld,
-                          float oNdcRect[4] )
+                          bool iClipBounds, float oNdcRect[4] )
 {
   const Mat4x4 mvp = iViewProj * iDecalWorld;
 
   // Quick Gribb-Hartmann clip-space plane rejection across the 8 OBB corners
   int outLeft = 0, outRight = 0, outTop = 0, outBottom = 0, outNear = 0, outFar = 0;
+  Vec4 corners[8];
   bool anyBehindNear = false;
   float minX =  2.0f;
   float minY =  2.0f;
@@ -102,6 +164,8 @@ bool ComputeDecalNdcRect( const Mat4x4 & iViewProj,
       ( corner & 4 ) ? 1.0f : -1.0f,
       1.0f);
     const Vec4 clip = mvp * local;
+    if ( iClipBounds )
+      corners[corner] = clip;
 
     if ( clip.x < -clip.w ) ++outLeft;
     if ( clip.x >  clip.w ) ++outRight;
@@ -131,6 +195,9 @@ bool ComputeDecalNdcRect( const Mat4x4 & iViewProj,
   {
     return false;
   }
+
+  if ( iClipBounds && ( outNear || outLeft || outRight || outTop || outBottom ) )
+    return ClipDecalFaces(corners, oNdcRect);
 
   if ( anyBehindNear )
   {
@@ -388,7 +455,7 @@ void DecalSystem::RecordPass(
       continue;
 
     GpuDecalData gd;
-    if ( !ComputeDecalNdcRect(iCamera._ViewProj, e._WorldMatrix, gd._NdcRect) )
+    if ( !ComputeDecalNdcRect(iCamera._ViewProj, e._WorldMatrix, iCamera._ClipDecalBounds, gd._NdcRect) )
       continue;
 
     gd._InvWorldMatrix  = e._InvWorldMatrix;

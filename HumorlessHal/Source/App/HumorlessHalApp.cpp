@@ -201,6 +201,7 @@ void HumorlessHalApp::LoadVfxPresets()
   ring._BlendMode             = RTRT::Render::ParticleBlendMode::Additive;
   ring._EmitRate              = 0.0f;
   ring._BurstCount            = 4u;
+  ring._ScalableBurst         = true;
   ring._LifetimeRange         = Vec2(0.18f, 0.28f);
   ring._SpeedRange            = Vec2(0.2f, 1.0f);
   ring._SpreadConeDegrees     = 180.0f;
@@ -2207,6 +2208,12 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   const bool rasterSun = _EffectivePreset == Preset::Low && _Graphics._Shadows;
   const char * rayPath = !_RtSceneReady ? "off" :
     ( !_Graphics._Compute && _NativeRt && _RtAccel.HasHwTlas() ? "hardware" : "compute" );
+  RTRT::Render::DeferredCameraData cam;
+  if ( _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium )
+  {
+    cam._ClipDecalBounds = true;
+    cam._AdditiveBurstStride = _EffectivePreset == Preset::Low ? 4u : 2u;
+  }
   if ( resized || internal != _LastRenderSize || _RayPath != rayPath )
   {
     _PrevViewProjValid = false;
@@ -2218,9 +2225,9 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
               << " output=" << w << "x" << h << " render=" << renderW << "x" << renderH
               << " gi=" << _GiSamples << " shadows=" << ( rasterSun ? "raster" : ( _RtSceneReady && _Graphics._Shadows ? "rt" : "off" ) )
               << " reflections=" << ( _GiSamples && _Graphics._Reflections )
-              << " denoise=" << ( _GiSamples && _Graphics._Denoise ) << std::endl;
+              << " denoise=" << ( _GiSamples && _Graphics._Denoise )
+              << " burstStride=" << cam._AdditiveBurstStride << " clipDecals=" << cam._ClipDecalBounds << std::endl;
   }
-  RTRT::Render::DeferredCameraData cam;
   cam._FastFXAA = _EffectivePreset != Preset::Ultra;
   cam._FXAA = _AntiAliasing == AntiAliasing::FXAA;
   Mat4x4 jitteredProj = proj;
