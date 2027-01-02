@@ -97,14 +97,17 @@ float3 BlurObject( float2 uv, float3 center )
   let point = GetBindlessSampler(gPush._PointSampler);
   let velocity = GetBindlessTexture(gPush._Velocity);
   float2 span = velocity.SampleLevel(point, uv, 0.0f).xy * gPush._OutputSize * gPush._Shutter;
-  float pixels = length(span);
-  if ( pixels < 1.0f )
+  float squared = dot(span, span);
+  if ( squared < 1.0f )
     return center;
+  float pixels = sqrt(squared);
 
   let depth = GetBindlessTexture(gPush._ViewZ);
   float z = depth.SampleLevel(point, uv, 0.0f).w;
   float extent = min(pixels, gPush._MaxPixels);
-  int pairs = min(int(gPush._Pairs), int(ceil(extent * 0.5f)));
+  // Medium uses a single symmetric pair through four pixels of travel.
+  int pairs = gPush._Pairs == 2u ? (extent <= 4.0f ? 1 : 2)
+                               : min(int(gPush._Pairs), int(ceil(extent * 0.5f)));
   float2 stepUv = (span / pixels) * (0.5f * extent / float(pairs)) / gPush._OutputSize;
   float3 sum = center;
   float weight = 1.0f;

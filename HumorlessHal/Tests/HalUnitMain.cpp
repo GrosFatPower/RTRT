@@ -148,6 +148,8 @@ bool TestGraphicsSettings()
   const auto medium = ResolveObjectBlur(Preset::Medium, true);
   ok &= Check(!ResolveObjectBlur(Preset::Low, true)._Pairs && medium._Pairs == 2u
            && medium._ShutterFraction == 0.25f && medium._MaxPixels1080 == 8.0f
+           && medium._Compact && medium._Range == 12.0f && medium._Hysteresis == 2.0f
+           && !ResolveObjectBlur(Preset::Ultra, true)._Compact && !ResolveObjectBlur(Preset::Ultra, true)._Range
            && ResolveObjectBlur(Preset::High, true)._Pairs == 4u
            && ResolveObjectBlur(Preset::Ultra, true)._Pairs == 6u, "Per-object blur budgets");
   const auto file = std::filesystem::temp_directory_path() /

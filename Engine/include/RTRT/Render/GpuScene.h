@@ -99,6 +99,10 @@ public:
   const std::vector<RTRT::WaterSurface> & GetWaterSurfaces() const { return _WaterSurfaces; }
 
   uint32_t GetBindlessTextureIndex( Core::TextureHandle iHandle ) const;
+  bool HasCompactVelocity( uint32_t iSlot ) const
+  {
+    return iSlot < _PoseHistory.size() && _PoseHistory[iSlot]._Compact;
+  }
   uint32_t GetVelocityOffset( uint32_t iSlot ) const
   {
     return iSlot < _PoseHistory.size() ? _PoseHistory[iSlot]._VelocityOffset : 0u;
@@ -115,6 +119,7 @@ private:
   {
     float _Seconds = 0.0f;
     uint32_t _VelocityOffset = 0u;
+    bool _Compact = false;
   };
   std::vector<PoseHistory> _PoseHistory;
 
@@ -125,6 +130,7 @@ private:
     uint32_t _DstVertexOffset     = 0u;
     uint32_t _VertexCount         = 0u;
     uint32_t _BoneMatrixOffset    = 0u;
+    bool     _Compact = false;
     float    _InversePoseSeconds  = 0.0f;
     uint32_t _BoneCount           = 0u;
   };

@@ -354,6 +354,46 @@ bool TestGpuSceneComputeSkinning()
     || !gpuScene.ExecutePendingSkinningImmediate() || !checkVelocity(20.0f) )
     return false;
 
+  // Switch formats on a skipped pose, then exercise the Medium distance band.
+  motion._CompactVelocity = true;
+  motion._MotionRange = 12.0f;
+  motion._MotionHysteresis = 2.0f;
+  motion._MotionDeltaSeconds = 0.125f;
+  const auto slot = gpuScene.GetInstanceIndex(first._Entity);
+  auto syncAt = [&]( float iDistance ) {
+    motion._MotionViewer = Vec3(iDistance, 0.0f, 0.0f);
+    return gpuScene.SyncFromFramePacket(motion, registry, &world)
+        && gpuScene.ExecutePendingSkinningImmediate();
+  };
+  auto checkPacked = [&]( uint32_t iXY, uint32_t iZ ) {
+    const auto offset = gpuScene.GetVelocityOffset(slot);
+    uint32_t words[6] = {};
+    if ( !offset || !gpuScene.HasCompactVelocity(slot)
+      || !device.ReadbackBuffer(gpuScene.GetVertexBuffer(), words, sizeof(words), offset * sizeof(Render::GpuVertex)) )
+      return false;
+    for ( int i = 0; i < 3; ++i )
+      if ( words[i * 2] != iXY || words[i * 2 + 1] != iZ )
+        return false;
+    return true;
+  };
+  if ( !syncAt(12.0f) || !checkPacked(0u, 0u) )
+    return false;
+  first._SkipGpuSkinThisFrame = false;
+  world.GetSkinInstance(first._Entity)->_JointMatrices[0][3] += Vec4(0.125f, -0.25f, 0.5f, 0.0f);
+  // Binary16 components (1, -2, 4), including the last vertex of a partial slot.
+  if ( !syncAt(13.0f) || !checkPacked(0xC0003C00u, 0x4400u) )
+    return false;
+  first._SkipGpuSkinThisFrame = true;
+  if ( !syncAt(14.0f) || !checkPacked(0xC0003C00u, 0x4400u)
+    || !syncAt(14.1f) || gpuScene.GetVelocityOffset(slot)
+    || !syncAt(13.0f) || gpuScene.GetVelocityOffset(slot)
+    || !syncAt(12.0f) || !checkPacked(0u, 0u) )
+    return false;
+  motion._CompactVelocity = false;
+  motion._MotionRange = 0.0f;
+  if ( !syncAt(30.0f) || gpuScene.HasCompactVelocity(slot) || !checkVelocity(0.0f) )
+    return false;
+
   // Verify end-to-end GPU skinning + exact posed BLAS update on an-animated-cat/scene.gltf
   {
     gpuScene.ClearScene();

@@ -1271,8 +1271,15 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   RTRT::Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
-  if ( playActive && ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur)._Pairs )
+  const auto blur = ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur);
+  if ( playActive && blur._Pairs )
+  {
     pkt._MotionDeltaSeconds = _LastDeltaTime;
+    pkt._MotionViewer = viewerPos;
+    pkt._MotionRange = blur._Range;
+    pkt._MotionHysteresis = blur._Hysteresis;
+    pkt._CompactVelocity = blur._Compact;
+  }
   // Shadow, GI and reflection rays trace bit 0. Keep first-person rigs and other non-casters out of those rays.
   for ( auto & instance : pkt._UpdatedInstances )
     if ( !instance._CastShadow )
@@ -2224,6 +2231,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
                                       : RenderSize(_Graphics._Settings, { w, h }, _Metal);
   const uint32_t renderW = internal._Width;
   const uint32_t renderH = internal._Height;
+  const auto blur = ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur);
   const bool rasterSun = _EffectivePreset == Preset::Low && _Graphics._Shadows;
   const char * rayPath = !_RtSceneReady ? "off" :
     ( !_Graphics._Compute && _NativeRt && _RtAccel.HasHwTlas() ? "hardware" : "compute" );
@@ -2247,11 +2255,11 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
               << " gi=" << _GiSamples << " shadows=" << ( rasterSun ? "raster" : ( _RtSceneReady && _Graphics._Shadows ? "rt" : "off" ) )
               << " reflections=" << ( _GiSamples && _Graphics._Reflections )
               << " denoise=" << ( _GiSamples && _Graphics._Denoise )
-              << " blurPairs=" << ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur)._Pairs
+              << " blurPairs=" << blur._Pairs << " blurRange=" << blur._Range
+              << " blurHysteresis=" << blur._Hysteresis << " compactVelocity=" << blur._Compact
               << " halfResRtShadows=" << halfResShadows
               << " burstStride=" << cam._AdditiveBurstStride << " clipDecals=" << cam._ClipDecalBounds << std::endl;
   }
-  const auto blur = ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur);
   if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) && _PrevViewProjValid )
   {
     cam._MotionDeltaSeconds = _LastDeltaTime;

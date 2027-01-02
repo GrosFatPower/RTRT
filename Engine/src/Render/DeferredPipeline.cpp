@@ -64,8 +64,11 @@ struct GBufferPushParams
   uint32_t _DefaultSamplerIdx = 0u;
   uint32_t _VelocityOffset    = 0u;
   float    _DeltaSeconds      = 0.0f;
+  uint64_t _PackedAddr        = 0u;
+  uint32_t _Compact           = 0u;
+  uint32_t _Pad               = 0u;
 };
-static_assert(sizeof(GBufferPushParams) == 48u, "GBufferPushParams layout check");
+static_assert(sizeof(GBufferPushParams) == 64u, "GBufferPushParams layout check");
 
 struct LightingPushParams
 {
@@ -1267,7 +1270,8 @@ void DeferredPipeline::RecordFrame(
       Gpu::PassResourceAccess::WriteTexture(rtMotion,        Gpu::ResourceState::ColorAttachment),
       Gpu::PassResourceAccess::WriteTexture(rtDepth,         Gpu::ResourceState::DepthStencilWrite)
     };
-    std::vector<uint32_t> offsets;
+    struct VelocitySlice { uint32_t _Offset; bool _Compact; };
+    std::vector<VelocitySlice> offsets;
     if ( velocity.IsValid() )
     {
       accesses.push_back(Gpu::PassResourceAccess::WriteTexture(velocity, Gpu::ResourceState::ColorAttachment));
@@ -1275,7 +1279,7 @@ void DeferredPipeline::RecordFrame(
         accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(iScene.GetVertexBuffer(), Gpu::ResourceState::ShaderRead));
       offsets.resize(instances.size());
       for ( uint32_t idx : gbufferInstances )
-        offsets[idx] = iScene.GetVelocityOffset(idx);
+        offsets[idx] = { iScene.GetVelocityOffset(idx), iScene.HasCompactVelocity(idx) };
     }
     ioGraph.AddGraphicsPass(
       "Deferred_GBuffer", accesses,
@@ -1314,7 +1318,12 @@ void DeferredPipeline::RecordFrame(
             const GpuInstanceData & inst = instances[idx];
 
             GBufferPushParams push;
-            push._VelocityOffset = velocity.IsValid() ? offsets[idx] : 0u;
+            if ( velocity.IsValid() )
+            {
+              push._VelocityOffset = offsets[idx]._Offset;
+              push._Compact = offsets[idx]._Compact ? 1u : 0u;
+              push._PackedAddr = addr._VerticesAddr + uint64_t(push._VelocityOffset) * sizeof(GpuVertex);
+            }
             push._DeltaSeconds = dt;
             push._VerticesAddr      = addr._VerticesAddr;
             push._InstancesAddr     = addr._InstancesAddr;
@@ -2048,6 +2057,9 @@ void DeferredPipeline::RecordFrame(
       push._ViewZ = _Device->GetBindlessTextureIndex(rtEmissionViewZ);
       push._PointSampler = pointSamplerIdx;
       push._Pairs = iCamera._BlurPairs;
+      // Medium filters linear HDR and applies the display transform once.
+      if ( iCamera._BlurPairs == 2u && push._ToneMapping == 1u )
+        push._ToneMapping = 3u;
       push._OutputSize = Vec2(outW, outH);
       push._Shutter = iCamera._ShutterFraction * std::min(1.0f, 1.0f / (60.0f * iCamera._MotionDeltaSeconds));
       push._MaxPixels = iCamera._MaxBlurPixels1080 * outH / 1080.0f;

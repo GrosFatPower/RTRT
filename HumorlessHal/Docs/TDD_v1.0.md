@@ -656,7 +656,7 @@ The pause menu’s **Per-object motion blur** checkbox is off by default. Existi
 | High | 9 | 120° | 12 px |
 | Ultra | 13 | 120° | 16 px |
 
-**Motion data.** The opt-in path tracks visible skinned meshes outside the first-person rig. Each skinning dispatch reads the previous local position before replacing it and writes local velocity to an adjacent slice of the vertex buffer. Divide displacement by the elapsed update time since the previous evaluated pose. Skipped poses reuse that velocity. New slices, visibility changes, mesh switches and pose intervals of at least 250 ms discard the old pose delta. Pausing and disabling blur reset history. The extra slice costs one additional vertex per tracked vertex and can stay allocated for reuse after disabling the effect.
+**Motion data.** The opt-in path tracks visible skinned meshes outside the first-person rig. Each skinning dispatch reads the previous local position before replacing it and writes local velocity to an adjacent slice of the vertex buffer. Divide displacement by the elapsed update time since the previous evaluated pose. Skipped poses reuse that velocity. New slices, visibility changes, mesh switches and pose intervals of at least 250 ms discard the old pose delta. Pausing and disabling blur reset history. In M6.1b.10 the extra slice costs one additional vertex per tracked vertex and can stay allocated for reuse after disabling the effect.
 
 The alternate G-buffer pipeline combines the previous world transform with one frame of skeletal displacement. Both endpoints use the current unjittered camera, so camera pans and translation alone produce zero blur. A fifth RG16F attachment stores object motion in UV units. DLSS and denoising continue to use their original motion vectors. With blur off, rendering uses the four original attachments. Rebuild the offline shader pack for this version.
 
@@ -685,9 +685,43 @@ Both runs sustained 200 live enemies and recorded 308 kills after one minute and
 | Post-processing | 0.562 | 0.915 | +0.353 |
 | Combined | 3.505 | 4.265 | +0.760 |
 
-**Decision.** Leave blur off by default. With blur on, overall p99 barely cleared 16.67 ms and minute two exceeded it by 0.52 ms. The combined increase exceeded the 0.5 ms GPU budget. A single ordered pair on a fanless Mac includes thermal and workload variation. The pass deltas estimate cost and cannot explain the entire p99 change. Next, try compact velocity storage for nearby enemies and compare a depth-aware half-resolution gather against the current filter. Recheck near silhouettes and fast strafing, repeat in reverse order and require both minutes to pass before considering a default change. Keep close-range pose rates unchanged.
+**Decision.** Leave blur off by default. With blur on, overall p99 barely cleared 16.67 ms and minute two exceeded it by 0.52 ms. The combined increase exceeded the 0.5 ms GPU budget. A single ordered pair on a fanless Mac includes thermal and workload variation. The pass deltas estimate cost and cannot explain the entire p99 change. Next, try compact velocity storage for nearby enemies and compare a depth-aware half-resolution gather against the current filter. Recheck near silhouettes and fast strafing, repeat in reverse order and require both minutes to pass before considering a default change. Keep close-range pose rates unchanged. See [M6.1b.11](#m61b11-medium-motion-blur-optimization) for the updated Medium path and results.
 
 **Checks.** All 20 Hal tests and five targeted engine checks passed on M4. GPU readback verified zero initial velocity, 20 units/s after a one-unit change over 50 ms including a skipped pose, reuse on the next skip and exclusion of the view model. The other checks covered LOD hysteresis, shader translation, offline startup and deferred rendering. Both Metal and SPIR-V packs compiled. A separate fixed-step replay matched camera poses at eight checkpoints. Frame 100 was identical, later captures showed changes on moving enemies and a lower-right weapon sample stayed identical across all eight pairs. These checks do not establish a subjective improvement in motion. Six-second M4 smoke tests confirmed Low suppressed blur, High allowed nine samples and Ultra retained full-resolution RT shadows, two GI samples, reflections and denoising with blur both off and on. Windows Vulkan, DLAA and DLSS still need hardware testing.
+
+#### M6.1b.11 Medium motion blur optimization
+
+**Scope.** The M6.1b.10 controls, shutter angle and maximum span remain in effect. Medium changes how the renderer tracks motion and filters it. Low ignores blur. High and Ultra retain full-distance, full-precision history and their original sampling budgets. Neither enemy mesh selection nor animation cadence changes.
+
+**Velocity storage.** During active play Medium passes the eye position and a 12 m radius to the renderer. A visible skinned mesh starts tracking when its world origin enters that radius and stays tracked through 14 m. This uses the same thresholds as nearby animation updates, measured per renderable. Outside the band the renderer skips both skeletal and root blur for that mesh. Untracked skinned vertices still receive their normal pose updates. Crossing back into range, changing mesh or switching storage formats forces a fresh pose and clears the local velocity, even on a skipped animation frame.
+
+Medium packs three signed binary16 components into two 32-bit words. Four velocities share one 32-byte vertex slot, rounded up at the end of each mesh. This reduces the extra storage request from 32 to 8 bytes per tracked vertex before rounding. Larger pooled slices can remain allocated. This ratio describes velocity storage only. The posed mesh and RG16F screen-space target are unchanged. The frame packet defaults keep other applications on the original path.
+
+**Filtering.** At native resolution with AA off, Medium now averages linear HDR samples before applying ACES and sRGB conversion once. Spans below one pixel keep the original center. Through four pixels of travel the filter uses at most three samples, then up to five. Depth and direction rejection still apply. The 90° shutter and eight-pixel cap at 1080p limit streaks, including around the weapon.
+
+**Half-resolution experiment.** Two separate fixed-step Medium replays with 200 enemies matched camera poses at eight checkpoints and recorded 813 measured frames each. The prototype gathered into a 960×540 RGBA16F color and depth target and checked depth and motion when compositing at 1920×1080. The gather averaged 0.127 ms and the composite with post-processing took 0.611 ms. The combined 0.738 ms exceeded the single full-resolution pass at 0.661 ms. Keep the single pass. These short captures compare filter costs separately from the wall-clock runs below.
+
+**Reproduction.** Use the [M6.1b.10 command](#m61b10-per-object-motion-blur) with `for blur in on off`. This reverses the earlier order. Rebuild the shader pack because the skinning and G-buffer push constants changed. The shipping arm64 Metal Release build used the 67-entry pack on the M4 MacBook Air. Both runs used native 1920×1080, VSync and AA off, Medium hardware RT shadows and 200 live enemies in Crucible. Check `HAL_GRAPHICS` for `blurPairs=2 blurRange=12 blurHysteresis=2 compactVelocity=1` when enabled. [Complete timings](../../BenchmarkResults/HumorlessHal_M6.1b.11_M4.json).
+
+| Medium | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Minute 1 p99 ms | Minute 2 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| On | 10,755 | 89.61 | 11.12 | 13.97 | 15.37 | 15.00 | 15.95 |
+| Off | 10,710 | 89.25 | 11.33 | 13.91 | 15.18 | 14.43 | 15.74 |
+
+| GPU pass, mean ms | On | Off | On minus off |
+|---|---:|---:|---:|
+| Skinning | 0.832 | 0.698 | +0.134 |
+| G-buffer | 2.455 | 2.414 | +0.041 |
+| Post-processing | 0.608 | 0.594 | +0.014 |
+| Combined, from unrounded measurements | 3.894 | 3.706 | +0.188 |
+
+Both runs recorded 308 kills after one minute and 447 after two. Each minute passed the 16.67 ms p99 gate. With blur on, second-minute p99 improved from 17.19 ms in M6.1b.10 to 15.95 ms, leaving 0.72 ms of headroom. The slowest individual frames still took 25.62 ms on and 23.28 ms off. The observed three-pass difference fell from 0.760 to 0.188 ms, below the 0.5 ms goal. These are separate ordered pairs on a fanless laptop. Lighting alone took 0.115 ms longer in the new off run. Treat the average FPS difference as run variation.
+
+**Decision.** Keep blur opt-in. Repeat with the order swapped and run a 900-second soak before changing the default. Review transitions through the distance band, highlights during explosions and perceived clarity while strafing.
+
+**Validation.** All 20 Hal tests and five targeted engine checks passed, including GPU skinning, mesh LOD hysteresis, shader translation, offline startup and deferred rendering. The GPU test checked signed packed components on a three-vertex mesh, skipped poses, both range thresholds and a return to full precision. Both Metal and SPIR-V packs compiled. Six-second M4 smoke tests covered Low and High with blur requested and Ultra with blur off and on.
+
+Separate fixed-step replays at native 1080p with AA off compared frames 100, 550, 575, 615, 750, 782, 798 and 841. All eight Medium blur-off images and all eight Ultra blur-on images matched their M6.1b.10 Metal counterparts byte for byte. Enabling Medium blur changed six of eight frames and left the sampled weapon region unchanged in all eight. These captures cover the deferred output before the HUD. Windows Vulkan, DLAA and DLSS remain unverified on hardware.
 
 **Verification**
 

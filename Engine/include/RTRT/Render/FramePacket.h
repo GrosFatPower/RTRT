@@ -75,6 +75,10 @@ struct CameraSnapshot
 struct FramePacket
 {
   float                               _MotionDeltaSeconds = 0.0f;
+  Vec3                                _MotionViewer = Vec3(0.0f);
+  float                               _MotionRange = 0.0f; // Zero tracks all distances.
+  float                               _MotionHysteresis = 0.0f;
+  bool                                _CompactVelocity = false;
   uint64_t                            _FrameIndex = 0u;
 
   std::vector<InstanceDelta>          _UpdatedInstances;

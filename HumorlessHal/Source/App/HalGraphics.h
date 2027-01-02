@@ -37,6 +37,9 @@ struct ObjectBlurSettings
   uint32_t _Pairs = 0u;
   float    _ShutterFraction = 0.0f;
   float    _MaxPixels1080 = 0.0f;
+  float    _Range = 0.0f;
+  float    _Hysteresis = 0.0f;
+  bool     _Compact = false;
 };
 
 ObjectBlurSettings ResolveObjectBlur( Preset iPreset, bool iEnabled );

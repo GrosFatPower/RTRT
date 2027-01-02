@@ -35,6 +35,9 @@ struct GBufferPushParams
   uint                _DefaultSamplerIdx;
   uint                _VelocityOffset;
   float               _DeltaSeconds;
+  uint2 *             _Packed;
+  uint                _Compact;
+  uint                _Pad;
 };
 
 [[vk::push_constant]]
@@ -99,7 +102,14 @@ VSOut VSBlur( uint iVertexId : SV_VertexID, out float4 oObjectClip : TEXCOORD8 )
   {
     GpuInstanceData inst = gPush._Instances[gPush._InstanceIndex];
     float3 pos = gPush._Vertices[inst._VertexOffset + iVertexId]._Position;
-    float3 velocity = gPush._Vertices[gPush._VelocityOffset + iVertexId]._Position;
+    float3 velocity;
+    if ( gPush._Compact != 0u )
+    {
+      uint2 bits = gPush._Packed[iVertexId];
+      velocity = f16tof32(uint3(bits.x & 0xFFFFu, bits.x >> 16u, bits.y));
+    }
+    else
+      velocity = gPush._Vertices[gPush._VelocityOffset + iVertexId]._Position;
     float4 previous = mul(inst._PrevWorldMatrix, float4(pos - velocity * gPush._DeltaSeconds, 1.0f));
     // Project both poses with today's unjittered camera to cancel all camera motion.
     oObjectClip = mul(gPush._Camera[0]._UnjitteredViewProj, previous);

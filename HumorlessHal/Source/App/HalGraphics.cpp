@@ -87,7 +87,7 @@ ObjectBlurSettings ResolveObjectBlur( Preset iPreset, bool iEnabled )
   {
     case Preset::Ultra:  return { 6u, 1.0f / 3.0f, 16.0f };
     case Preset::High:   return { 4u, 1.0f / 3.0f, 12.0f };
-    case Preset::Medium: return { 2u, 0.25f, 8.0f };
+    case Preset::Medium: return { 2u, 0.25f, 8.0f, 12.0f, 2.0f, true };
     default:             return {};
   }
 }

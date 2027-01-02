@@ -1,0 +1,255 @@
+{
+  "milestone": "M6.1b.11",
+  "base": "fcd0b6d",
+  "platform": "MacBook Air M4, arm64 Metal, shipping Release, 67-entry offline shader pack, Crucible",
+  "command": "./bin/HumorlessHal --preset medium --aa off --motion-blur <off|on> --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120",
+  "notes": "On first, then off. One run each. Wall frame percentiles and maxima in ms. Seconds and kills cumulative. GPU averages divide by all measured intervals. Pass frames count recorded samples. Blur is part of skinning, G-buffer and post-processing.",
+  "combat": {
+    "off": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 blurPairs=0 blurRange=0 blurHysteresis=0 compactVelocity=0 halfResRtShadows=1 burstStride=2 clipDecals=1",
+      "sky": {
+        "clouds": 1,
+        "cloudShadowStrength": 0,
+        "shafts": 0,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0.35,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 10710,
+        "p50": 11.3266,
+        "p95": 13.912,
+        "p99": 15.1796,
+        "avg_fps": 89.25
+      },
+      "windows": [
+        {
+          "seconds": 60.0103,
+          "alive": 200,
+          "kills": 308,
+          "frames": 5725,
+          "p50": 10.355,
+          "p95": 13.4145,
+          "p99": 14.4261,
+          "max": 17.9612
+        },
+        {
+          "seconds": 120.001,
+          "alive": 200,
+          "kills": 447,
+          "frames": 4985,
+          "p50": 11.9205,
+          "p95": 14.3778,
+          "p99": 15.7415,
+          "max": 23.276
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.46145,
+          "frames": 10153
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.41394,
+          "frames": 10710
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 3.27703,
+          "frames": 10710
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.256077,
+          "frames": 10680
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.015725,
+          "frames": 1654
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.594116,
+          "frames": 10710
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.698157,
+          "frames": 10710
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 0.630611,
+          "frames": 10710
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0528903,
+          "frames": 10710
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.183302,
+          "frames": 10710
+        },
+        "Sky_SkyLightBake": {
+          "mean_ms": 0.000186407,
+          "frames": 9
+        },
+        "Sky_SkyLightCdf": {
+          "mean_ms": 0.00279759,
+          "frames": 9
+        },
+        "Sky_SkyLightCdfUpload": {
+          "mean_ms": 0.000916756,
+          "frames": 9
+        },
+        "Sky_SkyLightUploadMips": {
+          "mean_ms": 0.00100341,
+          "frames": 9
+        }
+      }
+    },
+    "on": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 blurPairs=2 blurRange=12 blurHysteresis=2 compactVelocity=1 halfResRtShadows=1 burstStride=2 clipDecals=1",
+      "sky": {
+        "clouds": 1,
+        "cloudShadowStrength": 0,
+        "shafts": 0,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0.35,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 10755,
+        "p50": 11.121,
+        "p95": 13.9694,
+        "p99": 15.3747,
+        "avg_fps": 89.61
+      },
+      "windows": [
+        {
+          "seconds": 60.0075,
+          "alive": 200,
+          "kills": 308,
+          "frames": 5660,
+          "p50": 10.4456,
+          "p95": 13.7812,
+          "p99": 15.0041,
+          "max": 21.07
+        },
+        {
+          "seconds": 120.015,
+          "alive": 200,
+          "kills": 447,
+          "frames": 5095,
+          "p50": 11.5827,
+          "p95": 14.1148,
+          "p99": 15.9505,
+          "max": 25.6165
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.43035,
+          "frames": 10201
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.45459,
+          "frames": 10755
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 3.16222,
+          "frames": 10755
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.250911,
+          "frames": 10725
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0145975,
+          "frames": 1663
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.607666,
+          "frames": 10755
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.831984,
+          "frames": 10755
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 0.606836,
+          "frames": 10755
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0508701,
+          "frames": 10755
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.176948,
+          "frames": 10755
+        },
+        "Sky_SkyLightBake": {
+          "mean_ms": 0.000179382,
+          "frames": 9
+        },
+        "Sky_SkyLightCdf": {
+          "mean_ms": 0.00300004,
+          "frames": 9
+        },
+        "Sky_SkyLightCdfUpload": {
+          "mean_ms": 0.000861522,
+          "frames": 9
+        },
+        "Sky_SkyLightUploadMips": {
+          "mean_ms": 0.00127281,
+          "frames": 9
+        }
+      }
+    }
+  },
+  "filterExperiment": {
+    "notes": "Separate fixed-step 1080p Medium prototype. Full then half. Eight matched camera checkpoints. The half variant includes a separate 960x540 gather and depth-aware composite in post-processing.",
+    "passes": {
+      "full": {
+        "Deferred_PostProcess": {
+          "mean_ms": 0.660579,
+          "frames": 813
+        }
+      },
+      "half": {
+        "Deferred_PostProcess": {
+          "mean_ms": 0.610847,
+          "frames": 813
+        },
+        "MediumHalf": {
+          "mean_ms": 0.127406,
+          "frames": 813
+        }
+      }
+    }
+  },
+  "visualChecks": {
+    "notes": "Fixed-step native Metal 1080p, AA off, deferred output before HUD. PNG files matched M6.1b.10 at each checkpoint.",
+    "matchingPngSha256": {
+      "Medium off": {
+        "Medium-100.png": "03131b195bf70ec54431d6e727a5e8b6f4ea6f28e54888a1edae88c905d4b443",
+        "Medium-550.png": "72fc8e28bf2504e6e94d3991b32f3473d846478092c9b1381071f407f2a2f11c",
+        "Medium-575.png": "54c29bfa7a4394a28734961c235d8d45f83bde1263f1962bd50de8d139677be0",
+        "Medium-615.png": "f375529839d844a8020d79cc4d9df308f12bc8e1f719caccd89b65450f1b0a6f",
+        "Medium-750.png": "b0d1e86aa1df3b998bf4db64316b84f50ac3b811414f9514cc50db0917c08a25",
+        "Medium-782.png": "1ae60b027ebe772801b154b4e966591e6ee5eec8b4fb4fa74f047a74b60e547d",
+        "Medium-798.png": "63feed718c9a45b6239e3866b22499ff7cf5d6d122c3352b83ab77f82d3dc146",
+        "Medium-841.png": "e140a8ff421f7a41f0a1f7e34474d5f7fc3b73d2ffd16169e53d7d6732fb3afe"
+      },
+      "Ultra on": {
+        "Ultra-100.png": "4dc1101289d4d2fb52b6283aa5894cbce166c0935649f1c4bf28025ec0c319b6",
+        "Ultra-550.png": "c38cc93d0ac8d6c91ab0cbd3814aa7e9914cfecdfcc8ae6cbfe16be58ddf7c1b",
+        "Ultra-575.png": "7f3bdf906bbb4c309e18ef2603f07907f31c5fef3740852e51f0fe9ef7b1e92e",
+        "Ultra-615.png": "8a33922307dae247f6bcd30faab33ee8c6070d861fc64c823e2c29c04700e9af",
+        "Ultra-750.png": "940e474dd5a28dc354c8e4ba01598899a3e2f717d6f01045906c29a83dbabbc3",
+        "Ultra-782.png": "cbfb6a5b734240bd108dd28b329f9f7abcefc5911d9a874f395740b1f420d154",
+        "Ultra-798.png": "c07d3926b8e727274b2e5d98e1dc737629a73546aa1cc46534467559ba969fec",
+        "Ultra-841.png": "c2dde05c8df2e453d474ee71986437cb8b81f6d36f6202eb95fa3299a0d575b9"
+      }
+    }
+  }
+}

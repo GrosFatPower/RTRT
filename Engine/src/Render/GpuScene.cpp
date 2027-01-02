@@ -31,9 +31,10 @@ struct SkinningPushParams
   uint32_t _BoneMatrixOffset = 0u;
   uint32_t _BoneCount        = 0u;
   float    _InversePoseSeconds = 0.0f;
-  uint32_t _Pad = 0u;
+  uint32_t _Compact = 0u;
+  uint64_t _PackedAddr = 0u;
 };
-static_assert(sizeof(SkinningPushParams) == 56u, "SkinningPushParams layout check");
+static_assert(sizeof(SkinningPushParams) == 64u, "SkinningPushParams layout check");
 
 std::vector<uint8_t> ConvertToRgba8( const Assets::Texture & iTex )
 {
@@ -489,11 +490,20 @@ bool GpuScene::SyncFromFramePacket(
       if ( skin && !skin->_JointMatrices.empty() )
       {
         // Keep local velocity beside posed vertices. A skipped pose reuses both slices.
-        const bool track = iPacket._MotionDeltaSeconds > 0.0f && delta._Visible && !delta._ViewModelFill;
-        const uint32_t required = header._VertexCount * ( track ? 2u : 1u );
         if ( _PoseHistory.size() <= slot )
           _PoseHistory.resize(slot + 1u);
         PoseHistory & pose = _PoseHistory[slot];
+        bool track = iPacket._MotionDeltaSeconds > 0.0f && delta._Visible && !delta._ViewModelFill;
+        if ( track && iPacket._MotionRange > 0.0f )
+        {
+          const float range = iPacket._MotionRange + ( pose._VelocityOffset ? iPacket._MotionHysteresis : 0.0f );
+          const Vec3 deltaPos = Vec3(delta._WorldMatrix[3]) - iPacket._MotionViewer;
+          track = glm::dot(deltaPos, deltaPos) <= range * range;
+        }
+        // Four packed uint2 velocities fit one 32-byte vertex slot.
+        static_assert(sizeof(GpuVertex) == 32u);
+        const uint32_t velocitySlots = iPacket._CompactVelocity ? (header._VertexCount + 3u) / 4u : header._VertexCount;
+        const uint32_t required = header._VertexCount + ( track ? velocitySlots : 0u );
         uint32_t skinnedOffset = 0u;
         bool hadExistingSlice  = false;
         const uint64_t entityKey = delta._Entity.ToU64();
@@ -548,6 +558,7 @@ bool GpuScene::SyncFromFramePacket(
         // A smaller LOD can fit the old slice but has a different vertex layout.
         const bool sameMesh = _CpuInstances[slot]._MeshIndex == meshIdx;
         const bool continuous = hadExistingSlice && sameMesh && _CpuInstances[slot]._Visible
+                             && pose._Compact == iPacket._CompactVelocity
                              && pose._VelocityOffset == skinnedOffset + header._VertexCount;
         if ( !track )
           pose = {};
@@ -568,6 +579,8 @@ bool GpuScene::SyncFromFramePacket(
             // Negative initializes a fresh slice without reading recycled vertices.
             job._InversePoseSeconds = continuous && pose._Seconds > 0.0f && pose._Seconds < 0.25f
                                     ? 1.0f / pose._Seconds : -1.0f;
+            job._Compact = iPacket._CompactVelocity;
+            pose._Compact = job._Compact;
             pose._Seconds = 0.0f;
             pose._VelocityOffset = skinnedOffset + header._VertexCount;
           }
@@ -1184,6 +1197,9 @@ void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
         push._BoneMatrixOffset = job._BoneMatrixOffset;
         push._BoneCount        = job._BoneCount;
         push._InversePoseSeconds = job._InversePoseSeconds;
+        push._Compact          = job._Compact ? 1u : 0u;
+        if ( job._Compact )
+          push._PackedAddr = verticesAddr + uint64_t(job._DstVertexOffset + job._VertexCount) * sizeof(GpuVertex);
 
         ioCmd.PushConstants(skinPipe, &push, sizeof(push));
         const uint32_t groupCount = ( job._VertexCount + 63u ) / 64u;
