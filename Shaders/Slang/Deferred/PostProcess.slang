@@ -11,6 +11,13 @@ struct PostProcessPushParams
   float _Exposure;
   uint  _ToneMapping;
   float2 _FxaaTexelSize;
+  uint   _Velocity;
+  uint   _ViewZ;
+  uint   _PointSampler;
+  uint   _Pairs;
+  float2 _OutputSize;
+  float  _Shutter;
+  float  _MaxPixels;
 };
 
 [[vk::push_constant]]
@@ -85,10 +92,44 @@ float4 FilterColor( VSOut iIn )
   return float4((luma < lo || luma > hi) ? inner : wide, 1.0f);
 }
 
+float3 BlurObject( float2 uv, float3 center )
+{
+  let point = GetBindlessSampler(gPush._PointSampler);
+  let velocity = GetBindlessTexture(gPush._Velocity);
+  float2 span = velocity.SampleLevel(point, uv, 0.0f).xy * gPush._OutputSize * gPush._Shutter;
+  float pixels = length(span);
+  if ( pixels < 1.0f )
+    return center;
+
+  let depth = GetBindlessTexture(gPush._ViewZ);
+  float z = depth.SampleLevel(point, uv, 0.0f).w;
+  float extent = min(pixels, gPush._MaxPixels);
+  int pairs = min(int(gPush._Pairs), int(ceil(extent * 0.5f)));
+  float2 stepUv = (span / pixels) * (0.5f * extent / float(pairs)) / gPush._OutputSize;
+  float3 sum = center;
+  float weight = 1.0f;
+  for ( int i = -pairs; i <= pairs; ++i )
+  {
+    float2 tap = uv + float(i) * stepUv;
+    if ( i == 0 || any(tap <= 0.0f) || any(tap >= 1.0f) )
+      continue;
+    float tapZ = depth.SampleLevel(point, tap, 0.0f).w;
+    float2 v = velocity.SampleLevel(point, tap, 0.0f).xy;
+    if ( abs(tapZ - z) < max(0.025f, z * 0.02f) && dot(v, span) > 0.0f )
+    {
+      sum += SampleColor(tap);
+      weight += 1.0f;
+    }
+  }
+  return sum / weight;
+}
+
 [shader("fragment")]
 float4 FSMain( VSOut iIn ) : SV_Target0
 {
   float4 color = FilterColor(iIn);
+  if ( gPush._Pairs != 0u )
+    color.rgb = BlurObject(iIn._Uv, color.rgb);
   if ( gPush._ToneMapping == 3u )
     color.rgb = LinearToSrgb(ToneMapACES(color.rgb * gPush._Exposure));
   return color;

@@ -15,6 +15,8 @@ struct SkinningPushParams
   uint            _VertexCount;
   uint            _BoneMatrixOffset;
   uint            _BoneCount;
+  float           _InversePoseSeconds;
+  uint            _Pad;
 };
 
 [[vk::push_constant]]
@@ -64,5 +66,13 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   outV._Normal   = posedNrm;
   outV._V        = bindV._V;
 
-  gPush._Vertices[gPush._DstVertexOffset + localIdx] = outV;
+  uint dst = gPush._DstVertexOffset + localIdx;
+  if ( gPush._InversePoseSeconds != 0.0f )
+  {
+    float3 velocity = float3(0.0f);
+    if ( gPush._InversePoseSeconds > 0.0f )
+      velocity = (posedPos - gPush._Vertices[dst]._Position) * gPush._InversePoseSeconds;
+    gPush._Vertices[dst + gPush._VertexCount]._Position = velocity;
+  }
+  gPush._Vertices[dst] = outV;
 }

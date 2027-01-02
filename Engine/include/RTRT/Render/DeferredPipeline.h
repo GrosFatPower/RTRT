@@ -54,6 +54,10 @@ struct DeferredCameraData
   float    _SkyRotationRadians = 0.0f;
   bool     _ShowLights         = false;
   bool     _FXAA               = false;
+  float    _MotionDeltaSeconds = 0.0f;
+  uint32_t _BlurPairs          = 0u;
+  float    _ShutterFraction    = 0.0f;
+  float    _MaxBlurPixels1080  = 0.0f;
   bool     _FastFXAA           = false;
   bool     _ClipDecalBounds    = false;
   uint32_t _AdditiveBurstStride = 1u; // Draw every 1st, 2nd or 4th sprite of opted-in bursts.
@@ -96,7 +100,8 @@ public:
     Gpu::SlangCompiler *         iCompiler     = nullptr,
     std::string *                oError        = nullptr,
     Gpu::Format                  iOutputFormat = Gpu::Format::RGBA8Unorm,
-    const InitProgressCallback & iProgress     = {} );
+    const InitProgressCallback & iProgress     = {},
+    bool                         iObjectBlur   = false );
   void Shutdown();
   bool IsInitialized() const { return _Initialized; }
 
@@ -187,6 +192,7 @@ private:
   Gpu::Format                  _OutputFormat = Gpu::Format::RGBA8Unorm;
 
   Gpu::PipelineHandle          _GBufferPipeline;
+  Gpu::PipelineHandle          _BlurGBufferPipeline;
   Gpu::PipelineHandle          _LightingPipeline;
   Gpu::PipelineHandle          _TransparentComputePipe;
   Gpu::PipelineHandle          _TransparentHwPipe;

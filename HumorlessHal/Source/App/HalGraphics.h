@@ -29,7 +29,17 @@ struct GraphicsSettings
   // Zero selects the device recommendation. Native is an explicit override.
   Resolution   _RenderSize;
   bool         _Native = false;
+  bool         _ObjectBlur = false;
 };
+
+struct ObjectBlurSettings
+{
+  uint32_t _Pairs = 0u;
+  float    _ShutterFraction = 0.0f;
+  float    _MaxPixels1080 = 0.0f;
+};
+
+ObjectBlurSettings ResolveObjectBlur( Preset iPreset, bool iEnabled );
 
 struct GraphicsOptions
 {

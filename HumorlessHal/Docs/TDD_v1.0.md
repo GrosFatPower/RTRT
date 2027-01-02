@@ -256,9 +256,10 @@ Use stable identifiers for links between gameplay definitions and scene entities
 
 **Future options.** Profile compact G-buffer formats, TLAS synchronization and instancing. Consider offline path-traced lightmaps and irradiance probes for moving characters in the M6.2 editor. Evaluate half-resolution GI and depth-aware reconstruction separately from Ultra. Consider MetalFX spatial or temporal upscaling on macOS, with capability checks and native fallback. Keep upscaling independent of lighting quality and exclude DLSS, MetalFX and dynamic resolution from native performance qualification.
 
-**Controls.** The pause menu saves the preset, AA and render size in `graphics.json` under `%LOCALAPPDATA%/HumorlessHal` or `~/Library/Application Support/HumorlessHal`. Command-line choices override saved values for the session. Auto selects Ultra on Vulkan with native RT and Medium on the tested Apple M4 with native RT. Other Metal devices default to Low until benchmarked. Manual RT choices remain available on capable hardware. Missing native pipelines or a failed acceleration build fall back to Low without overwriting the saved preference. Explicit `--compute-bvh` allows diagnostic compute traversal. High and Ultra default to full output dimensions. Explicit DLAA and DLSS Quality control their own internal size. Medium and High FXAA estimate edge contrast in compressed luminance and apply ACES and sRGB conversion once per output pixel. Ultra retains the original display-space FXAA.
+**Controls.** The pause menu saves the preset, AA, per-object motion blur and render size in `graphics.json` under `%LOCALAPPDATA%/HumorlessHal` or `~/Library/Application Support/HumorlessHal`. Command-line choices override saved values for the session. Auto selects Ultra on Vulkan with native RT and Medium on the tested Apple M4 with native RT. Other Metal devices default to Low until benchmarked. Manual RT choices remain available on capable hardware. Missing native pipelines or a failed acceleration build fall back to Low without overwriting the saved preference. Explicit `--compute-bvh` allows diagnostic compute traversal. High and Ultra default to full output dimensions. Explicit DLAA and DLSS Quality control their own internal size. Medium and High FXAA estimate edge contrast in compressed luminance and apply ACES and sRGB conversion once per output pixel. Ultra retains the original display-space FXAA.
 
 - `--preset auto|low|medium|high|ultra` and `--aa auto|off|fxaa|dlaa|dlss` select graphics options.
+- `--motion-blur on|off` overrides per-object motion blur for the session on Medium, High and Ultra. The default is off.
 - `--output-size WxH` requests physical framebuffer pixels. `--render-size auto|native|WxH` controls scene resolution. Verify both dimensions in `HAL_GRAPHICS`. The current scaled path samples HDR with linear filtering.
 - `--gi-samples 0` selects Medium, 1 selects High and 2–8 select Ultra with the specified sample count. The last preset or sample argument wins.
 - `--no-shadows`, `--no-reflections`, `--no-denoiser` and `--compute-bvh` isolate costs for diagnostics. A forced compute traversal can still incur native acceleration maintenance on capable hardware. Low skips both.
@@ -643,6 +644,50 @@ Each run recorded 308 kills. The animated Medium prototype retained both cloud l
 At night the replay used Moonlit Night with clouds and shafts off, retaining moonlight throughout. Mean lighting was 2.97 ms with the moon, 2.99 ms with stars and 3.04 ms with the Milky Way added. Clear and cloudy daytime repeats varied by about 0.05 ms, so the individual night differences are inconclusive. The measured sky coverage is specific to this fight. Avoid adding isolated costs to predict frame percentiles.
 
 `GPU_PASS mean_ms` divides by all measured intervals. In stock Medium, shafts ran on 2,461 of 5,516 frames (45%). The two passes together averaged 0.55 ms overall and 1.22 ms when active. At default wind speed 0.04, the 0.5 wind-offset threshold triggers an environment refresh about every 12.5 seconds of animation. Check those frames and views facing the sun in longer runs. See the [benchmark data](../../BenchmarkResults/HumorlessHal_SkyV2_Phase7_M4.json).
+
+#### M6.1b.10 Per-object motion blur
+
+The pause menu’s **Per-object motion blur** checkbox is off by default. Existing configurations, including Windows Ultra, keep their original image. The setting persists as `objectBlur`. Low ignores an enabled preference and restores it when the player returns to a higher tier.
+
+| Effective preset | Maximum samples including center | Shutter angle | Maximum full span at 1080p |
+|---|---:|---:|---:|
+| Low | Disabled | — | — |
+| Medium | 5 | 90° | 8 px |
+| High | 9 | 120° | 12 px |
+| Ultra | 13 | 120° | 16 px |
+
+**Motion data.** The opt-in path tracks visible skinned meshes outside the first-person rig. Each skinning dispatch reads the previous local position before replacing it and writes local velocity to an adjacent slice of the vertex buffer. Divide displacement by the elapsed update time since the previous evaluated pose. Skipped poses reuse that velocity. New slices, visibility changes, mesh switches and pose intervals of at least 250 ms discard the old pose delta. Pausing and disabling blur reset history. The extra slice costs one additional vertex per tracked vertex and can stay allocated for reuse after disabling the effect.
+
+The alternate G-buffer pipeline combines the previous world transform with one frame of skeletal displacement. Both endpoints use the current unjittered camera, so camera pans and translation alone produce zero blur. A fifth RG16F attachment stores object motion in UV units. DLSS and denoising continue to use their original motion vectors. With blur off, rendering uses the four original attachments. Rebuild the offline shader pack for this version.
+
+**Filter.** The existing post-process pass samples at output resolution. This avoids separate half-resolution downsampling and compositing. Skip spans below one pixel, scale the cap with output height and cap exposure at the selected fraction of a 60 Hz frame. Reject taps outside the viewport, across depth discontinuities or moving in a conflicting direction. The filter only starts on moving opaque skinned pixels. Rigid props, the weapon and sky produce no blur. HUD and crosshair draw separately. Transparent effects composited over a moving enemy can inherit its blur. Check that interaction during close explosions.
+
+**M4 comparison.** Shipping arm64 Metal Release with the 67-entry offline shader pack. Run Crucible in the following order at native 1920×1080 with VSync and AA off.
+
+```sh
+for blur in off on; do
+  ./bin/HumorlessHal --preset medium --aa off --motion-blur "$blur" \
+    --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120
+done
+```
+
+Both runs sustained 200 live enemies and recorded 308 kills after one minute and 447 after two. Each recorded nine sky-light bakes. [Full measurements and GPU pass timings](../../BenchmarkResults/HumorlessHal_M6.1b.10_M4.json).
+
+| Medium | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Minute 1 p99 ms | Minute 2 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Off | 11,236 | 93.63 | 10.72 | 12.98 | 14.13 | 13.80 | 14.53 |
+| On | 10,424 | 86.86 | 11.39 | 14.90 | 16.64 | 15.82 | 17.19 |
+
+| GPU pass, mean ms | Off | On | Change |
+|---|---:|---:|---:|
+| Skinning | 0.635 | 0.901 | +0.266 |
+| G-buffer | 2.308 | 2.449 | +0.141 |
+| Post-processing | 0.562 | 0.915 | +0.353 |
+| Combined | 3.505 | 4.265 | +0.760 |
+
+**Decision.** Leave blur off by default. With blur on, overall p99 barely cleared 16.67 ms and minute two exceeded it by 0.52 ms. The combined increase exceeded the 0.5 ms GPU budget. A single ordered pair on a fanless Mac includes thermal and workload variation. The pass deltas estimate cost and cannot explain the entire p99 change. Next, try compact velocity storage for nearby enemies and compare a depth-aware half-resolution gather against the current filter. Recheck near silhouettes and fast strafing, repeat in reverse order and require both minutes to pass before considering a default change. Keep close-range pose rates unchanged.
+
+**Checks.** All 20 Hal tests and five targeted engine checks passed on M4. GPU readback verified zero initial velocity, 20 units/s after a one-unit change over 50 ms including a skipped pose, reuse on the next skip and exclusion of the view model. The other checks covered LOD hysteresis, shader translation, offline startup and deferred rendering. Both Metal and SPIR-V packs compiled. A separate fixed-step replay matched camera poses at eight checkpoints. Frame 100 was identical, later captures showed changes on moving enemies and a lower-right weapon sample stayed identical across all eight pairs. These checks do not establish a subjective improvement in motion. Six-second M4 smoke tests confirmed Low suppressed blur, High allowed nine samples and Ultra retained full-resolution RT shadows, two GI samples, reflections and denoising with blur both off and on. Windows Vulkan, DLAA and DLSS still need hardware testing.
 
 **Verification**
 

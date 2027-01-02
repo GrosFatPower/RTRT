@@ -138,11 +138,23 @@ bool TestGraphicsSettings()
   ok &= Check(ParseGraphicsOption("--preset", "ultra", options) && options._GiSamples == -1, "Restore preset samples");
   ok &= Check(ParseGraphicsOption("--render-size", "1600x900", options), "Explicit internal size");
   ok &= Check(ParseGraphicsOption("--aa", "fxaa", options), "Explicit AA");
+  ok &= Check(!options._Settings._ObjectBlur && !ResolveObjectBlur(Preset::Ultra, false)._Pairs,
+              "Existing Ultra output is opt-in for motion blur");
+  ok &= Check(!ParseGraphicsOption("--motion-blur", "fast", options), "Reject malformed blur choice");
+  ok &= Check(ParseGraphicsOption("--motion-blur", "off", options) && !options._Settings._ObjectBlur,
+              "Disable per-object blur");
+  ok &= Check(ParseGraphicsOption("--motion-blur", "on", options) && options._Settings._ObjectBlur,
+              "Enable per-object blur");
+  const auto medium = ResolveObjectBlur(Preset::Medium, true);
+  ok &= Check(!ResolveObjectBlur(Preset::Low, true)._Pairs && medium._Pairs == 2u
+           && medium._ShutterFraction == 0.25f && medium._MaxPixels1080 == 8.0f
+           && ResolveObjectBlur(Preset::High, true)._Pairs == 4u
+           && ResolveObjectBlur(Preset::Ultra, true)._Pairs == 6u, "Per-object blur budgets");
   const auto file = std::filesystem::temp_directory_path() /
     ( "hal-graphics-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json" );
   ok &= Check(SaveGraphics(file, options._Settings), "Save graphics preferences");
   const auto saved = LoadGraphics(file);
-  ok &= Check(saved._AA == AntiAliasing::FXAA && saved._Preset == Preset::Ultra
+  ok &= Check(saved._ObjectBlur && saved._AA == AntiAliasing::FXAA && saved._Preset == Preset::Ultra
            && saved._RenderSize == Resolution{ 1600, 900 }, "Restore graphics preferences");
   std::ofstream(file) << "{bad";
   ok &= Check(LoadGraphics(file)._Preset == Preset::Auto, "Corrupt settings recover to Auto");

@@ -317,6 +317,43 @@ bool TestGpuSceneComputeSkinning()
     return false;
   }
 
+  // Enable velocity after allocation, skip a pose, then advance one unit over 50 ms.
+  Render::FramePacket motion;
+  motion._MotionDeltaSeconds = 0.01f;
+  for ( const auto & delta : pkt._UpdatedInstances )
+    if ( delta._Entity == entA || delta._Entity == entB )
+      motion._UpdatedInstances.push_back(delta);
+  if ( motion._UpdatedInstances.size() != 2u )
+    return false;
+  auto & first = motion._UpdatedInstances[0];
+  auto & weapon = motion._UpdatedInstances[1];
+  weapon._ViewModelFill = true;
+  auto checkVelocity = [&]( float iExpected ) {
+    const auto offset = gpuScene.GetVelocityOffset(gpuScene.GetInstanceIndex(first._Entity));
+    Render::GpuVertex v;
+    return offset && !gpuScene.GetVelocityOffset(gpuScene.GetInstanceIndex(weapon._Entity))
+        && device.ReadbackBuffer(gpuScene.GetVertexBuffer(), &v, sizeof(v), offset * sizeof(v))
+        && std::abs(v._PosX - iExpected) < 1e-3f;
+  };
+  if ( !gpuScene.SyncFromFramePacket(motion, registry, &world)
+    || !gpuScene.ExecutePendingSkinningImmediate() || !checkVelocity(0.0f) )
+    return false;
+  first._SkipGpuSkinThisFrame = true;
+  motion._MotionDeltaSeconds = 0.02f;
+  if ( !gpuScene.SyncFromFramePacket(motion, registry, &world) || gpuScene.GetActiveSkinJobCount() != 1u
+    || !gpuScene.ExecutePendingSkinningImmediate() )
+    return false;
+  first._SkipGpuSkinThisFrame = false;
+  motion._MotionDeltaSeconds = 0.03f;
+  world.GetSkinInstance(first._Entity)->_JointMatrices[0][3].x += 1.0f;
+  if ( !gpuScene.SyncFromFramePacket(motion, registry, &world)
+    || !gpuScene.ExecutePendingSkinningImmediate() || !checkVelocity(20.0f) )
+    return false;
+  first._SkipGpuSkinThisFrame = true;
+  if ( !gpuScene.SyncFromFramePacket(motion, registry, &world)
+    || !gpuScene.ExecutePendingSkinningImmediate() || !checkVelocity(20.0f) )
+    return false;
+
   // Verify end-to-end GPU skinning + exact posed BLAS update on an-animated-cat/scene.gltf
   {
     gpuScene.ClearScene();

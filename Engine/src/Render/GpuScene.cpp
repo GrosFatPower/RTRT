@@ -30,8 +30,10 @@ struct SkinningPushParams
   uint32_t _VertexCount      = 0u;
   uint32_t _BoneMatrixOffset = 0u;
   uint32_t _BoneCount        = 0u;
+  float    _InversePoseSeconds = 0.0f;
+  uint32_t _Pad = 0u;
 };
-static_assert(sizeof(SkinningPushParams) == 48u, "SkinningPushParams layout check");
+static_assert(sizeof(SkinningPushParams) == 56u, "SkinningPushParams layout check");
 
 std::vector<uint8_t> ConvertToRgba8( const Assets::Texture & iTex )
 {
@@ -236,6 +238,7 @@ void GpuScene::ClearScene()
   _CpuMeshHeaders.clear();
   _CpuMaterials.clear();
   _CpuInstances.clear();
+  _PoseHistory.clear();
   _BaseCpuLights.clear();
   _CpuLights.clear();
   _HasInjectedSunLight = false;
@@ -320,6 +323,7 @@ void GpuScene::Shutdown()
   _CpuMeshHeaders.clear();
   _CpuMaterials.clear();
   _CpuInstances.clear();
+  _PoseHistory.clear();
   _BaseCpuLights.clear();
   _CpuLights.clear();
   _HasInjectedSunLight = false;
@@ -398,6 +402,13 @@ bool GpuScene::SyncFromFramePacket(
   }
 
   // 5. Instances -> GpuInstanceData SSBO + per-entity GPU skinning jobs
+  for ( auto & pose : _PoseHistory )
+  {
+    if ( iPacket._MotionDeltaSeconds <= 0.0f )
+      pose = {};
+    else
+      pose._Seconds += iPacket._MotionDeltaSeconds;
+  }
   // Motion lasts one rendered frame. Stationary entities receive no further ECS deltas.
   for ( auto & inst : _CpuInstances )
   {
@@ -477,6 +488,12 @@ bool GpuScene::SyncFromFramePacket(
       const World::SkinInstanceComponent * skin = iWorld->GetSkinInstance(delta._Entity);
       if ( skin && !skin->_JointMatrices.empty() )
       {
+        // Keep local velocity beside posed vertices. A skipped pose reuses both slices.
+        const bool track = iPacket._MotionDeltaSeconds > 0.0f && delta._Visible && !delta._ViewModelFill;
+        const uint32_t required = header._VertexCount * ( track ? 2u : 1u );
+        if ( _PoseHistory.size() <= slot )
+          _PoseHistory.resize(slot + 1u);
+        PoseHistory & pose = _PoseHistory[slot];
         uint32_t skinnedOffset = 0u;
         bool hadExistingSlice  = false;
         const uint64_t entityKey = delta._Entity.ToU64();
@@ -484,7 +501,7 @@ bool GpuScene::SyncFromFramePacket(
         auto capIt  = _EntityToSkinnedVertexCapacity.find(entityKey);
         const uint32_t existingCap = ( capIt != _EntityToSkinnedVertexCapacity.end() ) ? capIt->second : 0u;
 
-        if ( ( skinIt != _EntityToSkinnedVertexOffset.end() ) && ( existingCap >= header._VertexCount ) )
+        if ( ( skinIt != _EntityToSkinnedVertexOffset.end() ) && ( existingCap >= required ) )
         {
           skinnedOffset    = skinIt->second;
           hadExistingSlice = true;
@@ -500,7 +517,7 @@ bool GpuScene::SyncFromFramePacket(
           for ( size_t fi = 0u; fi < _FreeSkinnedSlices.size(); ++fi )
           {
             const uint32_t fc = _FreeSkinnedSlices[fi]._Capacity;
-            if ( ( fc >= header._VertexCount ) && ( fc < bestCap ) )
+            if ( ( fc >= required ) && ( fc < bestCap ) )
             {
               bestCap = fc;
               bestIdx = fi;
@@ -519,9 +536,9 @@ bool GpuScene::SyncFromFramePacket(
           else
           {
             skinnedOffset = static_cast<uint32_t>(_CpuVertices.size());
-            _CpuVertices.resize(_CpuVertices.size() + header._VertexCount);
+            _CpuVertices.resize(_CpuVertices.size() + required);
             _EntityToSkinnedVertexOffset[entityKey]   = skinnedOffset;
-            _EntityToSkinnedVertexCapacity[entityKey] = header._VertexCount;
+            _EntityToSkinnedVertexCapacity[entityKey] = required;
             _RequiredVertexBufferBytes = std::max<uint64_t>(
               _RequiredVertexBufferBytes,
               static_cast<uint64_t>(_CpuVertices.size()) * sizeof(GpuVertex));
@@ -530,7 +547,11 @@ bool GpuScene::SyncFromFramePacket(
 
         // A smaller LOD can fit the old slice but has a different vertex layout.
         const bool sameMesh = _CpuInstances[slot]._MeshIndex == meshIdx;
-        if ( !( hadExistingSlice && sameMesh && delta._SkipGpuSkinThisFrame ) )
+        const bool continuous = hadExistingSlice && sameMesh && _CpuInstances[slot]._Visible
+                             && pose._VelocityOffset == skinnedOffset + header._VertexCount;
+        if ( !track )
+          pose = {};
+        if ( !( hadExistingSlice && sameMesh && delta._SkipGpuSkinThisFrame && ( !track || continuous ) ) )
         {
           const uint32_t boneOffset = static_cast<uint32_t>(_CpuBoneMatrices.size());
           _CpuBoneMatrices.insert(_CpuBoneMatrices.end(), skin->_JointMatrices.begin(), skin->_JointMatrices.end());
@@ -542,6 +563,14 @@ bool GpuScene::SyncFromFramePacket(
           job._VertexCount      = header._VertexCount;
           job._BoneMatrixOffset = boneOffset;
           job._BoneCount        = static_cast<uint32_t>(skin->_JointMatrices.size());
+          if ( track )
+          {
+            // Negative initializes a fresh slice without reading recycled vertices.
+            job._InversePoseSeconds = continuous && pose._Seconds > 0.0f && pose._Seconds < 0.25f
+                                    ? 1.0f / pose._Seconds : -1.0f;
+            pose._Seconds = 0.0f;
+            pose._VelocityOffset = skinnedOffset + header._VertexCount;
+          }
           _PendingSkinJobs.push_back(job);
         }
 
@@ -1154,6 +1183,7 @@ void GpuScene::RecordSkinningPasses( Gpu::RenderGraph & ioGraph )
         push._VertexCount      = job._VertexCount;
         push._BoneMatrixOffset = job._BoneMatrixOffset;
         push._BoneCount        = job._BoneCount;
+        push._InversePoseSeconds = job._InversePoseSeconds;
 
         ioCmd.PushConstants(skinPipe, &push, sizeof(push));
         const uint32_t groupCount = ( job._VertexCount + 63u ) / 64u;

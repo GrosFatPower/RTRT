@@ -33,6 +33,8 @@ struct GBufferPushParams
   DeferredCameraGpu * _Camera;
   uint                _InstanceIndex;
   uint                _DefaultSamplerIdx;
+  uint                _VelocityOffset;
+  float               _DeltaSeconds;
 };
 
 [[vk::push_constant]]
@@ -51,8 +53,7 @@ struct VSOut
   nointerpolation uint _InstanceFlags : TEXCOORD7;
 };
 
-[shader("vertex")]
-VSOut VSMain( uint iVertexId : SV_VertexID )
+VSOut BuildVertex( uint iVertexId )
 {
   GpuInstanceData inst = gPush._Instances[gPush._InstanceIndex];
   GpuVertex v = gPush._Vertices[inst._VertexOffset + iVertexId];
@@ -83,6 +84,29 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   return o;
 }
 
+[shader("vertex")]
+VSOut VSMain( uint iVertexId : SV_VertexID )
+{
+  return BuildVertex(iVertexId);
+}
+
+[shader("vertex")]
+VSOut VSBlur( uint iVertexId : SV_VertexID, out float4 oObjectClip : TEXCOORD8 )
+{
+  VSOut o = BuildVertex(iVertexId);
+  oObjectClip = o._CurClip;
+  if ( gPush._VelocityOffset != 0u )
+  {
+    GpuInstanceData inst = gPush._Instances[gPush._InstanceIndex];
+    float3 pos = gPush._Vertices[inst._VertexOffset + iVertexId]._Position;
+    float3 velocity = gPush._Vertices[gPush._VelocityOffset + iVertexId]._Position;
+    float4 previous = mul(inst._PrevWorldMatrix, float4(pos - velocity * gPush._DeltaSeconds, 1.0f));
+    // Project both poses with today's unjittered camera to cancel all camera motion.
+    oObjectClip = mul(gPush._Camera[0]._UnjitteredViewProj, previous);
+  }
+  return o;
+}
+
 struct GBufferOut
 {
   float4 _AlbedoMetal   : SV_Target0; // RGBA16Float
@@ -91,8 +115,7 @@ struct GBufferOut
   float4 _MotionDielF0  : SV_Target3; // RGBA16Float (xy: motion, z: dielectric F0, w: signed +-(1 + materialAo) encoding decal receiver sign)
 };
 
-[shader("fragment")]
-GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
+GBufferOut BuildGBuffer( VSOut iIn, bool iFrontFace )
 {
   GpuMaterialData mat = gPush._Materials[iIn._MaterialIndex];
 
@@ -177,4 +200,20 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
   o._EmissionViewZ = float4(emission, iIn._LinearViewZ);
   o._MotionDielF0  = float4(motion, dielF0, packedReceiverAo);
   return o;
+}
+
+[shader("fragment")]
+GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
+{
+  return BuildGBuffer(iIn, iFrontFace);
+}
+
+[shader("fragment")]
+GBufferOut FSBlur( VSOut iIn, bool iFrontFace : SV_IsFrontFace, float4 iObjectClip : TEXCOORD8,
+                   out float2 oVelocity : SV_Target4 )
+{
+  oVelocity = float2(0.0f);
+  if ( iObjectClip.w > 1e-4f && ( iIn._InstanceFlags & 34u ) == 2u )
+    oVelocity = 0.5f * (iIn._CurClip.xy / iIn._CurClip.w - iObjectClip.xy / iObjectClip.w);
+  return BuildGBuffer(iIn, iFrontFace);
 }

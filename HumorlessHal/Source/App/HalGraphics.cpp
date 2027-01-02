@@ -51,6 +51,13 @@ bool ParseGraphicsOption( const std::string & iKey, const std::string & iValue, 
         return true;
       }
   }
+  if ( iKey == "--motion-blur" )
+  {
+    if ( iValue != "on" && iValue != "off" )
+      return false;
+    settings._ObjectBlur = iValue == "on";
+    return true;
+  }
   if ( iKey == "--aa" )
   {
     constexpr const char * names[] = { "off", "fxaa", "dlaa", "dlss", "auto" };
@@ -72,6 +79,19 @@ bool ParseGraphicsOption( const std::string & iKey, const std::string & iValue, 
 }
 
 // ----------------------------------------------------------------------------
+ObjectBlurSettings ResolveObjectBlur( Preset iPreset, bool iEnabled )
+{
+  if ( !iEnabled )
+    return {};
+  switch ( iPreset )
+  {
+    case Preset::Ultra:  return { 6u, 1.0f / 3.0f, 16.0f };
+    case Preset::High:   return { 4u, 1.0f / 3.0f, 12.0f };
+    case Preset::Medium: return { 2u, 0.25f, 8.0f };
+    default:             return {};
+  }
+}
+
 Preset ResolvePreset( Preset iPreset, bool iMetal, bool iAutoRt )
 {
   if ( iPreset != Preset::Auto )
@@ -149,6 +169,8 @@ GraphicsSettings LoadGraphics( const std::filesystem::path & iPath )
     if ( json.contains("aa") && json["aa"] == kAaLabels[i] )
       settings._AA = static_cast<AntiAliasing>(i);
   }
+  if ( json.contains("objectBlur") && json["objectBlur"].is_boolean() )
+    settings._ObjectBlur = json["objectBlur"].get<bool>();
   if ( json.contains("render") && json["render"].is_string() )
   {
     const std::string size = json["render"];
@@ -169,6 +191,7 @@ bool SaveGraphics( const std::filesystem::path & iPath, const GraphicsSettings &
   const std::string render = size._Width ? std::to_string(size._Width) + "x" + std::to_string(size._Height)
                                         : ( iSettings._Native ? "native" : "auto" );
   out << nlohmann::json{ { "preset", kPresets[int(iSettings._Preset)] },
+                         { "objectBlur", iSettings._ObjectBlur },
                          { "aa", kAaLabels[int(iSettings._AA)] }, { "render", render } }.dump(2) << '\n';
   out.close();
   return out.good();

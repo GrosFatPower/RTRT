@@ -25,6 +25,7 @@ void PrintUsage( const char * iExeName )
   std::cout << "  --preset auto|low|medium|high|ultra\n"
                "  --output-size WxH          Request a framebuffer size in physical pixels\n"
                "  --render-size auto|native|WxH   Internal size (explicit DLAA/DLSS selects its own size)\n"
+               "  --motion-blur on|off (Medium and above)\n"
                "  --aa auto|off|fxaa|dlaa|dlss\n"
                "  --gi-samples <0..8>        Override preset (0 shadows only, 1 High, 2+ Ultra)\n"
                "  --no-shadows --no-reflections --no-denoiser --compute-bvh   Diagnostic overrides\n";

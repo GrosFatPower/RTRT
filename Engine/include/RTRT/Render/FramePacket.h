@@ -74,6 +74,7 @@ struct CameraSnapshot
 // ----------------------------------------------------------------------------
 struct FramePacket
 {
+  float                               _MotionDeltaSeconds = 0.0f;
   uint64_t                            _FrameIndex = 0u;
 
   std::vector<InstanceDelta>          _UpdatedInstances;

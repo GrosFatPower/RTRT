@@ -62,8 +62,10 @@ struct GBufferPushParams
   uint64_t _CameraAddr        = 0u;
   uint32_t _InstanceIndex     = 0u;
   uint32_t _DefaultSamplerIdx = 0u;
+  uint32_t _VelocityOffset    = 0u;
+  float    _DeltaSeconds      = 0.0f;
 };
-static_assert(sizeof(GBufferPushParams) == 40u, "GBufferPushParams layout check");
+static_assert(sizeof(GBufferPushParams) == 48u, "GBufferPushParams layout check");
 
 struct LightingPushParams
 {
@@ -90,8 +92,15 @@ struct PostProcessPushParams
   float    _Exposure    = 1.0f;
   uint32_t _ToneMapping = 1u;
   Vec2     _FxaaTexelSize = Vec2(0.0f);
+  uint32_t _Velocity = 0u;
+  uint32_t _ViewZ = 0u;
+  uint32_t _PointSampler = 0u;
+  uint32_t _Pairs = 0u;
+  Vec2     _OutputSize = Vec2(0.0f);
+  float    _Shutter = 0.0f;
+  float    _MaxPixels = 0.0f;
 };
-static_assert(sizeof(PostProcessPushParams) == 24u, "PostProcessPushParams layout check");
+static_assert(sizeof(PostProcessPushParams) == 56u, "PostProcessPushParams layout check");
 
 struct PackDeferredDlssPushParams
 {
@@ -347,7 +356,8 @@ bool DeferredPipeline::Initialize(
   Gpu::SlangCompiler *         iCompiler,
   std::string *                oError,
   Gpu::Format                  iOutputFormat,
-  const InitProgressCallback & iProgress )
+  const InitProgressCallback & iProgress,
+  bool                         iObjectBlur )
 {
   auto report = [&]( float iPct, const char * iMsg ) {
     if ( iProgress )
@@ -438,6 +448,29 @@ bool DeferredPipeline::Initialize(
     {
       Shutdown();
       return false;
+    }
+
+    if ( iObjectBlur )
+    {
+      const auto vsBlur = compiler->CompileFile("Shaders/Slang/Deferred/GBuffer.slang", "VSBlur", Gpu::ShaderStage::Vertex, searchPaths);
+      const auto fsBlur = compiler->CompileFile("Shaders/Slang/Deferred/GBuffer.slang", "FSBlur", Gpu::ShaderStage::Fragment, searchPaths);
+      if ( !vsBlur._Success || !fsBlur._Success )
+      {
+        if ( oError )
+          *oError = "Object velocity shaders: " + vsBlur._Diagnostics + fsBlur._Diagnostics;
+        Shutdown();
+        return false;
+      }
+      desc._VertexShader = vsBlur.ToShaderBlob();
+      desc._FragmentShader = fsBlur.ToShaderBlob();
+      desc._ColorFormats.push_back(Gpu::Format::RG16Float);
+      desc._DebugName = "Deferred_GBufferBlur";
+      _BlurGBufferPipeline = _Device->CreateGraphicsPipeline(desc, oError);
+      if ( !_BlurGBufferPipeline.IsValid() )
+      {
+        Shutdown();
+        return false;
+      }
     }
   }
 
@@ -777,6 +810,7 @@ void DeferredPipeline::Shutdown()
     _Device->WaitIdle();
     if ( _StaticSunMap.IsValid() )              _Device->DestroyTexture(_StaticSunMap);
     if ( _SunPipeline.IsValid() )               _Device->DestroyPipeline(_SunPipeline);
+    if ( _BlurGBufferPipeline.IsValid() )        _Device->DestroyPipeline(_BlurGBufferPipeline);
     if ( _GBufferPipeline.IsValid() )            _Device->DestroyPipeline(_GBufferPipeline);
     if ( _LightingPipeline.IsValid() )           _Device->DestroyPipeline(_LightingPipeline);
     if ( _TransparentComputePipe.IsValid() )     _Device->DestroyPipeline(_TransparentComputePipe);
@@ -814,6 +848,7 @@ void DeferredPipeline::Shutdown()
   _StaticCasters.clear();
   _CasterMotionFrames.clear();
   _GBufferPipeline            = Gpu::PipelineHandle::Invalid();
+  _BlurGBufferPipeline        = Gpu::PipelineHandle::Invalid();
   _LightingPipeline           = Gpu::PipelineHandle::Invalid();
   _TransparentComputePipe     = Gpu::PipelineHandle::Invalid();
   _TransparentHwPipe          = Gpu::PipelineHandle::Invalid();
@@ -1215,22 +1250,37 @@ void DeferredPipeline::RecordFrame(
       transparentOrder.push_back(item.second);
   }
 
+  Gpu::TextureHandle velocity;
+  if ( _BlurGBufferPipeline.IsValid() && iCamera._BlurPairs && iCamera._MotionDeltaSeconds > 0.0f )
+    velocity = ioGraph.CreateTransientTexture(*_Device, "ObjectVelocity",
+      makeTargetDesc(Gpu::Format::RG16Float, Gpu::TextureUsage::ColorAttachment, "ObjectVelocity"));
+
   // Pass 1: Opaque G-Buffer MRT (+ opaque texels of non-transmissive AlphaMode::Blend)
   {
     const std::vector<GpuInstanceData> instances = cpuInstances;
     const Gpu::BufferHandle indexBuffer          = iScene.GetIndexBuffer();
-    const Gpu::PipelineHandle pipe               = _GBufferPipeline;
-
+    const auto pipe = velocity.IsValid() ? _BlurGBufferPipeline : _GBufferPipeline;
+    std::vector<Gpu::PassResourceAccess> accesses = {
+      Gpu::PassResourceAccess::WriteTexture(rtAlbedoMetal,   Gpu::ResourceState::ColorAttachment),
+      Gpu::PassResourceAccess::WriteTexture(rtNormalRough,   Gpu::ResourceState::ColorAttachment),
+      Gpu::PassResourceAccess::WriteTexture(rtEmissionViewZ, Gpu::ResourceState::ColorAttachment),
+      Gpu::PassResourceAccess::WriteTexture(rtMotion,        Gpu::ResourceState::ColorAttachment),
+      Gpu::PassResourceAccess::WriteTexture(rtDepth,         Gpu::ResourceState::DepthStencilWrite)
+    };
+    std::vector<uint32_t> offsets;
+    if ( velocity.IsValid() )
+    {
+      accesses.push_back(Gpu::PassResourceAccess::WriteTexture(velocity, Gpu::ResourceState::ColorAttachment));
+      if ( iScene.GetVertexBuffer().IsValid() )
+        accesses.push_back(Gpu::PassResourceAccess::ReadBuffer(iScene.GetVertexBuffer(), Gpu::ResourceState::ShaderRead));
+      offsets.resize(instances.size());
+      for ( uint32_t idx : gbufferInstances )
+        offsets[idx] = iScene.GetVelocityOffset(idx);
+    }
     ioGraph.AddGraphicsPass(
-      "Deferred_GBuffer",
-      {
-        Gpu::PassResourceAccess::WriteTexture(rtAlbedoMetal,   Gpu::ResourceState::ColorAttachment),
-        Gpu::PassResourceAccess::WriteTexture(rtNormalRough,   Gpu::ResourceState::ColorAttachment),
-        Gpu::PassResourceAccess::WriteTexture(rtEmissionViewZ, Gpu::ResourceState::ColorAttachment),
-        Gpu::PassResourceAccess::WriteTexture(rtMotion,        Gpu::ResourceState::ColorAttachment),
-        Gpu::PassResourceAccess::WriteTexture(rtDepth,         Gpu::ResourceState::DepthStencilWrite)
-      },
+      "Deferred_GBuffer", accesses,
       [pipe, addr, cameraAddr, indexBuffer, instances, gbufferInstances, iWidth, iHeight,
+       velocity, offsets, dt = iCamera._MotionDeltaSeconds,
        rtAlbedoMetal, rtNormalRough, rtEmissionViewZ, rtMotion, rtDepth]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0; c0._Texture = rtAlbedoMetal;   c0._LoadOp = Gpu::LoadOp::Clear;
         Gpu::RenderPassColorAttachment c1; c1._Texture = rtNormalRough;   c1._LoadOp = Gpu::LoadOp::Clear;
@@ -1241,7 +1291,15 @@ void DeferredPipeline::RecordFrame(
         depthAtt._LoadOp     = Gpu::LoadOp::Clear;
         depthAtt._ClearDepth = 1.0f;
 
-        ioCmd.BeginRendering(iWidth, iHeight, { c0, c1, c2, c3 }, &depthAtt);
+        std::vector<Gpu::RenderPassColorAttachment> colors = { c0, c1, c2, c3 };
+        if ( velocity.IsValid() )
+        {
+          Gpu::RenderPassColorAttachment motion;
+          motion._Texture = velocity;
+          motion._LoadOp = Gpu::LoadOp::Clear;
+          colors.push_back(motion);
+        }
+        ioCmd.BeginRendering(iWidth, iHeight, colors, &depthAtt);
         ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
         ioCmd.SetScissor(0, 0, iWidth, iHeight);
 
@@ -1256,6 +1314,8 @@ void DeferredPipeline::RecordFrame(
             const GpuInstanceData & inst = instances[idx];
 
             GBufferPushParams push;
+            push._VelocityOffset = velocity.IsValid() ? offsets[idx] : 0u;
+            push._DeltaSeconds = dt;
             push._VerticesAddr      = addr._VerticesAddr;
             push._InstancesAddr     = addr._InstancesAddr;
             push._MaterialsAddr     = addr._MaterialsAddr;
@@ -1976,12 +2036,24 @@ void DeferredPipeline::RecordFrame(
     if ( fxaa && iCamera._FastFXAA && push._ToneMapping == 1u )
       push._ToneMapping = 3u;
 
+    std::vector<Gpu::PassResourceAccess> accesses = {
+      Gpu::PassResourceAccess::ReadTexture(postHdrInput,  Gpu::ResourceState::ShaderRead),
+      Gpu::PassResourceAccess::WriteTexture(iFinalOutput, Gpu::ResourceState::ColorAttachment)
+    };
+    if ( velocity.IsValid() )
+    {
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(velocity, Gpu::ResourceState::ShaderRead));
+      accesses.push_back(Gpu::PassResourceAccess::ReadTexture(rtEmissionViewZ, Gpu::ResourceState::ShaderRead));
+      push._Velocity = _Device->GetBindlessTextureIndex(velocity);
+      push._ViewZ = _Device->GetBindlessTextureIndex(rtEmissionViewZ);
+      push._PointSampler = pointSamplerIdx;
+      push._Pairs = iCamera._BlurPairs;
+      push._OutputSize = Vec2(outW, outH);
+      push._Shutter = iCamera._ShutterFraction * std::min(1.0f, 1.0f / (60.0f * iCamera._MotionDeltaSeconds));
+      push._MaxPixels = iCamera._MaxBlurPixels1080 * outH / 1080.0f;
+    }
     ioGraph.AddGraphicsPass(
-      "Deferred_PostProcess",
-      {
-        Gpu::PassResourceAccess::ReadTexture(postHdrInput,  Gpu::ResourceState::ShaderRead),
-        Gpu::PassResourceAccess::WriteTexture(iFinalOutput, Gpu::ResourceState::ColorAttachment)
-      },
+      "Deferred_PostProcess", accesses,
       [pipe, push, outW, outH, iFinalOutput]( Gpu::CommandList & ioCmd ) {
         Gpu::RenderPassColorAttachment c0;
         c0._Texture = iFinalOutput;

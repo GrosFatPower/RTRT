@@ -673,7 +673,7 @@ int HumorlessHalApp::OnInit( RTRT::Framework::AppContext & ioContext )
   if ( !_RtAccel.Initialize(*ioContext._GpuDevice, &err) )
     std::cerr << "HumorlessHalApp: ray tracing unavailable: " << err << std::endl;
 
-  if ( !_Deferred.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, scFmt) )
+  if ( !_Deferred.Initialize(*ioContext._GpuDevice, ioContext._SlangCompiler, &err, scFmt, {}, true) )
   {
     std::cerr << "HumorlessHalApp: DeferredPipeline::Initialize failed: " << err << std::endl;
     return 1;
@@ -1271,6 +1271,8 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
 
   RTRT::Render::FramePacket pkt;
   _Extractor.Extract(_World, _Assets, pkt);
+  if ( playActive && ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur)._Pairs )
+    pkt._MotionDeltaSeconds = _LastDeltaTime;
   // Shadow, GI and reflection rays trace bit 0. Keep first-person rigs and other non-casters out of those rays.
   for ( auto & instance : pkt._UpdatedInstances )
     if ( !instance._CastShadow )
@@ -1844,6 +1846,13 @@ void HumorlessHalApp::DrawGraphicsSettings()
     _Graphics._GiSamples = -1;
     changed = true;
   }
+  ImGui::BeginDisabled(_EffectivePreset == Preset::Low);
+  if ( ImGui::Checkbox("Per-object motion blur", &settings._ObjectBlur) )
+  {
+    _SavedGraphics._ObjectBlur = settings._ObjectBlur;
+    changed = true;
+  }
+  ImGui::EndDisabled();
   if ( ImGui::BeginCombo("Anti-aliasing", kAaLabels[int(settings._AA)]) )
   {
     for ( int i = 0; i < 5; ++i )
@@ -2238,8 +2247,17 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
               << " gi=" << _GiSamples << " shadows=" << ( rasterSun ? "raster" : ( _RtSceneReady && _Graphics._Shadows ? "rt" : "off" ) )
               << " reflections=" << ( _GiSamples && _Graphics._Reflections )
               << " denoise=" << ( _GiSamples && _Graphics._Denoise )
+              << " blurPairs=" << ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur)._Pairs
               << " halfResRtShadows=" << halfResShadows
               << " burstStride=" << cam._AdditiveBurstStride << " clipDecals=" << cam._ClipDecalBounds << std::endl;
+  }
+  const auto blur = ResolveObjectBlur(_EffectivePreset, _Graphics._Settings._ObjectBlur);
+  if ( !_Paused && ( !_EditorMode || _EditorWorkspace.History().IsPlaying() ) && _PrevViewProjValid )
+  {
+    cam._MotionDeltaSeconds = _LastDeltaTime;
+    cam._BlurPairs = blur._Pairs;
+    cam._ShutterFraction = blur._ShutterFraction;
+    cam._MaxBlurPixels1080 = blur._MaxPixels1080;
   }
   cam._FastFXAA = _EffectivePreset != Preset::Ultra;
   cam._FXAA = _AntiAliasing == AntiAliasing::FXAA;

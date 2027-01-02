@@ -99,6 +99,10 @@ public:
   const std::vector<RTRT::WaterSurface> & GetWaterSurfaces() const { return _WaterSurfaces; }
 
   uint32_t GetBindlessTextureIndex( Core::TextureHandle iHandle ) const;
+  uint32_t GetVelocityOffset( uint32_t iSlot ) const
+  {
+    return iSlot < _PoseHistory.size() ? _PoseHistory[iSlot]._VelocityOffset : 0u;
+  }
   uint32_t GetMeshIndex( Core::MeshHandle iHandle ) const;
   uint32_t GetMaterialIndex( Core::MaterialHandle iHandle ) const;
   uint32_t GetInstanceIndex( Core::EntityHandle iEntity ) const;
@@ -107,6 +111,13 @@ public:
 
 private:
 
+  struct PoseHistory
+  {
+    float _Seconds = 0.0f;
+    uint32_t _VelocityOffset = 0u;
+  };
+  std::vector<PoseHistory> _PoseHistory;
+
   struct SkinJob
   {
     uint32_t _SrcVertexOffset     = 0u;
@@ -114,6 +125,7 @@ private:
     uint32_t _DstVertexOffset     = 0u;
     uint32_t _VertexCount         = 0u;
     uint32_t _BoneMatrixOffset    = 0u;
+    float    _InversePoseSeconds  = 0.0f;
     uint32_t _BoneCount           = 0u;
   };
 
