@@ -36,6 +36,99 @@ float CornetteShanksPhase( float iCosTheta, float iG )
   return num / std::max(denom, 1e-6f);
 }
 
+float CpuSmoothstep( float iEdge0, float iEdge1, float iX )
+{
+  const float t = std::clamp(( iX - iEdge0 ) / std::max(iEdge1 - iEdge0, 1e-6f), 0.0f, 1.0f);
+  return t * t * ( 3.0f - 2.0f * t );
+}
+
+float CpuGridHash21( int iX, int iY )
+{
+  uint32_t h = static_cast<uint32_t>(iX) * 374761393u + static_cast<uint32_t>(iY) * 668265263u;
+  h = ( h ^ ( h >> 13u ) ) * 1274126177u;
+  h ^= ( h >> 16u );
+  return static_cast<float>(h & 0x00FFFFFFu) * ( 1.0f / 16777215.0f );
+}
+
+Vec3 CpuHash33( int iX, int iY, int iZ )
+{
+  uint32_t h = static_cast<uint32_t>(iX) * 374761393u
+             + static_cast<uint32_t>(iY) * 668265263u
+             + static_cast<uint32_t>(iZ) * 2147483647u;
+  h = ( h ^ ( h >> 13u ) ) * 1274126177u;
+  const uint32_t h1 = h ^ ( h >> 16u );
+  const uint32_t h2 = ( h1 * 2246822519u ) ^ ( h1 >> 13u );
+  const uint32_t h3 = ( h2 * 3266489917u ) ^ ( h2 >> 16u );
+  constexpr float kNorm = 1.0f / 16777215.0f;
+  return Vec3(
+    static_cast<float>(h1 & 0x00FFFFFFu) * kNorm,
+    static_cast<float>(h2 & 0x00FFFFFFu) * kNorm,
+    static_cast<float>(h3 & 0x00FFFFFFu) * kNorm);
+}
+
+float CpuValueNoise2D( float iX, float iY )
+{
+  const float fx = std::floor(iX);
+  const float fy = std::floor(iY);
+  const int   ix = static_cast<int>(fx);
+  const int   iy = static_cast<int>(fy);
+
+  const float tx = iX - fx;
+  const float ty = iY - fy;
+  const float ux = tx * tx * ( 3.0f - 2.0f * tx );
+  const float uy = ty * ty * ( 3.0f - 2.0f * ty );
+
+  const float a = CpuGridHash21(ix,     iy);
+  const float b = CpuGridHash21(ix + 1, iy);
+  const float c = CpuGridHash21(ix,     iy + 1);
+  const float d = CpuGridHash21(ix + 1, iy + 1);
+
+  const float ab = a + ( b - a ) * ux;
+  const float cd = c + ( d - c ) * ux;
+  return ab + ( cd - ab ) * uy;
+}
+
+float CpuFbm2D_2( float iX, float iY )
+{
+  const float n0 = CpuValueNoise2D(iX, iY);
+  const float rx = ( iX * 0.8f - iY * 0.6f ) * 2.03f;
+  const float ry = ( iX * 0.6f + iY * 0.8f ) * 2.03f;
+  return 0.6667f * n0 + 0.3333f * CpuValueNoise2D(rx, ry);
+}
+
+Vec3 EvaluateCpuStarLayer( const Vec3 & iDir, float iScale, float iThresh, float iTime, float iTwinkleSpeed )
+{
+  const Vec3  p  = iDir * iScale;
+  const float fx = std::floor(p.x);
+  const float fy = std::floor(p.y);
+  const float fz = std::floor(p.z);
+  const Vec3  local = p - Vec3(fx, fy, fz);
+
+  const Vec3 h = CpuHash33(static_cast<int>(fx), static_cast<int>(fy), static_cast<int>(fz));
+  if ( h.z <= iThresh )
+    return Vec3(0.0f);
+
+  const Vec3 starPos(
+    0.2f + ( h.x * 13.7f - std::floor(h.x * 13.7f) ) * 0.6f,
+    0.2f + ( h.y * 29.3f - std::floor(h.y * 29.3f) ) * 0.6f,
+    0.2f + ( h.z * 47.1f - std::floor(h.z * 47.1f) ) * 0.6f);
+
+  const float dist = glm::length(local - starPos);
+  float spot = CpuSmoothstep(0.24f, 0.0f, dist);
+  spot *= spot;
+  if ( spot <= 1e-4f )
+    return Vec3(0.0f);
+
+  const float mag = std::pow(std::clamp(( h.z - iThresh ) / std::max(1.0f - iThresh, 1e-4f), 0.0f, 1.0f), 2.5f);
+  const Vec3  tint = glm::mix(Vec3(1.0f, 0.76f, 0.55f), Vec3(0.72f, 0.84f, 1.0f), h.x);
+
+  float twinkle = 1.0f;
+  if ( iTwinkleSpeed > 1e-3f )
+    twinkle = 0.78f + 0.22f * std::sin(iTime * iTwinkleSpeed + h.y * 62.83185f);
+
+  return tint * ( spot * mag * twinkle );
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -424,6 +517,135 @@ Vec3 EvaluateCpuAnalyticalSky(
       const float limb = std::pow(edge, 0.25f);
       sky += iSettings._SunTint * sunTrans * ( iSettings._SunIlluminance * 2.5f * limb * sunAbove );
     }
+  }
+
+  // Night Sky (procedural stars, subtle Milky Way band, phased Moon disk)
+  if ( iSettings._NightEnabled )
+  {
+    const Vec3  moonDir       = ComputeMoonDirection(iSettings);
+    const float nightVis      = 1.0f - CpuSmoothstep(-0.14f, 0.04f, sunDir.y);
+    const float horizonExt    = CpuSmoothstep(0.0f, 0.22f, dir.y);
+    const float moonAngRad    = std::clamp(iSettings._MoonAngularRadiusDeg, 0.05f, 10.0f) * kDeg2Rad;
+    const float cosMoonRadius = std::cos(moonAngRad);
+    const bool  insideMoon    = ( glm::dot(dir, moonDir) >= cosMoonRadius ) && ( moonDir.y > -0.05f );
+    const float skyLumFactor  = std::max(iSettings._SkyLuminanceFactor, 0.0f);
+
+    if ( ( nightVis > 1e-3f ) && ( iSettings._StarIntensity > 1e-4f ) && !insideMoon )
+    {
+      const Vec3 brightStars = EvaluateCpuStarLayer(dir, 75.0f, 0.84f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed) * 0.45f;
+      const Vec3 faintStars  = EvaluateCpuStarLayer(dir, 155.0f, 0.78f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed * 0.7f) * 0.16f;
+      sky += ( brightStars + faintStars ) * ( iSettings._StarIntensity * nightVis * horizonExt * skyLumFactor );
+    }
+
+    if ( ( nightVis > 1e-3f ) && ( iSettings._MilkyWayIntensity > 1e-4f ) && !insideMoon )
+    {
+      const Vec3  galUp = glm::normalize(Vec3(0.48f, 0.62f, -0.62f));
+      const float band  = std::exp(-std::abs(glm::dot(dir, galUp)) * 5.5f);
+      if ( band > 0.02f )
+      {
+        const float noise = CpuFbm2D_2(dir.x * 5.5f + dir.z * 3.1f, dir.y * 5.5f - dir.x * 2.7f);
+        sky += Vec3(0.055f, 0.072f, 0.115f) * ( band * noise * iSettings._MilkyWayIntensity * nightVis * horizonExt * skyLumFactor );
+      }
+    }
+
+    if ( iIncludeSunDisk && insideMoon )
+    {
+      const Vec3  upRef     = ( std::abs(moonDir.y) < 0.99f ) ? Vec3(0.0f, 1.0f, 0.0f) : Vec3(1.0f, 0.0f, 0.0f);
+      const Vec3  moonRight = glm::normalize(glm::cross(upRef, moonDir));
+      const Vec3  moonUp    = glm::cross(moonDir, moonRight);
+
+      const float sinRad  = std::sqrt(std::max(1.0f - cosMoonRadius * cosMoonRadius, 1e-6f));
+      const Vec2  diskUv  = Vec2(glm::dot(dir, moonRight), glm::dot(dir, moonUp)) / sinRad;
+      const float diskR2  = glm::dot(diskUv, diskUv);
+      const float zSphere = std::sqrt(std::max(1.0f - diskR2, 0.0f));
+      const Vec3  nLocal  = glm::normalize(Vec3(diskUv.x, diskUv.y, zSphere));
+
+      const float phaseAngle = ( std::clamp(iSettings._MoonPhase, 0.0f, 1.0f) * 2.0f - 1.0f ) * kPi;
+      const Vec3  lLocal     = glm::normalize(Vec3(std::sin(phaseAngle), 0.12f * std::sin(phaseAngle), std::cos(phaseAngle)));
+      const float ndotl      = CpuSmoothstep(-0.06f, 0.12f, glm::dot(nLocal, lLocal));
+      const float earthshine = 0.025f;
+      const float maria      = glm::mix(0.68f, 1.05f, CpuFbm2D_2(diskUv.x * 2.6f + 4.2f, diskUv.y * 2.6f + 1.7f));
+      const float limbAa     = CpuSmoothstep(1.0f, 0.92f, std::sqrt(diskR2));
+
+      sky += iSettings._MoonTint * ( maria * ( earthshine + ndotl * std::max(iSettings._MoonLightIntensity, 0.1f) * 2.8f ) * limbAa * horizonExt * skyLumFactor );
+    }
+  }
+
+  // Lightweight 2-octave curved-dome procedural clouds (cirrus + cumulus)
+  if ( iSettings._CloudsEnabled && ( dir.y > 0.005f )
+    && ( ( ( iSettings._CloudCoverage > 1e-3f ) && ( iSettings._CloudDensity > 1e-3f ) ) || ( iSettings._CirrusCoverage > 1e-3f ) ) )
+  {
+    const float horizonFade  = CpuSmoothstep(0.005f, 0.085f, dir.y);
+    const float planetR      = std::max(iSettings._PlanetRadiusKm, 100.0f);
+    const Vec3  camOrigin    = Vec3(0.0f, planetR + std::max(iSettings._CameraAltitudeOffsetKm, 0.001f), 0.0f);
+    const float windRad      = iSettings._CloudWindDirectionDeg * kDeg2Rad;
+    const Vec2  windOff      = Vec2(std::cos(windRad), std::sin(windRad)) * ( iSettings._SkyTimeSeconds * iSettings._CloudWindSpeed );
+    const float skyLumFactor = std::max(iSettings._SkyLuminanceFactor, 0.0f);
+
+    const Light domLight = BuildAtmosphereSunLight(iSettings, 0.0f);
+    const Vec3  domDir   = ( glm::length(domLight._Pos) > 1e-5f ) ? glm::normalize(domLight._Pos) : sunDir;
+    const Vec3  lightCol = domLight._Emission * ( domLight._Intensity * 0.9f );
+    const Vec3  ambientSky = glm::mix(horizonColor, zenithColor, 0.55f) * 0.85f;
+    const float hgPhase  = glm::mix(CornetteShanksPhase(glm::dot(dir, domDir), 0.68f), 0.25f, 0.35f);
+
+    Vec3  cloudScat(0.0f);
+    float cloudTrans = 1.0f;
+
+    if ( iSettings._CirrusCoverage > 1e-3f )
+    {
+      const float cirrusAltKm = std::max(iSettings._CloudAltitudeKm * 3.2f, 7.5f);
+      const float tCirrus     = RaySphereIntersectPositive(camOrigin, dir, planetR + cirrusAltKm);
+      if ( tCirrus > 0.0f )
+      {
+        const Vec3  hitPos  = camOrigin + dir * tCirrus;
+        const float cu      = hitPos.x * ( iSettings._CloudScale * 0.55f ) + windOff.x * 0.45f;
+        const float cv      = ( hitPos.z * ( iSettings._CloudScale * 0.55f ) + windOff.y * 0.45f ) * 2.2f;
+        const float n       = CpuFbm2D_2(cu, cv);
+        const float cThresh = 1.0f - std::clamp(iSettings._CirrusCoverage, 0.0f, 1.0f) * 0.75f;
+        const float cAlpha  = CpuSmoothstep(cThresh, cThresh + 0.32f, n) * 0.42f * horizonFade * std::exp(-tCirrus * 0.004f);
+        if ( cAlpha > 1e-4f )
+        {
+          const Vec3 cCol = ( ambientSky * 1.15f + lightCol * ( 0.55f + 0.45f * hgPhase ) ) * skyLumFactor;
+          cloudScat  = cCol * cAlpha;
+          cloudTrans = 1.0f - cAlpha;
+        }
+      }
+    }
+
+    if ( ( iSettings._CloudCoverage > 1e-3f ) && ( iSettings._CloudDensity > 1e-3f ) )
+    {
+      const float cumulusAltKm = std::max(iSettings._CloudAltitudeKm, 0.3f);
+      const float tCumulus     = RaySphereIntersectPositive(camOrigin, dir, planetR + cumulusAltKm);
+      if ( tCumulus > 0.0f )
+      {
+        const Vec3  hitPos  = camOrigin + dir * tCumulus;
+        const float cu      = hitPos.x * iSettings._CloudScale + windOff.x;
+        const float cv      = hitPos.z * iSettings._CloudScale + windOff.y;
+        const float n       = CpuFbm2D_2(cu, cv);
+        const float thresh  = 1.0f - std::clamp(iSettings._CloudCoverage, 0.0f, 1.0f) * 0.85f;
+        const float rawCov  = CpuSmoothstep(thresh, thresh + 0.28f, n);
+        if ( rawCov > 1e-4f )
+        {
+          const float density = rawCov * iSettings._CloudDensity;
+          const float alpha   = std::clamp(1.0f - std::exp(-density * 2.2f), 0.0f, 1.0f) * horizonFade;
+
+          const float nShadow   = CpuValueNoise2D(cu + domDir.x * 0.35f, cv + domDir.z * 0.35f);
+          const float shadowCov = CpuSmoothstep(thresh, thresh + 0.28f, nShadow) * iSettings._CloudDensity;
+          const float beer      = std::exp(-shadowCov * 2.4f);
+          const float powder    = 1.0f - std::exp(-density * 2.0f);
+          const float directT   = beer * ( 0.35f + 0.65f * powder ) * ( 0.55f + 0.85f * hgPhase );
+
+          Vec3 cloudCol = ( ambientSky * ( 0.65f + 0.35f * ( 1.0f - density * 0.5f ) ) + lightCol * directT ) * skyLumFactor;
+          const float distFade = std::exp(-tCumulus * 0.012f);
+          cloudCol = glm::mix(horizonColor, cloudCol, distFade);
+
+          cloudScat  = cloudCol * alpha + cloudScat * ( 1.0f - alpha );
+          cloudTrans = cloudTrans * ( 1.0f - alpha );
+        }
+      }
+    }
+
+    sky = sky * cloudTrans + cloudScat;
   }
 
   return glm::max(sky, Vec3(0.0f));

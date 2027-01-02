@@ -456,13 +456,24 @@ Vec4 PBRFragmentShader::Process(const RasterData::Fragment& iFrag, const RasterD
       outColor += BRDF(normal, V, L, mat, F0) * light._Emission * irradiance;
   }
 
-  // Lightweight exponential distance haze when SkyAtmosphere is active
-  if ( _Uniforms._SkyAtmosphere && _Uniforms._SkyAtmosphere->IsAtmosphereActive() && ( _Uniforms._SkyAtmosphere->_AerialPerspectiveScale > 1e-4f ) )
+  // Lightweight exponential distance haze & height fog when SkyAtmosphere is active
+  if ( _Uniforms._SkyAtmosphere && _Uniforms._SkyAtmosphere->IsAtmosphereActive() )
   {
-    const float dist = glm::length(iFrag._Attrib._WorldPos - _Uniforms._CameraPos);
-    const float density = 0.0025f * _Uniforms._SkyAtmosphere->_AerialPerspectiveScale;
-    const float fogFactor = std::clamp(1.f - std::exp(-dist * density), 0.f, 0.85f);
-    outColor = glm::mix(outColor, _Uniforms._SkyHorizonHaze, fogFactor);
+    const Vec3  toWorld = iFrag._Attrib._WorldPos - _Uniforms._CameraPos;
+    const float dist    = glm::length(toWorld);
+    if ( _Uniforms._SkyAtmosphere->_AerialPerspectiveScale > 1e-4f )
+    {
+      const float density   = 0.0025f * _Uniforms._SkyAtmosphere->_AerialPerspectiveScale;
+      const float fogFactor = std::clamp(1.f - std::exp(-dist * density), 0.f, 0.85f);
+      outColor = glm::mix(outColor, _Uniforms._SkyHorizonHaze, fogFactor);
+    }
+    if ( _Uniforms._SkyAtmosphere->_FogEnabled && ( _Uniforms._SkyAtmosphere->_FogDensity > 1e-6f ) )
+    {
+      Vec3  hFogCol(0.f);
+      float hFogFactor = 0.f;
+      EvaluateCpuHeightFog(*_Uniforms._SkyAtmosphere, _Uniforms._CameraPos, iFrag._Attrib._WorldPos, toWorld, dist, hFogCol, hFogFactor);
+      outColor = glm::mix(outColor, hFogCol, hFogFactor);
+    }
   }
 
   // Image based lighting
@@ -514,15 +525,17 @@ TransparentShadingResult PBRFragmentShader::ProcessTransparent(const rd::Fragmen
   Vec3 directSpecular(0.f);
   for ( const Light & light : _Uniforms._Lights )
   {
-    const Vec3 L = glm::normalize(light._Pos - iFrag._Attrib._WorldPos);
+    const bool isDistant = ( static_cast<int>(light._Type + 0.5f) == static_cast<int>(LightType::DistantLight) );
+    const Vec3 L = isDistant ? glm::normalize(light._Pos) : glm::normalize(light._Pos - iFrag._Attrib._WorldPos);
     const float NdotL = std::max(glm::dot(N, L), 0.f);
     if ( NdotL <= 0.f )
       continue;
+    const Vec3 lightRad = light._Emission * ( isDistant ? std::max(light._Intensity, 0.f) : 1.f );
     Vec3 diffuse;
     Vec3 specular;
     EvaluatePBRComponents(N, V, L, mat, F0, diffuse, specular);
-    directDiffuse += diffuse * light._Emission * NdotL * ( 1.f - specTrans );
-    directSpecular += specular * light._Emission * NdotL;
+    directDiffuse += diffuse * lightRad * NdotL * ( 1.f - specTrans );
+    directSpecular += specular * lightRad * NdotL;
   }
 
   const float NdotV = std::max(glm::dot(N, V), 0.f);
@@ -534,6 +547,17 @@ TransparentShadingResult PBRFragmentShader::ProcessTransparent(const rd::Fragmen
   const Vec3 environment = SampleEnvironment(_Uniforms, glm::reflect(-V, N));
   result._PremultipliedColor = ( mat._Emission + directDiffuse ) * result._Alpha + directSpecular
     + environment * fresnel * roughnessFade * _Uniforms._SpecularIBLIntensity;
+
+  if ( _Uniforms._SkyAtmosphere && _Uniforms._SkyAtmosphere->IsAtmosphereActive()
+    && _Uniforms._SkyAtmosphere->_FogEnabled && ( _Uniforms._SkyAtmosphere->_FogDensity > 1e-6f ) )
+  {
+    const Vec3  toWorld = iFrag._Attrib._WorldPos - _Uniforms._CameraPos;
+    const float dist    = glm::length(toWorld);
+    Vec3  hFogCol(0.f);
+    float hFogFactor = 0.f;
+    EvaluateCpuHeightFog(*_Uniforms._SkyAtmosphere, _Uniforms._CameraPos, iFrag._Attrib._WorldPos, toWorld, dist, hFogCol, hFogFactor);
+    result._PremultipliedColor = result._PremultipliedColor * ( 1.f - hFogFactor ) + hFogCol * ( hFogFactor * result._Alpha );
+  }
   return result;
 }
 
