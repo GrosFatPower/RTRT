@@ -638,24 +638,34 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
           float NdotL = dot(N, L);
           if ( NdotL > 0.0f )
           {
-            Ray shadowRay;
-            shadowRay._Origin    = surf._WorldPos + N * 2e-3f;
-            shadowRay._TMin      = 1e-4f;
-            shadowRay._Direction = L;
-            shadowRay._TMax      = maxShadowT;
-
-            float shadowTrans = TraceShadowTransmittance(iTracer, iP, shadowRay);
-            if ( shadowTrans > 1e-3f )
+            float cloudVis = 1.0f;
+            if ( ( li == 0u ) && ( iP._SkyParamsAddr != 0u ) && ( light._Type == 2u ) )
             {
-              float3 directContrib = throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * (directWeight * shadowTrans);
-              if ( bounce > 0u )
+              SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)iP._SkyParamsAddr)[0];
+              cloudVis = EvaluateCloudShadow(skyP, surf._WorldPos, L);
+            }
+
+            if ( cloudVis > 1e-3f )
+            {
+              Ray shadowRay;
+              shadowRay._Origin    = surf._WorldPos + N * 2e-3f;
+              shadowRay._TMin      = 1e-4f;
+              shadowRay._Direction = L;
+              shadowRay._TMax      = maxShadowT;
+
+              float shadowTrans = cloudVis * TraceShadowTransmittance(iTracer, iP, shadowRay);
+              if ( shadowTrans > 1e-3f )
               {
-                float dirLum = dot(directContrib, float3(0.2126f, 0.7152f, 0.0722f));
-                const float kMaxIndirectLum = 35.0f;
-                if ( dirLum > kMaxIndirectLum )
-                  directContrib *= (kMaxIndirectLum / dirLum);
+                float3 directContrib = throughput * EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, lightRad) * (directWeight * shadowTrans);
+                if ( bounce > 0u )
+                {
+                  float dirLum = dot(directContrib, float3(0.2126f, 0.7152f, 0.0722f));
+                  const float kMaxIndirectLum = 35.0f;
+                  if ( dirLum > kMaxIndirectLum )
+                    directContrib *= (kMaxIndirectLum / dirLum);
+                }
+                radiance += directContrib;
               }
-              radiance += directContrib;
             }
           }
         }
@@ -826,12 +836,15 @@ void TracePixel<T : IRayTracer>( T iTracer, PathTracerParamsGpu iP, uint2 iPixel
 
   float3 sampleRad = totalRadiance / float(max(iP._SamplesPerFrame, 1u));
 
-  if ( ( iP._SkyParamsAddr != 0u ) && ( primaryDepth < 1e20f ) )
+  if ( ( iP._SkyParamsAddr != 0u ) && ( primaryDepth > 0.0f ) && ( primaryDepth < 1e20f ) )
   {
     SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)iP._SkyParamsAddr)[0];
     float2 screenUv = (float2(iPixel) + 0.5f) / float2(float(iP._Width), float(iP._Height));
     float4 ap = EvaluateAerialPerspective(skyP, screenUv, primaryDepth);
     sampleRad = sampleRad * ap.a + ap.rgb;
+    float3 toPrimary = primaryWorldPos - iP._CameraPos;
+    float4 fog = EvaluateHeightFog(skyP, iP._CameraPos, primaryWorldPos, toPrimary, primaryDepth);
+    sampleRad = lerp(sampleRad, fog.rgb, fog.a);
   }
 
   if ( iP._DlssActive != 0u )
