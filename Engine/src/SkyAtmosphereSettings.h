@@ -21,6 +21,8 @@ enum class SkyAtmospherePreset : uint8_t
   GoldenHour,
   HazyDusty,
   Mars,
+  MoonlitNight,
+  MistyDawn,
   Custom
 };
 
@@ -76,6 +78,47 @@ struct SkyAtmosphereSettings
   float   _AerialPerspectiveScale  = 1.0f;
   float   _AerialPerspectiveMaxKm  = 32.0f;   // Far distance of 32-slice AP volume
 
+  // Runtime animation clock (seconds; not serialized)
+  float   _SkyTimeSeconds          = 0.0f;
+
+  // Night Sky & Moon
+  bool    _NightEnabled            = true;
+  bool    _MoonLightEnabled        = true;
+  float   _StarIntensity           = 1.0f;
+  float   _StarTwinkleSpeed        = 1.5f;
+  float   _MilkyWayIntensity       = 0.35f;
+  float   _MoonPhase               = 0.55f;   // 0=new moon, 0.5=full moon, 1=new moon
+  float   _MoonAngularRadiusDeg    = 0.9f;
+  float   _MoonLightIntensity      = 0.85f;
+  Vec3    _MoonTint                = Vec3(0.68f, 0.78f, 1.0f);
+
+  // Lightweight Procedural Clouds
+  bool    _CloudsEnabled           = true;
+  float   _CloudCoverage           = 0.38f;
+  float   _CloudDensity            = 0.85f;
+  float   _CloudAltitudeKm         = 2.2f;
+  float   _CloudScale              = 0.14f;
+  float   _CloudWindSpeed          = 0.04f;
+  float   _CloudWindDirectionDeg   = 45.0f;
+  float   _CirrusCoverage          = 0.25f;
+  float   _CloudShadowStrength     = 0.55f;
+
+  // Exponential Height Fog
+  bool    _FogEnabled              = false;
+  float   _FogDensity              = 0.012f;
+  float   _FogHeightFalloff        = 0.08f;
+  float   _FogBaseHeight           = 0.0f;
+  float   _FogStartDistance        = 8.0f;
+  float   _FogMaxOpacity           = 0.85f;
+  Vec3    _FogTint                 = Vec3(1.0f, 1.0f, 1.0f);
+  float   _FogSunInscattering      = 0.35f;
+
+  // Screen-Space Sun Shafts (Deferred only)
+  bool    _SunShaftsEnabled        = true;
+  float   _SunShaftIntensity       = 0.35f;
+  float   _SunShaftDecay           = 0.94f;
+  float   _SunShaftDensity         = 0.85f;
+
   bool IsAtmosphereActive() const noexcept { return _Mode == SkyMode::Atmosphere; }
 };
 
@@ -85,6 +128,9 @@ struct SkyAtmosphereSettings
 
 // Unit vector pointing TOWARD the sun (Y-up coordinate system).
 Vec3 ComputeSunDirection( const SkyAtmosphereSettings & iSettings );
+
+// Unit vector pointing TOWARD the moon (Y-up coordinate system).
+Vec3 ComputeMoonDirection( const SkyAtmosphereSettings & iSettings );
 
 // 16-step CPU optical depth transmittance matching GPU Transmittance LUT.
 Vec3 EvaluateCpuSunTransmittance(
@@ -100,6 +146,9 @@ Light BuildAtmosphereSunLight(
 // Advances _TimeOfDayHours by iDeltaSeconds * _DayCycleSpeed (wrapped to [0, 24)).
 bool AdvanceTimeOfDay( SkyAtmosphereSettings & ioSettings, float iDeltaSeconds );
 
+// Advances runtime _SkyTimeSeconds for cloud wind and star twinkling.
+void AdvanceSkyAnimation( SkyAtmosphereSettings & ioSettings, float iDeltaSeconds );
+
 // Applies a named physical preset while preserving _Mode and _DriveSunLight.
 void ApplySkyAtmospherePreset(
   SkyAtmosphereSettings & ioSettings,
@@ -113,6 +162,16 @@ Vec3 EvaluateCpuAnalyticalSky(
 
 // Horizon haze color for SoftwareRasterizer exponential distance fog.
 Vec3 EvaluateCpuHorizonHazeColor( const SkyAtmosphereSettings & iSettings );
+
+// Analytical exponential height fog for CPU SoftwareRasterizer (and CPU parity).
+void EvaluateCpuHeightFog(
+  const SkyAtmosphereSettings & iSettings,
+  const Vec3 &                  iCameraPos,
+  const Vec3 &                  iWorldPos,
+  const Vec3 &                  iViewDir,
+  float                         iViewDist,
+  Vec3 &                        oFogColor,
+  float &                       oFogFactor );
 
 } // namespace RTRT
 

@@ -57,8 +57,41 @@ struct alignas(16) SkyAtmosphereGpuParamsCpu
   uint32_t _SkyLightCdfIdx         = 0xFFFFFFFFu;
   uint32_t _ClampSamplerIdx        = 0u;
   uint32_t _ActiveFlags            = 0u;
+
+  float    _MoonDir[3]             = { 0.0f, -1.0f, 0.0f };
+  float    _MoonCosAngularRadius   = 0.99988f;
+
+  float    _MoonTint[3]            = { 0.68f, 0.78f, 1.0f };
+  float    _MoonPhase              = 0.55f;
+
+  float    _MoonLightIntensity     = 0.85f;
+  float    _StarIntensity          = 1.0f;
+  float    _StarTwinkleSpeed       = 1.5f;
+  float    _MilkyWayIntensity      = 0.35f;
+
+  float    _SkyTimeSeconds         = 0.0f;
+  float    _CloudCoverage          = 0.38f;
+  float    _CloudDensity           = 0.85f;
+  float    _CloudAltitudeKm        = 2.2f;
+
+  float    _CloudWindOffset[2]     = { 0.0f, 0.0f };
+  float    _CloudScale             = 0.14f;
+  float    _CirrusCoverage         = 0.25f;
+
+  float    _CloudShadowStrength    = 0.55f;
+  float    _FogDensity             = 0.0f;
+  float    _FogHeightFalloff       = 0.08f;
+  float    _FogBaseHeight          = 0.0f;
+
+  float    _FogTint[3]             = { 1.0f, 1.0f, 1.0f };
+  float    _FogStartDistance       = 8.0f;
+
+  float    _FogMaxOpacity          = 0.85f;
+  float    _FogSunInscattering     = 0.35f;
+  float    _SunShaftIntensity      = 0.35f;
+  float    _Pad0                   = 0.0f;
 };
-static_assert(sizeof(SkyAtmosphereGpuParamsCpu) == 176u, "SkyAtmosphereGpuParamsCpu layout check");
+static_assert(sizeof(SkyAtmosphereGpuParamsCpu) == 304u, "SkyAtmosphereGpuParamsCpu layout check");
 
 struct alignas(16) AerialPerspCameraGpuCpu
 {
@@ -378,12 +411,14 @@ void SkyAtmosphere::Shutdown()
     destroySamp(_EnvRepeatSampler);
   }
 
-  _Device         = nullptr;
-  _Initialized    = false;
-  _Active         = false;
-  _HasValidLuts   = false;
-  _LastParamsAddr = 0u;
-  _CachedAltKm    = -1.0f;
+  _Device               = nullptr;
+  _Initialized          = false;
+  _Active               = false;
+  _HasValidLuts         = false;
+  _LastParamsAddr       = 0u;
+  _CachedAltKm          = -1.0f;
+  _LastIblWindOffset    = Vec2(0.0f, 0.0f);
+  _LastSunShaftsEnabled = false;
 }
 
 // ----------------------------------------------------------------------------
@@ -422,6 +457,44 @@ bool SkyAtmosphere::NeedsSunOrAltRebuild( const SkyAtmosphereSettings & iS, cons
     || FloatDiff(iS._SkyLuminanceFactor, c._SkyLuminanceFactor, 1e-4f);
 }
 
+bool SkyAtmosphere::NeedsSkyLightIblRebuild(
+  const SkyAtmosphereSettings & iS,
+  const Vec3 &                  iMoonDir,
+  const Vec2 &                  iWindOffset ) const
+{
+  if ( !_HasValidLuts )
+    return true;
+  const auto & c = _CachedSettings;
+
+  if ( iS._NightEnabled != c._NightEnabled )
+    return true;
+  if ( iS._NightEnabled )
+  {
+    if ( Vec3Diff(iMoonDir, _CachedMoonDir, 1e-3f)
+      || FloatDiff(iS._StarIntensity, c._StarIntensity, 1e-3f)
+      || FloatDiff(iS._MilkyWayIntensity, c._MilkyWayIntensity, 1e-3f)
+      || FloatDiff(iS._MoonPhase, c._MoonPhase, 1e-3f)
+      || FloatDiff(iS._MoonLightIntensity, c._MoonLightIntensity, 1e-3f)
+      || Vec3Diff(iS._MoonTint, c._MoonTint, 1e-3f) )
+      return true;
+  }
+
+  if ( iS._CloudsEnabled != c._CloudsEnabled )
+    return true;
+  if ( iS._CloudsEnabled )
+  {
+    if ( FloatDiff(iS._CloudCoverage, c._CloudCoverage, 1e-3f)
+      || FloatDiff(iS._CloudDensity, c._CloudDensity, 1e-3f)
+      || FloatDiff(iS._CloudAltitudeKm, c._CloudAltitudeKm, 1e-2f)
+      || FloatDiff(iS._CloudScale, c._CloudScale, 1e-4f)
+      || FloatDiff(iS._CirrusCoverage, c._CirrusCoverage, 1e-3f)
+      || ( glm::length(iWindOffset - _LastIblWindOffset) >= 0.5f ) )
+      return true;
+  }
+
+  return false;
+}
+
 // ----------------------------------------------------------------------------
 // Per-Frame RenderGraph Update
 // ----------------------------------------------------------------------------
@@ -442,13 +515,27 @@ bool SkyAtmosphere::RecordUpdate(
     return false;
   }
 
-  const Vec3  sunDir = ComputeSunDirection(iSettings);
-  const float altKm  = std::max(iSettings._CameraAltitudeOffsetKm + iCameraPos.y * iSettings._WorldUnitScaleKm, 0.001f);
+  const Vec3  sunDir  = ComputeSunDirection(iSettings);
+  const Vec3  moonDir = ComputeMoonDirection(iSettings);
+  const float altKm   = std::max(iSettings._CameraAltitudeOffsetKm + iCameraPos.y * iSettings._WorldUnitScaleKm, 0.001f);
   const float planetR = std::max(iSettings._PlanetRadiusKm, 100.0f);
   const float atmoR   = planetR + std::max(iSettings._AtmosphereHeightKm, 1.0f);
 
-  const bool rebuildAtmo = iForceRebuild || NeedsAtmosphereRebuild(iSettings);
-  const bool rebuildSky  = rebuildAtmo || NeedsSunOrAltRebuild(iSettings, sunDir, altKm);
+  constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
+  const float windRad    = iSettings._CloudWindDirectionDeg * kDeg2Rad;
+  const Vec2  windOffset = Vec2(std::cos(windRad), std::sin(windRad)) * ( iSettings._SkyTimeSeconds * iSettings._CloudWindSpeed );
+
+  const Light domLight = BuildAtmosphereSunLight(iSettings, iCameraPos.y);
+  _LastDominantLightDir   = ( glm::length(domLight._Pos) > 1e-5f ) ? glm::normalize(domLight._Pos) : sunDir;
+  _LastDominantLightColor = glm::max(domLight._Emission * domLight._Intensity, Vec3(0.0f));
+  _LastSunShaftIntensity  = std::max(iSettings._SunShaftIntensity, 0.0f);
+  _LastSunShaftDecay      = std::clamp(iSettings._SunShaftDecay, 0.5f, 0.999f);
+  _LastSunShaftDensity    = std::clamp(iSettings._SunShaftDensity, 0.05f, 4.0f);
+  _LastSunShaftsEnabled   = iSettings._SunShaftsEnabled && ( _LastSunShaftIntensity > 1e-4f ) && ( glm::length(_LastDominantLightColor) > 1e-4f );
+
+  const bool rebuildAtmo    = iForceRebuild || NeedsAtmosphereRebuild(iSettings);
+  const bool rebuildSkyView = rebuildAtmo || NeedsSunOrAltRebuild(iSettings, sunDir, altKm);
+  const bool rebuildIbl     = rebuildSkyView || NeedsSkyLightIblRebuild(iSettings, moonDir, windOffset);
 
   const uint32_t slot = _ParamRingIndex;
   _ParamRingIndex = ( _ParamRingIndex + 1u ) % kParamRingSize;
@@ -461,7 +548,7 @@ bool SkyAtmosphere::RecordUpdate(
   gpuParams._SunTint[0]             = iSettings._SunTint.x;
   gpuParams._SunTint[1]             = iSettings._SunTint.y;
   gpuParams._SunTint[2]             = iSettings._SunTint.z;
-  const float sunRad                = std::clamp(iSettings._SunAngularRadiusDeg, 0.05f, 10.0f) * ( 3.14159265358979323846f / 180.0f );
+  const float sunRad                = std::clamp(iSettings._SunAngularRadiusDeg, 0.05f, 10.0f) * kDeg2Rad;
   gpuParams._SunCosAngularRadius    = std::cos(sunRad);
 
   gpuParams._RayleighScattering[0]  = iSettings._RayleighScattering.x;
@@ -506,7 +593,59 @@ bool SkyAtmosphere::RecordUpdate(
   gpuParams._SkyLightEnvIdx         = _Device->GetBindlessTextureIndex(_SkyLightEnvTex);
   gpuParams._SkyLightCdfIdx         = _Device->GetBindlessTextureIndex(_SkyLightCdfTex);
   gpuParams._ClampSamplerIdx        = _Device->GetBindlessSamplerIndex(_ClampLinearSampler);
-  gpuParams._ActiveFlags            = 1u | ( ( iSettings._AerialPerspectiveScale > 1e-4f ) ? 2u : 0u );
+
+  const bool cloudsActive       = iSettings._CloudsEnabled
+    && ( ( ( iSettings._CloudCoverage > 1e-3f ) && ( iSettings._CloudDensity > 1e-3f ) ) || ( iSettings._CirrusCoverage > 1e-3f ) );
+  const bool cloudShadowsActive = iSettings._CloudsEnabled && ( iSettings._CloudShadowStrength > 1e-3f ) && ( iSettings._CloudCoverage > 1e-3f );
+  const bool fogActive          = iSettings._FogEnabled && ( iSettings._FogDensity > 1e-6f );
+
+  gpuParams._ActiveFlags = 1u
+    | ( ( iSettings._AerialPerspectiveScale > 1e-4f ) ? ( 1u << 1u ) : 0u )
+    | ( iSettings._NightEnabled ? ( 1u << 2u ) : 0u )
+    | ( cloudsActive ? ( 1u << 3u ) : 0u )
+    | ( cloudShadowsActive ? ( 1u << 4u ) : 0u )
+    | ( fogActive ? ( 1u << 5u ) : 0u )
+    | ( _LastSunShaftsEnabled ? ( 1u << 6u ) : 0u );
+
+  gpuParams._MoonDir[0]             = moonDir.x;
+  gpuParams._MoonDir[1]             = moonDir.y;
+  gpuParams._MoonDir[2]             = moonDir.z;
+  gpuParams._MoonCosAngularRadius   = std::cos(std::clamp(iSettings._MoonAngularRadiusDeg, 0.05f, 10.0f) * kDeg2Rad);
+
+  gpuParams._MoonTint[0]            = iSettings._MoonTint.x;
+  gpuParams._MoonTint[1]            = iSettings._MoonTint.y;
+  gpuParams._MoonTint[2]            = iSettings._MoonTint.z;
+  gpuParams._MoonPhase              = std::clamp(iSettings._MoonPhase, 0.0f, 1.0f);
+
+  gpuParams._MoonLightIntensity     = std::max(iSettings._MoonLightIntensity, 0.0f);
+  gpuParams._StarIntensity          = std::max(iSettings._StarIntensity, 0.0f);
+  gpuParams._StarTwinkleSpeed       = std::max(iSettings._StarTwinkleSpeed, 0.0f);
+  gpuParams._MilkyWayIntensity      = std::max(iSettings._MilkyWayIntensity, 0.0f);
+
+  gpuParams._SkyTimeSeconds         = iSettings._SkyTimeSeconds;
+  gpuParams._CloudCoverage          = std::clamp(iSettings._CloudCoverage, 0.0f, 1.0f);
+  gpuParams._CloudDensity           = std::max(iSettings._CloudDensity, 0.0f);
+  gpuParams._CloudAltitudeKm        = std::max(iSettings._CloudAltitudeKm, 0.3f);
+
+  gpuParams._CloudWindOffset[0]     = windOffset.x;
+  gpuParams._CloudWindOffset[1]     = windOffset.y;
+  gpuParams._CloudScale             = std::max(iSettings._CloudScale, 1e-4f);
+  gpuParams._CirrusCoverage         = std::clamp(iSettings._CirrusCoverage, 0.0f, 1.0f);
+
+  gpuParams._CloudShadowStrength    = std::clamp(iSettings._CloudShadowStrength, 0.0f, 1.0f);
+  gpuParams._FogDensity             = std::max(iSettings._FogDensity, 0.0f);
+  gpuParams._FogHeightFalloff       = std::max(iSettings._FogHeightFalloff, 1e-4f);
+  gpuParams._FogBaseHeight          = iSettings._FogBaseHeight;
+
+  gpuParams._FogTint[0]             = iSettings._FogTint.x;
+  gpuParams._FogTint[1]             = iSettings._FogTint.y;
+  gpuParams._FogTint[2]             = iSettings._FogTint.z;
+  gpuParams._FogStartDistance       = std::max(iSettings._FogStartDistance, 0.0f);
+
+  gpuParams._FogMaxOpacity          = std::clamp(iSettings._FogMaxOpacity, 0.0f, 1.0f);
+  gpuParams._FogSunInscattering     = std::max(iSettings._FogSunInscattering, 0.0f);
+  gpuParams._SunShaftIntensity      = _LastSunShaftIntensity;
+  gpuParams._Pad0                   = 0.0f;
 
   _Device->UploadBuffer(_ParamsBuffers[slot], &gpuParams, sizeof(gpuParams));
   _LastParamsAddr = _Device->GetBufferDeviceAddress(_ParamsBuffers[slot]);
@@ -581,8 +720,8 @@ bool SkyAtmosphere::RecordUpdate(
       });
   }
 
-  // 3, 5, 6. Sky-View LUT + Dynamic SkyLight Equirect Bake + Mips + CDF (when sun/alt/atmo changes)
-  if ( rebuildSky )
+  // 3. Sky-View LUT (when sun/alt/atmo changes)
+  if ( rebuildSkyView )
   {
     ioGraph.AddGraphicsPass("Sky_SkyViewLut",
       {
@@ -606,7 +745,11 @@ bool SkyAtmosphere::RecordUpdate(
         ioCmd.Draw(3u, 1u, 0u, 0u);
         ioCmd.EndRendering();
       });
+  }
 
+  // 5 & 6. Dynamic SkyLight Equirect Bake + Mips + CDF (also rebuilt when night/cloud params or throttled wind change)
+  if ( rebuildIbl )
+  {
     const uint64_t rgba16Addr    = _Device->GetBufferDeviceAddress(_SkyLightRgba16Buf);
     const uint64_t weightsAddr   = _Device->GetBufferDeviceAddress(_SkyLightWeightsBuf);
     const uint64_t rowPrefixAddr = _Device->GetBufferDeviceAddress(_SkyLightRowPrefixBuf);
@@ -615,6 +758,7 @@ bool SkyAtmosphere::RecordUpdate(
 
     ioGraph.AddComputePass("Sky_SkyLightBake",
       {
+        Gpu::PassResourceAccess::ReadTexture(_TransmittanceLutTex, Gpu::ResourceState::ShaderRead),
         Gpu::PassResourceAccess::ReadTexture(_SkyViewLutTex, Gpu::ResourceState::ShaderRead),
         Gpu::PassResourceAccess::WriteBuffer(_SkyLightRgba16Buf, Gpu::ResourceState::StorageReadWrite),
         Gpu::PassResourceAccess::WriteBuffer(_SkyLightWeightsBuf, Gpu::ResourceState::StorageReadWrite)
@@ -672,6 +816,7 @@ bool SkyAtmosphere::RecordUpdate(
         ioCmd.CopyBufferToTexture(_SkyLightCdfBuf, _SkyLightCdfTex, 0u);
       });
 
+    _LastIblWindOffset = windOffset;
     ++_Version;
   }
 
@@ -701,6 +846,7 @@ bool SkyAtmosphere::RecordUpdate(
 
   _CachedSettings = iSettings;
   _CachedSunDir   = sunDir;
+  _CachedMoonDir  = moonDir;
   _CachedAltKm    = altKm;
   _HasValidLuts   = true;
   _Active         = true;
@@ -731,6 +877,13 @@ SkyAtmosphereGpuInfo SkyAtmosphere::GetGpuInfo() const
   info._AerialPerspLutTex   = _AerialPerspLutTex;
   info._SkyLightEnvTex      = _SkyLightEnvTex;
   info._SkyLightCdfTex      = _SkyLightCdfTex;
+
+  info._SunShaftsEnabled    = _LastSunShaftsEnabled;
+  info._SunShaftIntensity   = _LastSunShaftIntensity;
+  info._SunShaftDecay       = _LastSunShaftDecay;
+  info._SunShaftDensity     = _LastSunShaftDensity;
+  info._DominantLightDir    = _LastDominantLightDir;
+  info._DominantLightColor  = _LastDominantLightColor;
   return info;
 }
 

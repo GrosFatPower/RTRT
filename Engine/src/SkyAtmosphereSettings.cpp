@@ -75,6 +75,36 @@ Vec3 ComputeSunDirection( const SkyAtmosphereSettings & iSettings )
   return glm::normalize(worldDir);
 }
 
+Vec3 ComputeMoonDirection( const SkyAtmosphereSettings & iSettings )
+{
+  if ( iSettings._UseDirectSunAngles )
+  {
+    const Vec3 sunDir = ComputeSunDirection(iSettings);
+    return glm::normalize(Vec3(-sunDir.x, -sunDir.y + 0.18f, -sunDir.z + 0.12f));
+  }
+
+  // Opposite sun arc with slight orbital inclination so the moon arcs high at midnight
+  const float moonHourAngle = ( iSettings._TimeOfDayHours - 12.0f ) * 15.0f * kDeg2Rad + kPi;
+  const float moonLatRad    = std::clamp(iSettings._LatitudeDeg - 12.0f, -89.0f, 89.0f) * kDeg2Rad;
+  const float azimRad       = ( iSettings._SunAzimuthDeg + 15.0f ) * kDeg2Rad;
+
+  const float sinH = std::sin(moonHourAngle);
+  const float cosH = std::cos(moonHourAngle);
+  const float sinL = std::sin(moonLatRad);
+  const float cosL = std::cos(moonLatRad);
+
+  const Vec3 localDir(-sinH, cosH * cosL, cosH * sinL);
+
+  const float cosA = std::cos(azimRad);
+  const float sinA = std::sin(azimRad);
+  const Vec3 worldDir(
+    localDir.x * cosA + localDir.z * sinA,
+    localDir.y,
+    -localDir.x * sinA + localDir.z * cosA);
+
+  return glm::normalize(worldDir);
+}
+
 // ----------------------------------------------------------------------------
 // CPU Optical-Depth Transmittance
 // ----------------------------------------------------------------------------
@@ -149,6 +179,31 @@ Light BuildAtmosphereSunLight(
   const float horizonFade = std::clamp(( sunDir.y + 0.035f ) / 0.045f, 0.0f, 1.0f);
   const float smoothFade  = horizonFade * horizonFade * ( 3.0f - 2.0f * horizonFade );
 
+  if ( iSettings._NightEnabled && iSettings._MoonLightEnabled && ( sunDir.y <= -0.035f ) )
+  {
+    const float twilightNight       = std::clamp(( -sunDir.y - 0.035f ) / 0.065f, 0.0f, 1.0f);
+    const float smoothTwilightNight = twilightNight * twilightNight * ( 3.0f - 2.0f * twilightNight );
+
+    const Vec3  moonDir           = ComputeMoonDirection(iSettings);
+    const float moonHorizon       = std::clamp(( moonDir.y + 0.02f ) / 0.08f, 0.0f, 1.0f);
+    const float smoothMoonHorizon = moonHorizon * moonHorizon * ( 3.0f - 2.0f * moonHorizon );
+    const float phaseFactor       = 0.15f + 0.85f * std::sin(std::clamp(iSettings._MoonPhase, 0.0f, 1.0f) * kPi);
+
+    Vec3 moonEvalDir = moonDir;
+    if ( moonEvalDir.y < 0.01f )
+      moonEvalDir = glm::normalize(Vec3(moonDir.x, 0.01f, moonDir.z));
+
+    const Vec3 moonTrans = EvaluateCpuSunTransmittance(iSettings, moonEvalDir, altKm);
+
+    sun._Pos          = moonDir;
+    sun._Emission     = glm::max(iSettings._MoonTint * moonTrans * ( smoothTwilightNight * smoothMoonHorizon * phaseFactor ), Vec3(0.0f));
+    sun._Intensity    = std::max(iSettings._MoonLightIntensity, 0.0f) * 0.25f;
+    sun._Radius       = std::sin(std::clamp(iSettings._MoonAngularRadiusDeg, 0.05f, 10.0f) * kDeg2Rad);
+    sun._ShadowRadius = sun._Radius;
+    sun._Area         = 1.0f;
+    return sun;
+  }
+
   Vec3 evalDir = sunDir;
   if ( evalDir.y < 0.005f )
     evalDir = glm::normalize(Vec3(sunDir.x, 0.005f, sunDir.z));
@@ -180,6 +235,14 @@ bool AdvanceTimeOfDay( SkyAtmosphereSettings & ioSettings, float iDeltaSeconds )
   return true;
 }
 
+void AdvanceSkyAnimation( SkyAtmosphereSettings & ioSettings, float iDeltaSeconds )
+{
+  if ( !ioSettings.IsAtmosphereActive() || ( iDeltaSeconds <= 0.0f ) )
+    return;
+
+  ioSettings._SkyTimeSeconds = std::fmod(ioSettings._SkyTimeSeconds + iDeltaSeconds, 86400.0f);
+}
+
 void ApplySkyAtmospherePreset(
   SkyAtmosphereSettings & ioSettings,
   SkyAtmospherePreset     iPreset )
@@ -187,11 +250,13 @@ void ApplySkyAtmospherePreset(
   const SkyMode savedMode        = ioSettings._Mode;
   const bool    savedDriveSun    = ioSettings._DriveSunLight;
   const float   savedCycleSpeed  = ioSettings._DayCycleSpeed;
+  const float   savedSkyTime     = ioSettings._SkyTimeSeconds;
 
   SkyAtmosphereSettings defaults;
-  defaults._Mode          = savedMode;
-  defaults._DriveSunLight = savedDriveSun;
-  defaults._DayCycleSpeed = savedCycleSpeed;
+  defaults._Mode           = savedMode;
+  defaults._DriveSunLight  = savedDriveSun;
+  defaults._DayCycleSpeed  = savedCycleSpeed;
+  defaults._SkyTimeSeconds = savedSkyTime;
 
   switch ( iPreset )
   {
@@ -239,6 +304,41 @@ void ApplySkyAtmospherePreset(
       ioSettings._OzoneAbsorption        = Vec3(0.0f);
       ioSettings._SunIlluminance         = 12.0f;
       ioSettings._AerialPerspectiveScale = 1.5f;
+      break;
+    }
+    case SkyAtmospherePreset::MoonlitNight:
+    {
+      ioSettings = defaults;
+      ioSettings._UseDirectSunAngles = false;
+      ioSettings._TimeOfDayHours     = 23.0f;
+      ioSettings._NightEnabled       = true;
+      ioSettings._MoonLightEnabled   = true;
+      ioSettings._StarIntensity      = 1.25f;
+      ioSettings._MilkyWayIntensity  = 0.45f;
+      ioSettings._MoonPhase          = 0.5f;
+      ioSettings._MoonLightIntensity = 1.0f;
+      ioSettings._CloudsEnabled      = true;
+      ioSettings._CloudCoverage      = 0.25f;
+      ioSettings._CirrusCoverage     = 0.20f;
+      break;
+    }
+    case SkyAtmospherePreset::MistyDawn:
+    {
+      ioSettings = defaults;
+      ioSettings._UseDirectSunAngles     = false;
+      ioSettings._TimeOfDayHours         = 6.35f;
+      ioSettings._SunAzimuthDeg          = 115.0f;
+      ioSettings._MieScattering          = Vec3(0.0095f, 0.0095f, 0.0095f);
+      ioSettings._AerialPerspectiveScale = 1.35f;
+      ioSettings._CloudsEnabled          = true;
+      ioSettings._CloudCoverage          = 0.48f;
+      ioSettings._FogEnabled             = true;
+      ioSettings._FogDensity             = 0.018f;
+      ioSettings._FogHeightFalloff       = 0.12f;
+      ioSettings._FogStartDistance       = 5.0f;
+      ioSettings._FogSunInscattering     = 0.55f;
+      ioSettings._SunShaftsEnabled       = true;
+      ioSettings._SunShaftIntensity      = 0.55f;
       break;
     }
     case SkyAtmospherePreset::Custom:
@@ -327,6 +427,55 @@ Vec3 EvaluateCpuAnalyticalSky(
   }
 
   return glm::max(sky, Vec3(0.0f));
+}
+
+void EvaluateCpuHeightFog(
+  const SkyAtmosphereSettings & iSettings,
+  const Vec3 &                  iCameraPos,
+  const Vec3 &                  iWorldPos,
+  const Vec3 &                  iViewDir,
+  float                         iViewDist,
+  Vec3 &                        oFogColor,
+  float &                       oFogFactor )
+{
+  if ( !iSettings.IsAtmosphereActive() || !iSettings._FogEnabled || ( iSettings._FogDensity <= 1e-6f ) )
+  {
+    oFogColor  = Vec3(0.0f);
+    oFogFactor = 0.0f;
+    return;
+  }
+
+  const float d = std::max(iViewDist - std::max(iSettings._FogStartDistance, 0.0f), 0.0f);
+  if ( d <= 1e-4f )
+  {
+    oFogColor  = Vec3(0.0f);
+    oFogFactor = 0.0f;
+    return;
+  }
+
+  const float dirLen = glm::length(iViewDir);
+  const Vec3  dir    = ( dirLen > 1e-5f ) ? ( iViewDir / dirLen ) : Vec3(0.0f, 0.0f, -1.0f);
+
+  const float falloff      = std::max(iSettings._FogHeightFalloff, 1e-4f);
+  const float relCamY      = iCameraPos.y - iSettings._FogBaseHeight;
+  const float densityAtCam = iSettings._FogDensity * std::exp(std::clamp(-falloff * relCamY, -20.0f, 10.0f));
+  const float deltaH       = dir.y * d * falloff;
+  const float lineIntegral = ( std::abs(deltaH) > 1e-4f )
+    ? ( densityAtCam * ( 1.0f - std::exp(std::clamp(-deltaH, -30.0f, 20.0f)) ) / deltaH )
+    : densityAtCam;
+
+  oFogFactor = std::clamp(
+    1.0f - std::exp(-std::max(lineIntegral * d, 0.0f)),
+    0.0f,
+    std::clamp(iSettings._FogMaxOpacity, 0.0f, 1.0f));
+
+  const Vec3  baseColor = EvaluateCpuHorizonHazeColor(iSettings);
+  const Light domLight  = BuildAtmosphereSunLight(iSettings, iCameraPos.y);
+  const float cosLight  = glm::dot(dir, glm::normalize(domLight._Pos));
+  const float phase     = CornetteShanksPhase(cosLight, 0.65f);
+  const Vec3  inScat    = domLight._Emission * ( domLight._Intensity * phase * std::max(iSettings._FogSunInscattering, 0.0f) );
+
+  oFogColor = glm::max(( baseColor + inScat ) * glm::max(iSettings._FogTint, Vec3(0.0f)), Vec3(0.0f));
 }
 
 } // namespace RTRT

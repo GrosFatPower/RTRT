@@ -40,6 +40,13 @@ struct SkyAtmosphereGpuInfo
   Gpu::TextureHandle _AerialPerspLutTex;
   Gpu::TextureHandle _SkyLightEnvTex;
   Gpu::TextureHandle _SkyLightCdfTex;
+
+  bool               _SunShaftsEnabled   = false;
+  float              _SunShaftIntensity  = 0.0f;
+  float              _SunShaftDecay      = 0.94f;
+  float              _SunShaftDensity    = 0.85f;
+  Vec3               _DominantLightDir   = Vec3(0.0f, 1.0f, 0.0f);
+  Vec3               _DominantLightColor = Vec3(1.0f, 1.0f, 1.0f);
 };
 
 // ----------------------------------------------------------------------------
@@ -94,6 +101,10 @@ private:
 
   bool NeedsAtmosphereRebuild( const SkyAtmosphereSettings & iSettings ) const;
   bool NeedsSunOrAltRebuild( const SkyAtmosphereSettings & iSettings, const Vec3 & iSunDir, float iAltKm ) const;
+  bool NeedsSkyLightIblRebuild(
+    const SkyAtmosphereSettings & iSettings,
+    const Vec3 &                  iMoonDir,
+    const Vec2 &                  iWindOffset ) const;
 
   static constexpr uint32_t kParamRingSize = 4u;
 
@@ -138,8 +149,16 @@ private:
 
   // Cached dirty-tracking state
   SkyAtmosphereSettings _CachedSettings;
-  Vec3                  _CachedSunDir   = Vec3(0.0f, 1.0f, 0.0f);
-  float                 _CachedAltKm    = -1.0f;
+  Vec3                  _CachedSunDir           = Vec3(0.0f, 1.0f, 0.0f);
+  Vec3                  _CachedMoonDir          = Vec3(0.0f, -1.0f, 0.0f);
+  float                 _CachedAltKm            = -1.0f;
+  Vec2                  _LastIblWindOffset      = Vec2(0.0f, 0.0f);
+  bool                  _LastSunShaftsEnabled   = false;
+  float                 _LastSunShaftIntensity  = 0.0f;
+  float                 _LastSunShaftDecay      = 0.94f;
+  float                 _LastSunShaftDensity    = 0.85f;
+  Vec3                  _LastDominantLightDir   = Vec3(0.0f, 1.0f, 0.0f);
+  Vec3                  _LastDominantLightColor = Vec3(1.0f, 1.0f, 1.0f);
 };
 
 } // namespace RTRT::Render

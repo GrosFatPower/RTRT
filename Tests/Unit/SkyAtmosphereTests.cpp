@@ -487,9 +487,11 @@ bool TestSkyAtmosphereDeferredVsPathTracerParity()
   auto renderPair = [&]( float iTimeOfDay, std::vector<float> & oDef, std::vector<float> & oPt ) -> bool
   {
     SkyAtmosphereSettings s;
-    s._Mode           = SkyMode::Atmosphere;
-    s._TimeOfDayHours = iTimeOfDay;
-    s._SunAzimuthDeg  = 160.0f;
+    s._Mode             = SkyMode::Atmosphere;
+    s._TimeOfDayHours   = iTimeOfDay;
+    s._SunAzimuthDeg    = 160.0f;
+    s._CloudsEnabled    = false;
+    s._SunShaftsEnabled = false;
 
     const Light sun = BuildAtmosphereSunLight(s, cam.GetPos().y);
     gpuScene.SetInjectedSunLight(&sun);
