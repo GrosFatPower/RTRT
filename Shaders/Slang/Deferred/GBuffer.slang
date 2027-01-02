@@ -93,11 +93,20 @@ VSOut VSMain( uint iVertexId : SV_VertexID )
   return BuildVertex(iVertexId);
 }
 
-[shader("vertex")]
-VSOut VSBlur( uint iVertexId : SV_VertexID, out float4 oObjectClip : TEXCOORD8 )
+// Keep both stages in the same order. Slang assigns separate out parameters
+// before the return value when allocating SPIR-V locations.
+struct BlurVaryings
 {
-  VSOut o = BuildVertex(iVertexId);
-  oObjectClip = o._CurClip;
+  VSOut  _Base;
+  float4 _ObjectClip : TEXCOORD8;
+};
+
+[shader("vertex")]
+BlurVaryings VSBlur( uint iVertexId : SV_VertexID )
+{
+  BlurVaryings o;
+  o._Base = BuildVertex(iVertexId);
+  o._ObjectClip = o._Base._CurClip;
   if ( gPush._VelocityOffset != 0u )
   {
     GpuInstanceData inst = gPush._Instances[gPush._InstanceIndex];
@@ -112,7 +121,7 @@ VSOut VSBlur( uint iVertexId : SV_VertexID, out float4 oObjectClip : TEXCOORD8 )
       velocity = gPush._Vertices[gPush._VelocityOffset + iVertexId]._Position;
     float4 previous = mul(inst._PrevWorldMatrix, float4(pos - velocity * gPush._DeltaSeconds, 1.0f));
     // Project both poses with today's unjittered camera to cancel all camera motion.
-    oObjectClip = mul(gPush._Camera[0]._UnjitteredViewProj, previous);
+    o._ObjectClip = mul(gPush._Camera[0]._UnjitteredViewProj, previous);
   }
   return o;
 }
@@ -218,12 +227,20 @@ GBufferOut FSMain( VSOut iIn, bool iFrontFace : SV_IsFrontFace )
   return BuildGBuffer(iIn, iFrontFace);
 }
 
-[shader("fragment")]
-GBufferOut FSBlur( VSOut iIn, bool iFrontFace : SV_IsFrontFace, float4 iObjectClip : TEXCOORD8,
-                   out float2 oVelocity : SV_Target4 )
+// A separate velocity out parameter would take Vulkan location 0 and shift the G-buffer.
+struct BlurGBufferOut
 {
-  oVelocity = float2(0.0f);
-  if ( iObjectClip.w > 1e-4f && ( iIn._InstanceFlags & 34u ) == 2u )
-    oVelocity = 0.5f * (iIn._CurClip.xy / iIn._CurClip.w - iObjectClip.xy / iObjectClip.w);
-  return BuildGBuffer(iIn, iFrontFace);
+  GBufferOut _Base;
+  float2     _Velocity : SV_Target4;
+};
+
+[shader("fragment")]
+BlurGBufferOut FSBlur( BlurVaryings iIn, bool iFrontFace : SV_IsFrontFace )
+{
+  BlurGBufferOut o;
+  o._Base = BuildGBuffer(iIn._Base, iFrontFace);
+  o._Velocity = float2(0.0f);
+  if ( iIn._ObjectClip.w > 1e-4f && ( iIn._Base._InstanceFlags & 34u ) == 2u )
+    o._Velocity = 0.5f * (iIn._Base._CurClip.xy / iIn._Base._CurClip.w - iIn._ObjectClip.xy / iIn._ObjectClip.w);
+  return o;
 }
