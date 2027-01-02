@@ -2208,6 +2208,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   const bool rasterSun = _EffectivePreset == Preset::Low && _Graphics._Shadows;
   const char * rayPath = !_RtSceneReady ? "off" :
     ( !_Graphics._Compute && _NativeRt && _RtAccel.HasHwTlas() ? "hardware" : "compute" );
+  const bool halfResShadows = _EffectivePreset == Preset::Medium && _RtSceneReady && _Graphics._Shadows;
   RTRT::Render::DeferredCameraData cam;
   if ( _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium )
   {
@@ -2226,6 +2227,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
               << " gi=" << _GiSamples << " shadows=" << ( rasterSun ? "raster" : ( _RtSceneReady && _Graphics._Shadows ? "rt" : "off" ) )
               << " reflections=" << ( _GiSamples && _Graphics._Reflections )
               << " denoise=" << ( _GiSamples && _Graphics._Denoise )
+              << " halfResRtShadows=" << halfResShadows
               << " burstStride=" << cam._AdditiveBurstStride << " clipDecals=" << cam._ClipDecalBounds << std::endl;
   }
   cam._FastFXAA = _EffectivePreset != Preset::Ultra;
@@ -2291,6 +2293,7 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   hybrid._DisableReflections = !_Graphics._Reflections;
   hybrid._NearFirstGBuffer = _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium;
   hybrid._RasterSunShadows = rasterSun;
+  hybrid._HalfResRtShadows = halfResShadows;
   hybrid._InvalidateSunCache = _InvalidateSunCache || resetGiHistory;
   if ( rasterSun )
     _InvalidateSunCache = false;

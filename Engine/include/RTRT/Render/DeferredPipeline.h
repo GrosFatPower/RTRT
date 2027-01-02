@@ -71,7 +71,8 @@ struct DeferredHybridSettings
   bool            _DisableReflections    = false;
   bool            _RasterSunShadows      = false;
   bool            _InvalidateSunCache    = false;
-  bool            _NearFirstGBuffer     = false;
+  bool            _NearFirstGBuffer      = false;
+  bool            _HalfResRtShadows     = false;
 };
 
 // ----------------------------------------------------------------------------

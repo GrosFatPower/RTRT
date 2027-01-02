@@ -22,7 +22,7 @@ struct HybridShadowParamsGpu
   uint              _SamplerIdx;
   uint              _LightCount;
   uint              _FrameIndex;
-  uint              _Pad0;
+  uint              _HalfRes;
 
   float3            _CameraPos;
   float             _Pad1;
@@ -47,17 +47,15 @@ struct HybridShadowPush
 [[vk::push_constant]]
 HybridShadowPush gPush;
 
-void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iPixel )
+float RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iPixel )
 {
-  uint pixelIdx = iPixel.y * iP._Width + iPixel.x;
   SamplerState samp = GetBindlessSampler(iP._SamplerIdx);
   float2 uv = (float2(iPixel) + 0.5f) / float2(iP._Width, iP._Height);
 
   float depth = GetBindlessTexture(iP._DepthTexIdx).SampleLevel(samp, uv, 0.0f).r;
   if ( ( depth >= 0.99999f ) || ( iP._LightCount == 0u ) )
   {
-    iP._ShadowOut[pixelIdx] = 1.0f;
-    return;
+    return 1.0f;
   }
 
   float3 N = normalize(GetBindlessTexture(iP._NormalRoughTexIdx).SampleLevel(samp, uv, 0.0f).xyz);
@@ -71,8 +69,7 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
 
   if ( dot(N, L) <= 0.0f )
   {
-    iP._ShadowOut[pixelIdx] = 0.0f;
-    return;
+    return 0.0f;
   }
 
   // Scale ray bias with camera distance so float32 depth reconstruction at 50-300m never self-shadows
@@ -81,8 +78,7 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
   float rayTMin    = max(1e-3f, viewDist * 5e-4f);
   if ( maxT <= rayTMin )
   {
-    iP._ShadowOut[pixelIdx] = 1.0f;
-    return;
+    return 1.0f;
   }
 
   Ray shadowRay;
@@ -93,7 +89,7 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
 
   // Mask 0x01u hits opaque casters (0xFFu) while letting light pass through glass/transparent surfaces (0x02u)
   bool occluded = iTracer.TraceAnyHit(shadowRay, 0x01u);
-  iP._ShadowOut[pixelIdx] = occluded ? 0.0f : 1.0f;
+  return occluded ? 0.0f : 1.0f;
 }
 
 [shader("compute")]
@@ -101,7 +97,8 @@ void RunShadowRay<T : IRayTracer>( T iTracer, HybridShadowParamsGpu iP, uint2 iP
 void CSMain( uint3 iTid : SV_DispatchThreadID )
 {
   HybridShadowParamsGpu p = gPush._Params[0];
-  if ( ( iTid.x >= p._Width ) || ( iTid.y >= p._Height ) )
+  uint2 pixel = iTid.xy << p._HalfRes;
+  if ( ( pixel.x >= p._Width ) || ( pixel.y >= p._Height ) )
     return;
 
 #if USE_HW_RAY_QUERY
@@ -111,5 +108,19 @@ void CSMain( uint3 iTid : SV_DispatchThreadID )
   ComputeBvhTracer tracer = ComputeBvhTracer(bvhPtr[0], p._Vertices, p._Indices);
 #endif
 
-  RunShadowRay(tracer, p, iTid.xy);
+  // Keep the full-size mask layout for lighting, including odd-sized targets.
+  float visibility = RunShadowRay(tracer, p, pixel);
+  uint idx = pixel.y * p._Width + pixel.x;
+  p._ShadowOut[idx] = visibility;
+  if ( p._HalfRes != 0u )
+  {
+    if ( pixel.x + 1u < p._Width )
+      p._ShadowOut[idx + 1u] = visibility;
+    if ( pixel.y + 1u < p._Height )
+    {
+      p._ShadowOut[idx + p._Width] = visibility;
+      if ( pixel.x + 1u < p._Width )
+        p._ShadowOut[idx + p._Width + 1u] = visibility;
+    }
+  }
 }

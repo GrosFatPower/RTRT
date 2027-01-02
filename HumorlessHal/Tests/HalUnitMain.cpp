@@ -971,16 +971,23 @@ bool TestEnemyVisualLod()
   bool reused = false;
   for ( int i = 0; i < 4; ++i )
   {
-    update(0.08f, true);
+    update(0.115f, true);
     reused |= world.GetLastAnimLodStats()._SkippedGpuSkinCount > 0u;
   }
   ok &= Check(reused && anim->_Time != before && anim->_LastEvalPeriod == 4u, "Reuse poses without stopping animation time");
   ok &= Check(enemy->_VisualLevel == 2u, "Remain in far hysteresis band");
-  update(0.10f, true);
+  update(0.13f, true);
   ok &= Check(enemy->_VisualLevel == 1u && anim->_LastEvalPeriod == 2u, "Intermediate pose rate");
-  update(0.25f, true);
+  update(0.28f, true);
+  ok &= Check(enemy->_VisualLevel == 1u, "Keep intermediate detail inside the near hysteresis band");
+  update(0.32f, true);
   ok &= Check(enemy->_VisualLevel == 0u && anim->_LastEvalPeriod == 1u, "Near detail restored");
-  update(0.05f, true);
+  update(0.25f, true);
+  ok &= Check(enemy->_VisualLevel == 1u, "Enter intermediate detail below 25.2 percent");
+  update(0.11f, true);
+  ok &= Check(enemy->_VisualLevel == 1u, "Retain intermediate detail above the far entry threshold");
+  update(0.10f, true);
+  ok &= Check(enemy->_VisualLevel == 2u, "Enter far detail below 10.35 percent");
   update(0.05f, false);
   for ( const auto & group : groups->Data() )
     ok &= Check(group._ActiveLevel == 0u, "Quality preset restores the original mesh");

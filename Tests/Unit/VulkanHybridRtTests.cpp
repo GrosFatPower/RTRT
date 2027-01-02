@@ -201,6 +201,46 @@ bool TestVulkanHybridRtDeferredShadowsAndDenoise()
     return false;
   }
 
+  // Odd dimensions exercise the final partial row, column and workgroup.
+  constexpr uint32_t width = 67u;
+  constexpr uint32_t height = 65u;
+  for ( auto backend : { Render::RayTraceBackend::Auto, Render::RayTraceBackend::ComputeBvh } )
+  {
+    Render::DeferredHybridSettings sun;
+    sun._RtBackend = backend;
+    sun._EnableRtShadows = true;
+    sun._EnableDenoiser = false;
+    std::vector<uint8_t> full, reduced;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, width, height, full, &accel, &sun) )
+      return false;
+    sun._HalfResRtShadows = true;
+    if ( !deferred.RenderToCpuImage(gpuScene, cam, width, height, reduced, &accel, &sun) )
+      return false;
+
+    for ( uint32_t y = 0u; y < height; y += 2u )
+    {
+      for ( uint32_t x = 0u; x < width; x += 2u )
+      {
+        const size_t idx = ( y * width + x ) * 4u;
+        for ( size_t c = 0u; c < 3u; ++c )
+        {
+          if ( full[idx + c] != reduced[idx + c] )
+          {
+            std::cerr << "Unit test failed: RT shadow sample changed at " << x << ", " << y << std::endl;
+            return false;
+          }
+        }
+      }
+    }
+    const size_t shadow = ( 33u * width + 33u ) * 4u;
+    const size_t lit = ( 49u * width + 17u ) * 4u;
+    if ( reduced[shadow] + 30 >= reduced[lit] )
+    {
+      std::cerr << "Unit test failed: reduced RT shadow contrast" << std::endl;
+      return false;
+    }
+  }
+
   deferred.Shutdown();
   accel.Shutdown();
   gpuScene.Shutdown();

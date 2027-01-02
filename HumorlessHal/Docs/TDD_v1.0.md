@@ -542,9 +542,45 @@ Low improved by 11.2% at p99 and cleared 16.67 ms in both minutes. Medium p99 fe
 | Slowest 1% by frame time, G-buffer | 4.03 | 5.68 |
 | Slowest 1% by frame time, RT shadows | 2.15 | 3.04 |
 
-The worst 1% of billboard and decal pass times fell by 42% and 17% respectively. The slowest frames now skew toward crowded views. The two samples contain different frames, so the G-buffer and shadow numbers do not establish a regression. Next, measure visible enemy triangles and shadow rays in those views. Compare tighter enemy LOD thresholds and reduced Medium sun shadow cost independently. Keep Medium as the M4 default pending 900-second runs of both presets.
+The worst 1% of billboard and decal pass times fell by 42% and 17% respectively. The slowest frames now skew toward crowded views. The two samples contain different frames, so the G-buffer and shadow numbers do not establish a regression. M6.1b.8 compares tighter enemy LOD thresholds and reduced Medium sun sampling independently.
 
 **Verification.** All 19 Hal unit tests and four targeted deferred, hybrid RT and offline shader tests passed. Eight fixed-step Medium captures with clipping alone were byte-identical to their unclipped counterparts. The combined frustum test passed the new near-plane, camera-inside, serialization, particle compaction and preset restoration checks, then failed the existing exact skinned hardware shadow assertion on Metal (228 vs 228). Rebuilding the original test and affected rendering sources from `780e230` reproduced the same failure. A five-second M4 Ultra smoke test logged full bursts, original decal bounds, hardware RT shadows, two GI samples, reflections and denoising with AA explicitly off. Windows Ultra still needs a Vulkan hardware check.
+
+#### M6.1b.8 G-buffer geometry and RT sun shadows
+
+**Enemy detail.** Low and Medium use the M6.1b.6 projected hitbox size and 10% hysteresis with earlier transitions. The following settings supersede the M6.1b.6 table. The simplifier targets a fraction of each eligible original mesh. The existing per-archetype exclusions protect small layered parts. Pose intervals remain tied to the selected level, so more enemies also receive staggered pose updates.
+
+| Detail | Enter as apparent size shrinks | Leave as size grows | Triangle target | Minimum pose interval |
+|---|---:|---:|---:|---:|
+| Near | Default | — | 100% | 1 frame |
+| Middle | Below 25.2% | At least 30.8% | 32% | 2 frames |
+| Far | Below 10.35% | At least 12.65% | 12% | 4 frames |
+
+**Sun visibility.** Medium alone enables `_HalfResRtShadows`. At native 1080p the shadow shader evaluates 960×540 sample locations, up to 518,400 rays instead of 2,073,600 before early exits. It uses the upper-left receiver of each 2×2 block and writes its visibility to all valid pixels in the full-size mask. Both hardware RT and compute BVH use the same path. The G-buffer, lighting and output remain native. Low keeps cached raster sun shadows. High and Ultra retain original meshes and full-resolution RT shadows. Rebuild the offline shader pack with the executable because the reduced dispatch requires the updated shader.
+
+**Visual tradeoffs.** Distant silhouettes can simplify earlier and poses can update less often. Medium can show stepped shadow edges or transfer a neighboring surface's shadow across a thin silhouette. Check motion and transitions during playtesting. The matched captures retained the Zealot's layered clothing and emissive core.
+
+**Isolated checks.** Separate fixed-step replays of 845 frames used eight matching camera poses. Mean visible scene triangles before depth rejection fell from 299,528 to 249,581 (16.7%) and peak triangles from 842,209 to 675,022 (19.9%). With full-resolution shadows, the geometry change took mean G-buffer time from 1.98 to 1.83 ms. Holding the new geometry constant and reducing sun sampling lowered mean shadow time from 1.34 to 0.48 ms. G-buffer time varied back to 1.98 ms in that run. These diagnostic builds included capture overhead.
+
+**Shipping benchmark.** Repeat the two M6.1b.7 commands on the 24 GB M4 MacBook Air with the arm64 Metal Release build, offline shaders, 200 live enemies, native 1920×1080, AA and VSync off. Low ran first, then Medium. Each ran for 120 measured seconds without capture hooks. The M6.1b.7 results came from a previous session on this machine. Each configuration has one run and no temperature or clock controls. See the [benchmark data](../../BenchmarkResults/HumorlessHal_M6.1b.8_M4.json).
+
+| Preset | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Minute 1 p99 ms | Minute 2 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Low M6.1b.7 | 12,596 | 104.96 | 9.42 | 11.55 | 12.55 | 12.08 | 12.94 |
+| Low M6.1b.8 | 13,202 | 110.02 | 8.98 | 10.77 | 11.63 | 11.26 | 11.91 |
+| Medium M6.1b.7 | 10,495 | 87.46 | 11.45 | 14.49 | 16.16 | 15.25 | 17.36 |
+| Medium M6.1b.8 | 11,938 | 99.48 | 9.99 | 12.07 | 13.35 | 12.66 | 13.94 |
+
+| Mean GPU time (ms) | G-buffer | Skinning | RT shadows | Lighting |
+|---|---:|---:|---:|---:|
+| Low M6.1b.7 | 2.56 | 0.43 | — | 2.77 |
+| Low M6.1b.8 | 2.27 | 0.37 | — | 2.72 |
+| Medium M6.1b.7 | 2.57 | 0.42 | 1.73 | 2.64 |
+| Medium M6.1b.8 | 2.37 | 0.37 | 0.62 | 2.64 |
+
+Both presets cleared 16.67 ms p99 overall and in each minute. Low p99 improved by 7.3% and Medium by 17.4%. Each minute ended with 200 live enemies and cumulative kills of 308 then 447. Keep Medium as the M4 default. Repeat both presets for 900 seconds to assess sustained performance and inspect any minutes above budget before closing qualification.
+
+**Verification.** All 19 Hal unit tests and six targeted rendering tests passed. The new tests cover both directions of enemy LOD hysteresis and compare representative shadow samples against full resolution on a 67×65 target with automatic and compute BVH selection. Both Metal and SPIR-V packs compiled all 62 entries. An M4 Ultra smoke test retained hardware RT shadows at full resolution, two GI samples, reflections and denoising with AA explicitly off. All eight fixed-step M4 Ultra PNGs matched the previous executable and shader pack byte for byte. Windows Vulkan Ultra still requires hardware validation.
 
 **Verification**
 

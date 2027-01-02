@@ -135,7 +135,7 @@ void HalEnemySystem::UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::
     {
       if ( _VisualMeshes.contains(mesh.ToU64()) )
         continue;
-      auto chain = RTRT::Assets::MeshSimplifier::GenerateLodChain(ioAssets, mesh, { 0.45f, 0.18f });
+      auto chain = RTRT::Assets::MeshSimplifier::GenerateLodChain(ioAssets, mesh, { 0.32f, 0.12f });
       if ( chain.size() == 3u )
         _VisualMeshes.emplace(mesh.ToU64(), std::move(chain));
     }
@@ -162,9 +162,9 @@ void HalEnemySystem::UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::
     {
       const float distance = glm::length(tr->_LocalPos - iViewerPos);
       const float size = focal * std::max(enemy._HalfHeight, enemy._Radius) / std::max(distance, 0.01f);
-      if ( size < 0.20f * ( enemy._VisualLevel > 0u ? 1.1f : 0.9f ) )
+      if ( size < 0.28f * ( enemy._VisualLevel > 0u ? 1.1f : 0.9f ) )
         level = 1u;
-      if ( size < 0.08f * ( enemy._VisualLevel > 1u ? 1.1f : 0.9f ) )
+      if ( size < 0.115f * ( enemy._VisualLevel > 1u ? 1.1f : 0.9f ) )
         level = 2u;
     }
     if ( level == enemy._VisualLevel )

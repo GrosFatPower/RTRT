@@ -1,0 +1,230 @@
+{
+  "milestone": "M6.1b.8",
+  "baseline": "eb158a7",
+  "previous_results": "HumorlessHal_M6.1b.7_M4.json (afterLow and afterMedium, earlier session)",
+  "platform": "MacBook Air M4, 24 GB, arm64 Metal, Release shipping, offline shaders",
+  "command": "./bin/HumorlessHal --preset <low|medium> --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120",
+  "target_p99_ms": 16.67,
+  "units": "Frame percentiles and maxima in ms. Minute seconds and kills are cumulative. Pass means use recorded samples only.",
+  "order": [
+    "Ultra smoke",
+    "fixed-step captures",
+    "Low",
+    "Medium",
+    "Ultra comparison"
+  ],
+  "shipping": {
+    "Low": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0 halfResRtShadows=0 burstStride=4 clipDecals=1",
+      "overall": {
+        "enemies": 200,
+        "frames": 13202,
+        "p50": 8.97504,
+        "p95": 10.7711,
+        "p99": 11.6252,
+        "avg_fps": 110.02
+      },
+      "minutes": [
+        {
+          "seconds": 60.0003,
+          "alive": 200,
+          "kills": 308,
+          "frames": 6767,
+          "p50": 8.75783,
+          "p95": 10.5563,
+          "p99": 11.2631,
+          "max": 18.9302
+        },
+        {
+          "seconds": 120.001,
+          "alive": 200,
+          "kills": 447,
+          "frames": 6435,
+          "p50": 9.25075,
+          "p95": 10.9509,
+          "p99": 11.9081,
+          "max": 14.3473
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.34166,
+          "frames": 12448
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.27104,
+          "frames": 13202
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.7222,
+          "frames": 13202
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.195904,
+          "frames": 13169
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0195147,
+          "frames": 1932
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.539373,
+          "frames": 13202
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.373026,
+          "frames": 13202
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0479043,
+          "frames": 13202
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.171217,
+          "frames": 13202
+        },
+        "Sun_Dynamic": {
+          "mean_ms": 0.711723,
+          "frames": 13202
+        },
+        "Sun_Static": {
+          "mean_ms": 0.000694655,
+          "frames": 20
+        }
+      }
+    },
+    "Medium": {
+      "settings": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 halfResRtShadows=1 burstStride=2 clipDecals=1",
+      "overall": {
+        "enemies": 200,
+        "frames": 11938,
+        "p50": 9.98708,
+        "p95": 12.07,
+        "p99": 13.3497,
+        "avg_fps": 99.48
+      },
+      "minutes": [
+        {
+          "seconds": 60.0106,
+          "alive": 200,
+          "kills": 308,
+          "frames": 6191,
+          "p50": 9.43754,
+          "p95": 11.8059,
+          "p99": 12.6638,
+          "max": 15.9331
+        },
+        {
+          "seconds": 120.009,
+          "alive": 200,
+          "kills": 447,
+          "frames": 5747,
+          "p50": 10.3477,
+          "p95": 12.3915,
+          "p99": 13.9411,
+          "max": 21.752
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.39024,
+          "frames": 11279
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.37063,
+          "frames": 11938
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.63956,
+          "frames": 11938
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.2394,
+          "frames": 11906
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0137686,
+          "frames": 1753
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.570019,
+          "frames": 11938
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.373472,
+          "frames": 11938
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 0.617184,
+          "frames": 11938
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0461336,
+          "frames": 11938
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.17969,
+          "frames": 11938
+        }
+      }
+    }
+  },
+  "replay_notes": "Separate 845-frame fixed-step replays. Counts include all visible scene instances before depth rejection. GPU means cover 813 measured intervals and include capture overhead. Full-resolution shadow override in the geometry-only replay. No capture hooks or overrides in shipping timings.",
+  "fixed_step": {
+    "previousMedium": {
+      "mean_visible_triangles": 299527.69,
+      "peak_visible_triangles": 842209,
+      "gpu_mean_ms": {
+        "Deferred_GBuffer": 1.97993,
+        "GpuSkinning": 0.290442,
+        "HybridRT_Shadows": 1.37588
+      }
+    },
+    "geometryOnlyMedium": {
+      "mean_visible_triangles": 249581.05,
+      "peak_visible_triangles": 675022,
+      "gpu_mean_ms": {
+        "Deferred_GBuffer": 1.828,
+        "GpuSkinning": 0.263188,
+        "HybridRT_Shadows": 1.34404
+      }
+    },
+    "optimizedMedium": {
+      "mean_visible_triangles": 249581.05,
+      "peak_visible_triangles": 675022,
+      "gpu_mean_ms": {
+        "Deferred_GBuffer": 1.98034,
+        "GpuSkinning": 0.270594,
+        "HybridRT_Shadows": 0.482835
+      }
+    },
+    "optimizedLow": {
+      "mean_visible_triangles": 249581.05,
+      "peak_visible_triangles": 675022,
+      "gpu_mean_ms": {
+        "Deferred_GBuffer": 1.83516,
+        "GpuSkinning": 0.26711
+      }
+    }
+  },
+  "capture_frames": [
+    100,
+    550,
+    575,
+    615,
+    750,
+    782,
+    798,
+    841
+  ],
+  "ultra_identical_png_frames": [
+    100,
+    550,
+    575,
+    615,
+    750,
+    782,
+    798,
+    841
+  ]
+}

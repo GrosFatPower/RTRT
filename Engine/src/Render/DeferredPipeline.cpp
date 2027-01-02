@@ -116,7 +116,7 @@ struct alignas(16) HybridShadowParamsGpu
   uint32_t _SamplerIdx        = 0u;
   uint32_t _LightCount        = 0u;
   uint32_t _FrameIndex        = 0u;
-  uint32_t _Pad0              = 0u;
+  uint32_t _HalfRes           = 0u;
 
   float    _CameraPos[3]      = { 0.0f, 0.0f, 3.0f };
   float    _Pad1              = 0.0f;
@@ -1269,6 +1269,7 @@ void DeferredPipeline::RecordFrame(
       sp._SamplerIdx        = pointSamplerIdx;
       sp._LightCount        = addr._LightCount;
       sp._FrameIndex        = iHybrid->_FrameIndex;
+      sp._HalfRes           = iHybrid->_HalfResRtShadows ? 1u : 0u;
       sp._CameraPos[0]      = iCamera._CameraPos.x;
       sp._CameraPos[1]      = iCamera._CameraPos.y;
       sp._CameraPos[2]      = iCamera._CameraPos.z;
@@ -1282,6 +1283,8 @@ void DeferredPipeline::RecordFrame(
       ParamsAddrPush push { _Device->GetBufferDeviceAddress(shadowParamsBuf) };
       const Gpu::PipelineHandle pipe = useHw ? _RtShadowHwPipe : _RtShadowComputePipe;
 
+      const uint32_t shadowGx = sp._HalfRes ? ( gx + 1u ) / 2u : gx;
+      const uint32_t shadowGy = sp._HalfRes ? ( gy + 1u ) / 2u : gy;
       ioGraph.AddComputePass(
         "HybridRT_Shadows",
         {
@@ -1289,11 +1292,11 @@ void DeferredPipeline::RecordFrame(
           Gpu::PassResourceAccess::ReadTexture(rtNormalRough, Gpu::ResourceState::ShaderRead),
           Gpu::PassResourceAccess::WriteBuffer(_ShadowRawBuffer, Gpu::ResourceState::StorageReadWrite)
         },
-        [pipe, push, gx, gy]( Gpu::CommandList & ioCmd ) {
+        [pipe, push, shadowGx, shadowGy]( Gpu::CommandList & ioCmd ) {
           ioCmd.BindPipeline(pipe);
           ioCmd.BindBindlessSet(pipe, 0u);
           ioCmd.PushConstants(pipe, &push, sizeof(push));
-          ioCmd.Dispatch(gx, gy, 1u);
+          ioCmd.Dispatch(shadowGx, shadowGy, 1u);
         });
 
       hybridFlags |= 1u;
