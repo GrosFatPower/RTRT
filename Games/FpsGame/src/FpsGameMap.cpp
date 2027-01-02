@@ -644,6 +644,126 @@ protected:
       {
         if ( !ParseFloat(tokens[1], s._AerialPerspectiveMaxKm) ) return Error("invalid aerial_perspective_max_km");
       }
+      else if ( IsEqual(key, "night_enabled") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._NightEnabled) ) return Error("invalid night_enabled");
+      }
+      else if ( IsEqual(key, "moon_light_enabled") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._MoonLightEnabled) ) return Error("invalid moon_light_enabled");
+      }
+      else if ( IsEqual(key, "star_intensity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._StarIntensity) ) return Error("invalid star_intensity");
+      }
+      else if ( IsEqual(key, "star_twinkle_speed") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._StarTwinkleSpeed) ) return Error("invalid star_twinkle_speed");
+      }
+      else if ( IsEqual(key, "milky_way_intensity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MilkyWayIntensity) ) return Error("invalid milky_way_intensity");
+      }
+      else if ( IsEqual(key, "moon_phase") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MoonPhase) ) return Error("invalid moon_phase");
+      }
+      else if ( IsEqual(key, "moon_angular_radius") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MoonAngularRadiusDeg) ) return Error("invalid moon_angular_radius");
+      }
+      else if ( IsEqual(key, "moon_light_intensity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._MoonLightIntensity) ) return Error("invalid moon_light_intensity");
+      }
+      else if ( IsEqual(key, "moon_tint") )
+      {
+        if ( !ParseVec3(tokens, s._MoonTint) ) return Error("invalid moon_tint");
+      }
+      else if ( IsEqual(key, "clouds_enabled") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._CloudsEnabled) ) return Error("invalid clouds_enabled");
+      }
+      else if ( IsEqual(key, "cloud_coverage") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudCoverage) ) return Error("invalid cloud_coverage");
+      }
+      else if ( IsEqual(key, "cloud_density") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudDensity) ) return Error("invalid cloud_density");
+      }
+      else if ( IsEqual(key, "cloud_altitude_km") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudAltitudeKm) ) return Error("invalid cloud_altitude_km");
+      }
+      else if ( IsEqual(key, "cloud_scale") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudScale) ) return Error("invalid cloud_scale");
+      }
+      else if ( IsEqual(key, "cloud_wind_speed") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudWindSpeed) ) return Error("invalid cloud_wind_speed");
+      }
+      else if ( IsEqual(key, "cloud_wind_direction") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudWindDirectionDeg) ) return Error("invalid cloud_wind_direction");
+      }
+      else if ( IsEqual(key, "cirrus_coverage") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CirrusCoverage) ) return Error("invalid cirrus_coverage");
+      }
+      else if ( IsEqual(key, "cloud_shadow_strength") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._CloudShadowStrength) ) return Error("invalid cloud_shadow_strength");
+      }
+      else if ( IsEqual(key, "fog_enabled") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._FogEnabled) ) return Error("invalid fog_enabled");
+      }
+      else if ( IsEqual(key, "fog_density") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogDensity) ) return Error("invalid fog_density");
+      }
+      else if ( IsEqual(key, "fog_height_falloff") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogHeightFalloff) ) return Error("invalid fog_height_falloff");
+      }
+      else if ( IsEqual(key, "fog_base_height") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogBaseHeight) ) return Error("invalid fog_base_height");
+      }
+      else if ( IsEqual(key, "fog_start_distance") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogStartDistance) ) return Error("invalid fog_start_distance");
+      }
+      else if ( IsEqual(key, "fog_max_opacity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogMaxOpacity) ) return Error("invalid fog_max_opacity");
+      }
+      else if ( IsEqual(key, "fog_tint") )
+      {
+        if ( !ParseVec3(tokens, s._FogTint) ) return Error("invalid fog_tint");
+      }
+      else if ( IsEqual(key, "fog_sun_inscattering") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._FogSunInscattering) ) return Error("invalid fog_sun_inscattering");
+      }
+      else if ( IsEqual(key, "sun_shafts_enabled") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseBool(tokens[1], s._SunShaftsEnabled) ) return Error("invalid sun_shafts_enabled");
+      }
+      else if ( IsEqual(key, "sun_shaft_intensity") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunShaftIntensity) ) return Error("invalid sun_shaft_intensity");
+      }
+      else if ( IsEqual(key, "sun_shaft_decay") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunShaftDecay) ) return Error("invalid sun_shaft_decay");
+      }
+      else if ( IsEqual(key, "sun_shaft_density") && ( 2 == static_cast<int>(tokens.size()) ) )
+      {
+        if ( !ParseFloat(tokens[1], s._SunShaftDensity) ) return Error("invalid sun_shaft_density");
+      }
       else
         return Error("invalid sky_atmosphere field");
     }
@@ -1950,6 +2070,36 @@ bool FpsGameMapLoader::Save( const std::string & iFilename, const FpsGameMap & i
     file << "  sky_luminance_factor " << s._SkyLuminanceFactor << "\n";
     file << "  aerial_perspective_scale " << s._AerialPerspectiveScale << "\n";
     file << "  aerial_perspective_max_km " << s._AerialPerspectiveMaxKm << "\n";
+    file << "  night_enabled " << ( s._NightEnabled ? "true" : "false" ) << "\n";
+    file << "  moon_light_enabled " << ( s._MoonLightEnabled ? "true" : "false" ) << "\n";
+    file << "  star_intensity " << s._StarIntensity << "\n";
+    file << "  star_twinkle_speed " << s._StarTwinkleSpeed << "\n";
+    file << "  milky_way_intensity " << s._MilkyWayIntensity << "\n";
+    file << "  moon_phase " << s._MoonPhase << "\n";
+    file << "  moon_angular_radius " << s._MoonAngularRadiusDeg << "\n";
+    file << "  moon_light_intensity " << s._MoonLightIntensity << "\n";
+    WriteVec3(file, "moon_tint", s._MoonTint);
+    file << "  clouds_enabled " << ( s._CloudsEnabled ? "true" : "false" ) << "\n";
+    file << "  cloud_coverage " << s._CloudCoverage << "\n";
+    file << "  cloud_density " << s._CloudDensity << "\n";
+    file << "  cloud_altitude_km " << s._CloudAltitudeKm << "\n";
+    file << "  cloud_scale " << s._CloudScale << "\n";
+    file << "  cloud_wind_speed " << s._CloudWindSpeed << "\n";
+    file << "  cloud_wind_direction " << s._CloudWindDirectionDeg << "\n";
+    file << "  cirrus_coverage " << s._CirrusCoverage << "\n";
+    file << "  cloud_shadow_strength " << s._CloudShadowStrength << "\n";
+    file << "  fog_enabled " << ( s._FogEnabled ? "true" : "false" ) << "\n";
+    file << "  fog_density " << s._FogDensity << "\n";
+    file << "  fog_height_falloff " << s._FogHeightFalloff << "\n";
+    file << "  fog_base_height " << s._FogBaseHeight << "\n";
+    file << "  fog_start_distance " << s._FogStartDistance << "\n";
+    file << "  fog_max_opacity " << s._FogMaxOpacity << "\n";
+    WriteVec3(file, "fog_tint", s._FogTint);
+    file << "  fog_sun_inscattering " << s._FogSunInscattering << "\n";
+    file << "  sun_shafts_enabled " << ( s._SunShaftsEnabled ? "true" : "false" ) << "\n";
+    file << "  sun_shaft_intensity " << s._SunShaftIntensity << "\n";
+    file << "  sun_shaft_decay " << s._SunShaftDecay << "\n";
+    file << "  sun_shaft_density " << s._SunShaftDensity << "\n";
     file << "}\n\n";
   }
 

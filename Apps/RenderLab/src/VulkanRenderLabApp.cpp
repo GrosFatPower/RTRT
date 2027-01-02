@@ -1236,6 +1236,7 @@ void VulkanRenderLabApp::EnsureSoftwareRasterizerSynced( uint32_t iRenderW, uint
   if ( _SoftSceneDirty )
   {
     syncLightsToSoftScene();
+    _SoftRasterizer->Notify(DirtyState::RenderSettings);
     _SoftSceneDirty = false;
   }
 }
@@ -1789,7 +1790,23 @@ void VulkanRenderLabApp::OnUpdate( Framework::AppContext & ioContext, float iDel
   }
 
   if ( AdvanceTimeOfDay(_BgState._SkyAtmosphere, iDeltaTime) )
+  {
     _PathTracer.ResetAccumulation();
+    _OidnTriggeredAtCap = false;
+    _SoftSceneDirty     = true;
+  }
+  if ( _ActivePipeline != ActivePipeline::PathTracer )
+  {
+    const float prevSkyTime = _BgState._SkyAtmosphere._SkyTimeSeconds;
+    AdvanceSkyAnimation(_BgState._SkyAtmosphere, iDeltaTime);
+    if ( ( _ActivePipeline == ActivePipeline::SoftwareRasterizer )
+      && ( _BgState._SkyAtmosphere._SkyTimeSeconds != prevSkyTime )
+      && _SoftRasterizer )
+    {
+      _SoftSettings._SkyAtmosphere._SkyTimeSeconds = _BgState._SkyAtmosphere._SkyTimeSeconds;
+      _SoftRasterizer->Notify(DirtyState::RenderSettings);
+    }
+  }
 
   ProcessCameraInput(ioContext, iDeltaTime);
 

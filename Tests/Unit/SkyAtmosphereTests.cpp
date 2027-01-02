@@ -667,6 +667,35 @@ bool TestSkyAtmosphereSoftwareRasterizer()
     return false;
   }
 
+  // Moonlit Night preset: sky must stay dark (no inverted star boxes / double gamma)
+  // and directly sampling the moon direction must return a bright visible disk.
+  ApplySkyAtmospherePreset(settings._SkyAtmosphere, SkyAtmospherePreset::MoonlitNight);
+  settings._SkyAtmosphere._Mode = SkyMode::Atmosphere;
+  raster.Notify(DirtyState::RenderSettings);
+  if ( ( 0 != raster.Update() ) || ( 0 != raster.RenderToTexture() ) )
+  {
+    raster.Done();
+    return false;
+  }
+
+  double nightR = 0.0, nightB = 0.0;
+  avgTopRowRB(nightR, nightB);
+  if ( ( nightB >= 0.08 ) || ( nightB >= noonB * 0.2 ) )
+  {
+    std::cerr << "TestSkyAtmosphereSoftwareRasterizer: expected dark Moonlit Night sky, got R=" << nightR << " B=" << nightB << " (noonB=" << noonB << ")\n";
+    raster.Done();
+    return false;
+  }
+
+  const Vec3 moonDir = ComputeMoonDirection(settings._SkyAtmosphere);
+  const Vec3 moonCol = EvaluateCpuAnalyticalSky(settings._SkyAtmosphere, moonDir, true);
+  if ( ( moonDir.y <= 0.1f ) || ( glm::length(moonCol) <= 0.3f ) )
+  {
+    std::cerr << "TestSkyAtmosphereSoftwareRasterizer: expected bright visible moon disk at Moonlit Night\n";
+    raster.Done();
+    return false;
+  }
+
   raster.Done();
   return true;
 }

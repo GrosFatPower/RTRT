@@ -3151,7 +3151,11 @@ int FpsGameApp::OnInitVulkan( Framework::AppContext & ioContext )
 
 void FpsGameApp::OnUpdateVulkan( Framework::AppContext & ioContext, float iDeltaTime )
 {
-  AdvanceTimeOfDay(_Settings._SkyAtmosphere, iDeltaTime);
+  if ( FpsPhotoModeState::Inactive == _PhotoModeState )
+  {
+    AdvanceTimeOfDay(_Settings._SkyAtmosphere, iDeltaTime);
+    AdvanceSkyAnimation(_Settings._SkyAtmosphere, iDeltaTime);
+  }
   UpdateCPUTime();
   ResetCpuTimings();
 

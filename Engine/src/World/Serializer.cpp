@@ -408,7 +408,37 @@ Json SerializeEntityList( const std::vector<Core::EntityHandle> & iEntities,
         { "multiScatteringFactor",  s._MultiScatteringFactor        },
         { "skyLuminanceFactor",     s._SkyLuminanceFactor           },
         { "aerialPerspectiveScale", s._AerialPerspectiveScale       },
-        { "aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm       }
+        { "aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm       },
+        { "nightEnabled",           s._NightEnabled                 },
+        { "moonLightEnabled",       s._MoonLightEnabled             },
+        { "starIntensity",          s._StarIntensity                },
+        { "starTwinkleSpeed",       s._StarTwinkleSpeed             },
+        { "milkyWayIntensity",      s._MilkyWayIntensity            },
+        { "moonPhase",              s._MoonPhase                    },
+        { "moonAngularRadiusDeg",   s._MoonAngularRadiusDeg         },
+        { "moonLightIntensity",     s._MoonLightIntensity           },
+        { "moonTint",               Vec3ToJson(s._MoonTint)         },
+        { "cloudsEnabled",          s._CloudsEnabled                },
+        { "cloudCoverage",          s._CloudCoverage                },
+        { "cloudDensity",           s._CloudDensity                 },
+        { "cloudAltitudeKm",        s._CloudAltitudeKm              },
+        { "cloudScale",             s._CloudScale                   },
+        { "cloudWindSpeed",         s._CloudWindSpeed               },
+        { "cloudWindDirectionDeg",  s._CloudWindDirectionDeg        },
+        { "cirrusCoverage",         s._CirrusCoverage               },
+        { "cloudShadowStrength",    s._CloudShadowStrength          },
+        { "fogEnabled",             s._FogEnabled                   },
+        { "fogDensity",             s._FogDensity                   },
+        { "fogHeightFalloff",       s._FogHeightFalloff             },
+        { "fogBaseHeight",          s._FogBaseHeight                },
+        { "fogStartDistance",       s._FogStartDistance             },
+        { "fogMaxOpacity",          s._FogMaxOpacity                },
+        { "fogTint",                Vec3ToJson(s._FogTint)          },
+        { "fogSunInscattering",     s._FogSunInscattering           },
+        { "sunShaftsEnabled",       s._SunShaftsEnabled             },
+        { "sunShaftIntensity",      s._SunShaftIntensity            },
+        { "sunShaftDecay",          s._SunShaftDecay                },
+        { "sunShaftDensity",        s._SunShaftDensity              }
       };
     }
 
@@ -851,6 +881,36 @@ Core::EntityHandle DeserializeEntities( const Json & iRoot,
       s._SkyLuminanceFactor     = sj.value("skyLuminanceFactor", s._SkyLuminanceFactor);
       s._AerialPerspectiveScale = sj.value("aerialPerspectiveScale", s._AerialPerspectiveScale);
       s._AerialPerspectiveMaxKm = sj.value("aerialPerspectiveMaxKm", s._AerialPerspectiveMaxKm);
+      s._NightEnabled           = sj.value("nightEnabled", s._NightEnabled);
+      s._MoonLightEnabled       = sj.value("moonLightEnabled", s._MoonLightEnabled);
+      s._StarIntensity          = sj.value("starIntensity", s._StarIntensity);
+      s._StarTwinkleSpeed       = sj.value("starTwinkleSpeed", s._StarTwinkleSpeed);
+      s._MilkyWayIntensity      = sj.value("milkyWayIntensity", s._MilkyWayIntensity);
+      s._MoonPhase              = sj.value("moonPhase", s._MoonPhase);
+      s._MoonAngularRadiusDeg   = sj.value("moonAngularRadiusDeg", s._MoonAngularRadiusDeg);
+      s._MoonLightIntensity     = sj.value("moonLightIntensity", s._MoonLightIntensity);
+      s._MoonTint               = JsonToVec3(sj.value("moonTint", Json{}), s._MoonTint);
+      s._CloudsEnabled          = sj.value("cloudsEnabled", s._CloudsEnabled);
+      s._CloudCoverage          = sj.value("cloudCoverage", s._CloudCoverage);
+      s._CloudDensity           = sj.value("cloudDensity", s._CloudDensity);
+      s._CloudAltitudeKm        = sj.value("cloudAltitudeKm", s._CloudAltitudeKm);
+      s._CloudScale             = sj.value("cloudScale", s._CloudScale);
+      s._CloudWindSpeed         = sj.value("cloudWindSpeed", s._CloudWindSpeed);
+      s._CloudWindDirectionDeg  = sj.value("cloudWindDirectionDeg", s._CloudWindDirectionDeg);
+      s._CirrusCoverage         = sj.value("cirrusCoverage", s._CirrusCoverage);
+      s._CloudShadowStrength    = sj.value("cloudShadowStrength", s._CloudShadowStrength);
+      s._FogEnabled             = sj.value("fogEnabled", s._FogEnabled);
+      s._FogDensity             = sj.value("fogDensity", s._FogDensity);
+      s._FogHeightFalloff       = sj.value("fogHeightFalloff", s._FogHeightFalloff);
+      s._FogBaseHeight          = sj.value("fogBaseHeight", s._FogBaseHeight);
+      s._FogStartDistance       = sj.value("fogStartDistance", s._FogStartDistance);
+      s._FogMaxOpacity          = sj.value("fogMaxOpacity", s._FogMaxOpacity);
+      s._FogTint                = JsonToVec3(sj.value("fogTint", Json{}), s._FogTint);
+      s._FogSunInscattering     = sj.value("fogSunInscattering", s._FogSunInscattering);
+      s._SunShaftsEnabled       = sj.value("sunShaftsEnabled", s._SunShaftsEnabled);
+      s._SunShaftIntensity      = sj.value("sunShaftIntensity", s._SunShaftIntensity);
+      s._SunShaftDecay          = sj.value("sunShaftDecay", s._SunShaftDecay);
+      s._SunShaftDensity        = sj.value("sunShaftDensity", s._SunShaftDensity);
       ioWorld.AddSkyAtmosphere(entity, sky);
     }
 

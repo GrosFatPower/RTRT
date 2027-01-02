@@ -362,12 +362,12 @@ float3 EvaluateStarLayer( float3 iD, float iScale, float iThresh, float iTime, f
   if ( h.z <= iThresh )
     return float3(0.0f);
 
-  float3 starPos = float3(0.2f) + frac(h * float3(13.7f, 29.3f, 47.1f)) * 0.6f;
+  float3 starPos = float3(0.25f) + frac(h * float3(13.7f, 29.3f, 47.1f)) * 0.5f;
   float  dist    = length(local - starPos);
-  float  spot    = smoothstep(0.24f, 0.0f, dist);
-  spot *= spot;
-  if ( spot <= 1e-4f )
+  if ( dist >= 0.14f )
     return float3(0.0f);
+  float  spot    = 1.0f - smoothstep(0.0f, 0.14f, dist);
+  spot = spot * spot * spot;
 
   float mag = pow(saturate((h.z - iThresh) / max(1.0f - iThresh, 1e-4f)), 2.5f);
   float3 tint = lerp(float3(1.0f, 0.76f, 0.55f), float3(0.72f, 0.84f, 1.0f), h.x);
@@ -396,8 +396,8 @@ public float3 EvaluateNightSky( SkyAtmosphereGpuParams iP, float3 iDir, float iH
 
   if ( ( nightVis > 1e-3f ) && ( iP._StarIntensity > 1e-4f ) && !insideMoon )
   {
-    float3 brightStars = EvaluateStarLayer(iDir, 75.0f, 0.84f, iP._SkyTimeSeconds, iP._StarTwinkleSpeed) * 0.45f;
-    float3 faintStars  = EvaluateStarLayer(iDir, 165.0f, 0.78f, iP._SkyTimeSeconds, iP._StarTwinkleSpeed * 0.7f) * 0.16f;
+    float3 brightStars = EvaluateStarLayer(iDir, 180.0f, 0.86f, iP._SkyTimeSeconds, iP._StarTwinkleSpeed) * 0.85f;
+    float3 faintStars  = EvaluateStarLayer(iDir, 340.0f, 0.82f, iP._SkyTimeSeconds, iP._StarTwinkleSpeed * 0.7f) * 0.30f;
     nightCol += (brightStars + faintStars) * (iP._StarIntensity * nightVis);
   }
 
@@ -411,7 +411,7 @@ public float3 EvaluateNightSky( SkyAtmosphereGpuParams iP, float3 iDir, float iH
       float n2   = SkyValueNoise3D(iDir * 11.0f + float3(4.2f, 0.5f, 3.8f));
       float rift = SkyValueNoise3D(iDir * 6.5f + float3(-2.4f, 1.9f, 5.1f));
       float mw   = band * (0.45f * n1 + 0.55f * n2) * smoothstep(0.28f, 0.68f, rift + 0.25f);
-      nightCol += float3(0.055f, 0.072f, 0.115f) * (mw * iP._MilkyWayIntensity * nightVis);
+      nightCol += float3(0.012f, 0.016f, 0.028f) * (mw * iP._MilkyWayIntensity * nightVis);
     }
   }
 
@@ -432,7 +432,7 @@ public float3 EvaluateNightSky( SkyAtmosphereGpuParams iP, float3 iDir, float iH
     float  ndotl      = smoothstep(-0.06f, 0.12f, dot(nLocal, lLocal));
     float  earthshine = 0.025f;
     float  maria      = lerp(0.68f, 1.05f, SkyFbm2D_2(diskUv * 2.6f + float2(4.2f, 1.7f)));
-    float  limbAa     = smoothstep(1.0f, 0.92f, sqrt(diskR2));
+    float  limbAa     = 1.0f - smoothstep(0.92f, 1.0f, sqrt(diskR2));
 
     nightCol += iP._MoonTint * maria * (earthshine + ndotl * max(iP._MoonLightIntensity, 0.1f) * 2.8f) * limbAa;
   }
@@ -472,7 +472,7 @@ public void EvaluateCloudLayers(
   float3 moonTrans  = SampleTransmittanceLut(iP, domR, max(iP._MoonDir.y, 0.02f));
   float  moonPhaseF = 0.15f + 0.85f * sin(clamp(iP._MoonPhase, 0.0f, 1.0f) * kSkyPi);
   float3 sunCol     = iP._SunTint * sunTrans * (iP._SunIlluminance * 0.22f * smoothstep(-0.04f, 0.05f, iP._SunDir.y));
-  float3 moonCol    = iP._MoonTint * moonTrans * (iP._MoonLightIntensity * 0.32f * moonPhaseF * smoothstep(-0.02f, 0.08f, iP._MoonDir.y) * (1.0f - sunWeight));
+  float3 moonCol    = iP._MoonTint * moonTrans * (iP._MoonLightIntensity * 0.055f * moonPhaseF * smoothstep(-0.02f, 0.08f, iP._MoonDir.y) * (1.0f - sunWeight));
   float3 lightCol   = sunCol + moonCol;
 
   float3 ambientSky = float3(0.02f, 0.03f, 0.05f);

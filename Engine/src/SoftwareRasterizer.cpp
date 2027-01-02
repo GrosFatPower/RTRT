@@ -1300,16 +1300,7 @@ Vec4 SoftwareRasterizer::SampleEnvMap(const Vec3& iDir)
 {
   if ( _Settings._SkyAtmosphere.IsAtmosphereActive() )
   {
-    Vec3 sky = EvaluateCpuAnalyticalSky(_Settings._SkyAtmosphere, iDir, true);
-    if ( _Settings._ToneMapping )
-    {
-      sky *= std::max(_Settings._Exposure, 0.01f);
-      sky = sky / ( Vec3(1.f) + sky );
-      const float invGamma = 1.f / std::max(_Settings._Gamma, 1.f);
-      sky = Vec3(std::pow(std::max(sky.x, 0.f), invGamma),
-                 std::pow(std::max(sky.y, 0.f), invGamma),
-                 std::pow(std::max(sky.z, 0.f), invGamma));
-    }
+    const Vec3 sky = EvaluateCpuAnalyticalSky(_Settings._SkyAtmosphere, iDir, true);
     return Vec4(glm::clamp(sky, 0.f, 1.f), 1.f);
   }
 

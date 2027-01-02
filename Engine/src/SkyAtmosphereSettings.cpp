@@ -109,15 +109,15 @@ Vec3 EvaluateCpuStarLayer( const Vec3 & iDir, float iScale, float iThresh, float
     return Vec3(0.0f);
 
   const Vec3 starPos(
-    0.2f + ( h.x * 13.7f - std::floor(h.x * 13.7f) ) * 0.6f,
-    0.2f + ( h.y * 29.3f - std::floor(h.y * 29.3f) ) * 0.6f,
-    0.2f + ( h.z * 47.1f - std::floor(h.z * 47.1f) ) * 0.6f);
+    0.25f + ( h.x * 13.7f - std::floor(h.x * 13.7f) ) * 0.5f,
+    0.25f + ( h.y * 29.3f - std::floor(h.y * 29.3f) ) * 0.5f,
+    0.25f + ( h.z * 47.1f - std::floor(h.z * 47.1f) ) * 0.5f);
 
   const float dist = glm::length(local - starPos);
-  float spot = CpuSmoothstep(0.24f, 0.0f, dist);
-  spot *= spot;
-  if ( spot <= 1e-4f )
+  if ( dist >= 0.14f )
     return Vec3(0.0f);
+  float spot = 1.0f - CpuSmoothstep(0.0f, 0.14f, dist);
+  spot = spot * spot * spot;
 
   const float mag = std::pow(std::clamp(( h.z - iThresh ) / std::max(1.0f - iThresh, 1e-4f), 0.0f, 1.0f), 2.5f);
   const Vec3  tint = glm::mix(Vec3(1.0f, 0.76f, 0.55f), Vec3(0.72f, 0.84f, 1.0f), h.x);
@@ -457,7 +457,7 @@ Vec3 EvaluateCpuHorizonHazeColor( const SkyAtmosphereSettings & iSettings )
 
   const Vec3 noonHorizon   = glm::mix(Vec3(0.55f, 0.72f, 0.92f), rayNorm * 0.95f + Vec3(0.25f), 0.5f);
   const Vec3 sunsetHorizon = Vec3(0.95f, 0.42f, 0.16f);
-  const Vec3 nightHorizon  = Vec3(0.012f, 0.018f, 0.032f);
+  const Vec3 nightHorizon  = Vec3(0.0020f, 0.0035f, 0.0075f);
 
   const Vec3 dayHorizon = glm::mix(noonHorizon, sunsetHorizon, sunsetF * 0.75f);
   const float lumScale  = std::max(iSettings._SkyLuminanceFactor, 0.0f) * ( iSettings._SunIlluminance / 20.0f );
@@ -480,7 +480,7 @@ Vec3 EvaluateCpuAnalyticalSky(
   const Vec3  rayNorm = iSettings._RayleighScattering / maxR;
 
   const Vec3 zenithDay    = rayNorm * Vec3(0.32f, 0.42f, 0.68f) * ( 1.0f - 0.35f * sunsetF );
-  const Vec3 zenithNight  = Vec3(0.005f, 0.008f, 0.018f);
+  const Vec3 zenithNight  = Vec3(0.0007f, 0.0013f, 0.0035f);
   const Vec3 zenithColor  = glm::mix(zenithNight, zenithDay, dayF) * lumScale;
   const Vec3 horizonColor = EvaluateCpuHorizonHazeColor(iSettings);
 
@@ -488,7 +488,7 @@ Vec3 EvaluateCpuAnalyticalSky(
   {
     // Ground hemisphere bounce
     const float groundT = std::clamp(-dir.y * 4.0f, 0.0f, 1.0f);
-    const Vec3  groundCol = iSettings._GroundAlbedo * ( horizonColor * 0.55f + Vec3(0.01f) );
+    const Vec3  groundCol = iSettings._GroundAlbedo * ( horizonColor * 0.55f + Vec3(0.0008f) );
     return glm::mix(horizonColor, groundCol, groundT);
   }
 
@@ -520,9 +520,9 @@ Vec3 EvaluateCpuAnalyticalSky(
   }
 
   // Night Sky (procedural stars, subtle Milky Way band, phased Moon disk)
+  const Vec3 moonDir = ( iSettings._NightEnabled || iSettings._CloudsEnabled ) ? ComputeMoonDirection(iSettings) : Vec3(0.0f, -1.0f, 0.0f);
   if ( iSettings._NightEnabled )
   {
-    const Vec3  moonDir       = ComputeMoonDirection(iSettings);
     const float nightVis      = 1.0f - CpuSmoothstep(-0.14f, 0.04f, sunDir.y);
     const float horizonExt    = CpuSmoothstep(0.0f, 0.22f, dir.y);
     const float moonAngRad    = std::clamp(iSettings._MoonAngularRadiusDeg, 0.05f, 10.0f) * kDeg2Rad;
@@ -532,8 +532,8 @@ Vec3 EvaluateCpuAnalyticalSky(
 
     if ( ( nightVis > 1e-3f ) && ( iSettings._StarIntensity > 1e-4f ) && !insideMoon )
     {
-      const Vec3 brightStars = EvaluateCpuStarLayer(dir, 75.0f, 0.84f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed) * 0.45f;
-      const Vec3 faintStars  = EvaluateCpuStarLayer(dir, 155.0f, 0.78f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed * 0.7f) * 0.16f;
+      const Vec3 brightStars = EvaluateCpuStarLayer(dir, 180.0f, 0.86f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed) * 0.85f;
+      const Vec3 faintStars  = EvaluateCpuStarLayer(dir, 340.0f, 0.82f, iSettings._SkyTimeSeconds, iSettings._StarTwinkleSpeed * 0.7f) * 0.30f;
       sky += ( brightStars + faintStars ) * ( iSettings._StarIntensity * nightVis * horizonExt * skyLumFactor );
     }
 
@@ -544,7 +544,7 @@ Vec3 EvaluateCpuAnalyticalSky(
       if ( band > 0.02f )
       {
         const float noise = CpuFbm2D_2(dir.x * 5.5f + dir.z * 3.1f, dir.y * 5.5f - dir.x * 2.7f);
-        sky += Vec3(0.055f, 0.072f, 0.115f) * ( band * noise * iSettings._MilkyWayIntensity * nightVis * horizonExt * skyLumFactor );
+        sky += Vec3(0.010f, 0.014f, 0.024f) * ( band * noise * iSettings._MilkyWayIntensity * nightVis * horizonExt * skyLumFactor );
       }
     }
 
@@ -557,17 +557,20 @@ Vec3 EvaluateCpuAnalyticalSky(
       const float sinRad  = std::sqrt(std::max(1.0f - cosMoonRadius * cosMoonRadius, 1e-6f));
       const Vec2  diskUv  = Vec2(glm::dot(dir, moonRight), glm::dot(dir, moonUp)) / sinRad;
       const float diskR2  = glm::dot(diskUv, diskUv);
-      const float zSphere = std::sqrt(std::max(1.0f - diskR2, 0.0f));
-      const Vec3  nLocal  = glm::normalize(Vec3(diskUv.x, diskUv.y, zSphere));
+      if ( diskR2 < 1.0f )
+      {
+        const float zSphere = std::sqrt(std::max(1.0f - diskR2, 0.0f));
+        const Vec3  nLocal  = glm::normalize(Vec3(diskUv.x, diskUv.y, zSphere));
 
-      const float phaseAngle = ( std::clamp(iSettings._MoonPhase, 0.0f, 1.0f) * 2.0f - 1.0f ) * kPi;
-      const Vec3  lLocal     = glm::normalize(Vec3(std::sin(phaseAngle), 0.12f * std::sin(phaseAngle), std::cos(phaseAngle)));
-      const float ndotl      = CpuSmoothstep(-0.06f, 0.12f, glm::dot(nLocal, lLocal));
-      const float earthshine = 0.025f;
-      const float maria      = glm::mix(0.68f, 1.05f, CpuFbm2D_2(diskUv.x * 2.6f + 4.2f, diskUv.y * 2.6f + 1.7f));
-      const float limbAa     = CpuSmoothstep(1.0f, 0.92f, std::sqrt(diskR2));
+        const float phaseAngle = ( std::clamp(iSettings._MoonPhase, 0.0f, 1.0f) * 2.0f - 1.0f ) * kPi;
+        const Vec3  lLocal     = glm::normalize(Vec3(std::sin(phaseAngle), 0.12f * std::sin(phaseAngle), std::cos(phaseAngle)));
+        const float ndotl      = CpuSmoothstep(-0.06f, 0.12f, glm::dot(nLocal, lLocal));
+        const float earthshine = 0.025f;
+        const float maria      = glm::mix(0.68f, 1.05f, CpuFbm2D_2(diskUv.x * 2.6f + 4.2f, diskUv.y * 2.6f + 1.7f));
+        const float limbAa     = 1.0f - CpuSmoothstep(0.92f, 1.0f, std::sqrt(diskR2));
 
-      sky += iSettings._MoonTint * ( maria * ( earthshine + ndotl * std::max(iSettings._MoonLightIntensity, 0.1f) * 2.8f ) * limbAa * horizonExt * skyLumFactor );
+        sky += iSettings._MoonTint * ( maria * ( earthshine + ndotl * std::max(iSettings._MoonLightIntensity, 0.1f) * 2.8f ) * limbAa * horizonExt * skyLumFactor );
+      }
     }
   }
 
@@ -582,11 +585,15 @@ Vec3 EvaluateCpuAnalyticalSky(
     const Vec2  windOff      = Vec2(std::cos(windRad), std::sin(windRad)) * ( iSettings._SkyTimeSeconds * iSettings._CloudWindSpeed );
     const float skyLumFactor = std::max(iSettings._SkyLuminanceFactor, 0.0f);
 
-    const Light domLight = BuildAtmosphereSunLight(iSettings, 0.0f);
-    const Vec3  domDir   = ( glm::length(domLight._Pos) > 1e-5f ) ? glm::normalize(domLight._Pos) : sunDir;
-    const Vec3  lightCol = domLight._Emission * ( domLight._Intensity * 0.9f );
+    const float sunWeight  = CpuSmoothstep(-0.035f, 0.01f, sunDir.y);
+    const Vec3  domDir     = ( sunWeight >= 0.5f ) ? sunDir : moonDir;
+    const float moonAbove  = CpuSmoothstep(-0.02f, 0.08f, moonDir.y);
+    const float moonPhaseF = 0.15f + 0.85f * std::sin(std::clamp(iSettings._MoonPhase, 0.0f, 1.0f) * kPi);
+    const Vec3  sunCol     = iSettings._SunTint * sunTrans * ( std::max(iSettings._SunIlluminance, 0.0f) * 0.22f * sunWeight );
+    const Vec3  moonCol    = iSettings._MoonTint * ( std::max(iSettings._MoonLightIntensity, 0.0f) * 0.035f * moonPhaseF * moonAbove * ( 1.0f - sunWeight ) );
+    const Vec3  lightCol   = sunCol + moonCol;
     const Vec3  ambientSky = glm::mix(horizonColor, zenithColor, 0.55f) * 0.85f;
-    const float hgPhase  = glm::mix(CornetteShanksPhase(glm::dot(dir, domDir), 0.68f), 0.25f, 0.35f);
+    const float hgPhase    = glm::mix(CornetteShanksPhase(glm::dot(dir, domDir), 0.68f), 0.25f, 0.35f);
 
     Vec3  cloudScat(0.0f);
     float cloudTrans = 1.0f;

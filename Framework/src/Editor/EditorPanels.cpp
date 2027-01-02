@@ -287,6 +287,9 @@ bool EditorPanels::DrawSkyAtmosphereControls( SkyAtmosphereSettings & ioSky )
   if ( ImGui::Button("Hazy/Dusty") )   { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::HazyDusty);   changed = true; }
   ImGui::SameLine();
   if ( ImGui::Button("Mars") )         { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::Mars);        changed = true; }
+  if ( ImGui::Button("Moonlit Night") ) { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::MoonlitNight); changed = true; }
+  ImGui::SameLine();
+  if ( ImGui::Button("Misty Dawn") )    { ApplySkyAtmospherePreset(ioSky, SkyAtmospherePreset::MistyDawn);    changed = true; }
 
   ImGui::Separator();
   if ( ImGui::Checkbox("Drive Sun Directional Light", &ioSky._DriveSunLight) )
@@ -328,6 +331,86 @@ bool EditorPanels::DrawSkyAtmosphereControls( SkyAtmosphereSettings & ioSky )
     changed = true;
   if ( ImGui::SliderFloat("Aerial Perspective", &ioSky._AerialPerspectiveScale, 0.0f, 4.0f, "%.2f") )
     changed = true;
+
+  if ( ImGui::TreeNode("Night Sky & Moon") )
+  {
+    if ( ImGui::Checkbox("Enable Night Sky", &ioSky._NightEnabled) )
+      changed = true;
+    if ( ImGui::Checkbox("Moon Directional Light", &ioSky._MoonLightEnabled) )
+      changed = true;
+    if ( ImGui::SliderFloat("Star Intensity", &ioSky._StarIntensity, 0.0f, 4.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Star Twinkle Speed", &ioSky._StarTwinkleSpeed, 0.0f, 6.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Milky Way Intensity", &ioSky._MilkyWayIntensity, 0.0f, 2.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Moon Phase", &ioSky._MoonPhase, 0.0f, 1.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Moon Angular Radius", &ioSky._MoonAngularRadiusDeg, 0.1f, 5.0f, "%.2f deg") )
+      changed = true;
+    if ( ImGui::SliderFloat("Moon Light Intensity", &ioSky._MoonLightIntensity, 0.0f, 5.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::ColorEdit3("Moon Tint", &ioSky._MoonTint.x) )
+      changed = true;
+    ImGui::TreePop();
+  }
+
+  if ( ImGui::TreeNode("Procedural Clouds") )
+  {
+    if ( ImGui::Checkbox("Enable Clouds", &ioSky._CloudsEnabled) )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Coverage", &ioSky._CloudCoverage, 0.0f, 1.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Density", &ioSky._CloudDensity, 0.0f, 3.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Altitude (km)", &ioSky._CloudAltitudeKm, 0.4f, 10.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Scale", &ioSky._CloudScale, 0.02f, 0.6f, "%.3f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Wind Speed", &ioSky._CloudWindSpeed, 0.0f, 0.5f, "%.3f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Wind Direction", &ioSky._CloudWindDirectionDeg, 0.0f, 360.0f, "%.1f deg") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cirrus Coverage", &ioSky._CirrusCoverage, 0.0f, 1.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Cloud Shadow Strength", &ioSky._CloudShadowStrength, 0.0f, 1.0f, "%.2f") )
+      changed = true;
+    ImGui::TreePop();
+  }
+
+  if ( ImGui::TreeNode("Exponential Height Fog") )
+  {
+    if ( ImGui::Checkbox("Enable Height Fog", &ioSky._FogEnabled) )
+      changed = true;
+    if ( ImGui::SliderFloat("Fog Density", &ioSky._FogDensity, 0.0f, 0.15f, "%.4f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Height Falloff", &ioSky._FogHeightFalloff, 0.001f, 1.0f, "%.3f") )
+      changed = true;
+    if ( ImGui::DragFloat("Base Height", &ioSky._FogBaseHeight, 0.5f, -500.0f, 500.0f, "%.1f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Start Distance", &ioSky._FogStartDistance, 0.0f, 200.0f, "%.1f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Max Opacity", &ioSky._FogMaxOpacity, 0.0f, 1.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::ColorEdit3("Fog Tint", &ioSky._FogTint.x) )
+      changed = true;
+    if ( ImGui::SliderFloat("Sun/Moon Inscattering", &ioSky._FogSunInscattering, 0.0f, 2.0f, "%.2f") )
+      changed = true;
+    ImGui::TreePop();
+  }
+
+  if ( ImGui::TreeNode("Screen-Space Sun Shafts (Deferred)") )
+  {
+    if ( ImGui::Checkbox("Enable Sun Shafts", &ioSky._SunShaftsEnabled) )
+      changed = true;
+    if ( ImGui::SliderFloat("Shaft Intensity", &ioSky._SunShaftIntensity, 0.0f, 2.0f, "%.2f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Shaft Decay", &ioSky._SunShaftDecay, 0.70f, 0.99f, "%.3f") )
+      changed = true;
+    if ( ImGui::SliderFloat("Shaft Density", &ioSky._SunShaftDensity, 0.1f, 2.0f, "%.2f") )
+      changed = true;
+    ImGui::TreePop();
+  }
 
   if ( ImGui::TreeNode("Advanced Atmosphere Parameters") )
   {
