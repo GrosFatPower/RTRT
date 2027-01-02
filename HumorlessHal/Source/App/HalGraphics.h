@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <string>
 
+namespace RTRT { struct SkyAtmosphereSettings; }
+
 namespace Hal
 {
 
@@ -43,6 +45,7 @@ struct GraphicsOptions
 bool ParseResolution( const std::string & iText, Resolution & oSize );
 bool ParseGraphicsOption( const std::string & iKey, const std::string & iValue, GraphicsOptions & ioOptions );
 Preset ResolvePreset( Preset iPreset, bool iMetal, bool iAutoRt );
+RTRT::SkyAtmosphereSettings ResolveSky( RTRT::SkyAtmosphereSettings iSky, Preset iPreset );
 AntiAliasing ResolveAA( AntiAliasing iAA, Preset iPreset, bool iMetal, bool iDlss );
 Resolution RenderSize( const GraphicsSettings & iSettings, Resolution iOutput, bool iMetal );
 std::filesystem::path GraphicsPath();

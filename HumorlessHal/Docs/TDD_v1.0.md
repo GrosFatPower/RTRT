@@ -586,6 +586,64 @@ Both presets cleared 16.67 ms p99 overall and in each minute. Low p99 improved b
 
 **Verification.** All 19 Hal unit tests and six targeted rendering tests passed. The new tests cover both directions of enemy LOD hysteresis and compare representative shadow samples against full resolution on a 67×65 target with automatic and compute BVH selection. Both Metal and SPIR-V packs compiled all 62 entries. An M4 Ultra smoke test retained hardware RT shadows at full resolution, two GI samples, reflections and denoising with AA explicitly off. All eight fixed-step M4 Ultra PNGs matched the previous executable and shader pack byte for byte. Windows Vulkan Ultra still requires hardware validation.
 
+#### M6.1b.9 Sky quality and animation
+
+**Quality limits.** `Hal::ResolveSky` uses the effective game preset after Auto selection and hardware fallback. “Scene” preserves the authored value, including disabled effects.
+
+| Preset | Cloud layers | Cloud ground shadows | Sun or moon shafts | Height fog | Night |
+|---|---|---|---|---|---|
+| Low | Off | Off | Off | Scene | Scene without Milky Way |
+| Medium | Scene | Off | Off | Scene | Scene |
+| High | Scene | Scene | Off | Scene | Scene |
+| Ultra | Scene | Scene | Scene | Scene | Scene |
+
+Keep physical scattering, aerial perspective, sun direction, moonlight and the existing raster or RT caster shadows independent of these limits. Disabling night globally also prevents the directional light from switching to the moon. Preserve authored fog for encounter visibility. Crucible has no height fog. Test fog-heavy maps separately.
+
+**Clock and rendering.** During gameplay and play-in-editor, `OnUpdate` calls `AdvanceSkyAnimation` once per frame for the first active sky component used by the renderer. Pausing or leaving play stops the clock. Only wind and star twinkle advance. The game never calls `AdvanceTimeOfDay`, even when the map specifies a nonzero cycle speed. Direct angles or the authored hour continue to determine the sun and moon positions.
+
+The renderer applies limits to a copy before passing the same settings to `RecordUpdate` and `BuildAtmosphereSunLight`. Switching presets restores authored values. Editor authoring previews the uncapped sky. `HAL_SKY` logs the resolved settings alongside graphics diagnostics. Zero cloud shadow strength bypasses the projected noise calculation. Reducing shaft intensity alone retains the 24-tap composite unless it reaches the skip threshold.
+
+**Shipping results.** Repeat the [M6.1b.7 commands](#m61b7-particle-overdraw-and-decal-coverage) on the M4 MacBook Air with the 65-entry Phase 7 offline shader pack. The arm64 Metal Release build ran Crucible at native 1920×1080 with VSync and AA off. Low ran first, then Medium. Each sustained 200 live enemies for 120 measured seconds and recorded 308 kills after one minute and 447 after two.
+
+| Preset | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Minute 1 p99 ms | Minute 2 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Low | 12,611 | 105.09 | 9.38 | 11.67 | 12.64 | 11.80 | 12.98 |
+| Medium | 10,861 | 90.50 | 11.15 | 13.52 | 14.93 | 14.18 | 16.17 |
+
+Both presets cleared 16.67 ms p99 overall and in each minute. Medium had only 0.50 ms of headroom in minute two. It retained moving clouds and recorded nine sky-light bakes. Low recorded none after warmup. Neither tier dispatched shaft passes. Keep Medium as the M4 default pending 900-second qualification. See the [complete results](../../BenchmarkResults/HumorlessHal_M6.1b.9_M4.json).
+
+**Checks.** All 20 Hal tests and five targeted rendering checks passed, covering sky LUTs, deferred and path-traced sky parity, software sky rendering, offline shader startup and deferred rendering. A Moonlit Night test advanced the sky clock with a nonzero cycle speed and verified unchanged time of day and sun and moon directions. Six-second M4 smoke tests confirmed projected cloud shadows were enabled on High and Ultra. Only Ultra rendered shafts. It also retained full-resolution hardware RT shadows, two GI samples, reflections and denoising with AA explicitly off. Windows Vulkan Ultra still requires hardware validation.
+
+##### Phase 7 prototype and isolated costs
+
+At revision `5f3a54b`, all tiers inherited the same sky settings and the sky clock was stationary. The prototype measurements below informed M6.1b.9. The one-minute runs and two-minute implementation checks cover different portions of the fight.
+
+**Real-time measurements.** M4 MacBook Air, arm64 Metal shipping Release with a fresh 65-entry offline pack, native 1920×1080, VSync and AA off. Run the M6.1b.7 combat commands with `--stress-seconds 60`. All runs maintained 200 live enemies. The prototype also enabled the animation clock, so these comparisons include the cost of animation and periodic environment refreshes.
+
+| Preset | Frames | Avg FPS | p50 ms | p95 ms | p99 ms | Lighting ms | Shafts ms across all frames |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Stock Low | 5,807 | 96.77 | 10.15 | 13.32 | 14.04 | 3.82 | 0.60 |
+| Prototype Low | 6,496 | 108.26 | 8.98 | 11.48 | 12.37 | 3.07 | 0.00 |
+| Stock Medium | 5,516 | 91.91 | 10.64 | 14.33 | 15.26 | 3.42 | 0.55 |
+| Prototype Medium | 5,869 | 97.80 | 10.01 | 12.78 | 13.78 | 3.15 | 0.00 |
+
+Each run recorded 308 kills. The animated Medium prototype retained both cloud layers, refreshed sky lighting four times and improved p99 by 1.49 ms. One run per configuration and uncontrolled clocks and temperatures limit precision. High and Ultra were excluded from the prototype comparison.
+
+**Isolated costs.** A separate Medium build ran 1,080 fixed steps at 60 Hz per variant, with 1,048 measured intervals. All eleven replays matched enemy counts and kills at nine checkpoints. The camera followed the combat sequence. Lighting includes sky pixels, surface shading and fog. Differences in that pass estimate incremental costs. The aerial perspective LUT runs separately even with height fog off.
+
+| Change | Mean GPU cost in this replay |
+|---|---:|
+| Height fog at default density 0.012 over clear daylight | +0.46 ms |
+| Cumulus alone over clear daylight | +0.23 ms |
+| Both cloud layers over clear daylight, no ground shadows | +0.23 to +0.32 ms across two pairs |
+| Projected ground shadows over both layers | +0.24 ms |
+| Shafts, half-resolution mask and full-resolution composite | 0.70 ms averaged over all frames, 1.25 ms when active |
+| Stars and Milky Way together over moon-only lighting | +0.07 ms |
+
+At night the replay used Moonlit Night with clouds and shafts off, retaining moonlight throughout. Mean lighting was 2.97 ms with the moon, 2.99 ms with stars and 3.04 ms with the Milky Way added. Clear and cloudy daytime repeats varied by about 0.05 ms, so the individual night differences are inconclusive. The measured sky coverage is specific to this fight. Avoid adding isolated costs to predict frame percentiles.
+
+`GPU_PASS mean_ms` divides by all measured intervals. In stock Medium, shafts ran on 2,461 of 5,516 frames (45%). The two passes together averaged 0.55 ms overall and 1.22 ms when active. At default wind speed 0.04, the 0.5 wind-offset threshold triggers an environment refresh about every 12.5 seconds of animation. Check those frames and views facing the sun in longer runs. See the [benchmark data](../../BenchmarkResults/HumorlessHal_SkyV2_Phase7_M4.json).
+
 **Verification**
 
 - Launch packaged builds without a live shader compiler on Windows Vulkan and Apple Silicon Metal. Cover non-NVIDIA hardware, an M1/M2-class Mac and a hardware-accelerated RT Mac where available. Record untested devices explicitly.

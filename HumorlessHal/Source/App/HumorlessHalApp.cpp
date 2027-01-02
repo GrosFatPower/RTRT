@@ -1227,6 +1227,13 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     _Audio.Update(_LastDeltaTime);
   }
 
+  // Wind and twinkle use elapsed play time. Leave the authored sun and moon fixed.
+  if ( playActive && !_World.SkyAtmospheres().Empty() )
+  {
+    auto * sky = _World.GetSkyAtmosphere(_World.SkyAtmospheres().Handles()[0]);
+    RTRT::AdvanceSkyAnimation(sky->_Settings, _LastDeltaTime);
+  }
+
   UpdateEditorFreeCamera(ioContext, _LastDeltaTime);
 
   // Sync 1st-person view weapon silhouettes & drive animation LOD + GPU compute skinning
@@ -2218,7 +2225,8 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
     cam._ClipDecalBounds = true;
     cam._AdditiveBurstStride = _EffectivePreset == Preset::Low ? 4u : 2u;
   }
-  if ( resized || internal != _LastRenderSize || _RayPath != rayPath )
+  const bool reportGraphics = resized || internal != _LastRenderSize || _RayPath != rayPath;
+  if ( reportGraphics )
   {
     _PrevViewProjValid = false;
     _LastRenderSize = internal;
@@ -2268,9 +2276,18 @@ void HumorlessHalApp::OnRenderVulkan( RTRT::Framework::AppContext & ioContext, R
   RTRT::Render::SkyAtmosphere * activeSky = nullptr;
   if ( !_World.SkyAtmospheres().Empty() && _SkyAtmosphere.IsInitialized() )
   {
-    const auto & skySettings = _World.SkyAtmospheres().Data()[0]._Settings;
+    const bool authoring = _EditorMode && !_EditorWorkspace.History().IsPlaying();
+    const auto skySettings = ResolveSky(_World.SkyAtmospheres().Data()[0]._Settings, authoring ? Preset::Ultra : _EffectivePreset);
     if ( skySettings.IsAtmosphereActive() )
     {
+      if ( reportGraphics )
+      {
+        std::cout << "HAL_SKY clouds=" << skySettings._CloudsEnabled
+                  << " cloudShadowStrength=" << skySettings._CloudShadowStrength
+                  << " shafts=" << skySettings._SunShaftsEnabled << " fog=" << skySettings._FogEnabled
+                  << " night=" << skySettings._NightEnabled << " milkyWay=" << skySettings._MilkyWayIntensity
+                  << " hour=" << skySettings._TimeOfDayHours << std::endl;
+      }
       _SkyAtmosphere.RecordUpdate(ioGraph, skySettings, cam._InvViewProj, cam._CameraPos);
       activeSky = &_SkyAtmosphere;
       if ( skySettings._DriveSunLight )

@@ -1,4 +1,5 @@
 #include "App/HalGraphics.h"
+#include "SkyAtmosphereSettings.h"
 #include "Audio/HalAudioDirector.h"
 #include "Combat/HalCombatConfig.h"
 #include "Combat/HalDamageSystem.h"
@@ -77,6 +78,44 @@ void RunTest( const char * iName, bool ( *iFn )() )
     std::cout << "[FAIL] " << iName << std::endl;
     ++gFailed;
   }
+}
+
+bool TestSkyPresets()
+{
+  using namespace Hal;
+  RTRT::SkyAtmosphereSettings sky;
+  sky._Mode = RTRT::SkyMode::Atmosphere;
+  RTRT::ApplySkyAtmospherePreset(sky, RTRT::SkyAtmospherePreset::MoonlitNight);
+  sky._FogEnabled = true;
+  sky._CloudShadowStrength = 0.67f;
+  sky._SunShaftsEnabled = true;
+  sky._DayCycleSpeed = 2.0f;
+  const auto sun = RTRT::ComputeSunDirection(sky);
+  const auto moon = RTRT::ComputeMoonDirection(sky);
+  RTRT::AdvanceSkyAnimation(sky, 0.25f);
+  bool ok = Check(sky._SkyTimeSeconds == 0.25f && sky._TimeOfDayHours == 23.0f
+                  && RTRT::ComputeSunDirection(sky) == sun && RTRT::ComputeMoonDirection(sky) == moon,
+                  "Wind and twinkle advance without moving the sun or moon");
+
+  for ( auto preset : { Preset::Low, Preset::Medium, Preset::High, Preset::Ultra } )
+  {
+    const auto resolved = ResolveSky(sky, preset);
+    ok &= Check(resolved._CloudsEnabled == ( preset != Preset::Low )
+                && resolved._CloudShadowStrength == ( preset >= Preset::High ? 0.67f : 0.0f )
+                && resolved._SunShaftsEnabled == ( preset == Preset::Ultra ), "Sky effects follow the effective preset");
+    ok &= Check(resolved._NightEnabled && resolved._MoonLightEnabled && resolved._FogEnabled
+                && resolved._StarIntensity == sky._StarIntensity && resolved._SkyTimeSeconds == 0.25f
+                && resolved._MilkyWayIntensity == ( preset == Preset::Low ? 0.0f : 0.45f ),
+                "Preserve authored fog, moonlight and stars");
+  }
+  sky._CloudsEnabled = false;
+  sky._SunShaftsEnabled = false;
+  sky._NightEnabled = false;
+  sky._FogEnabled = false;
+  const auto ultra = ResolveSky(sky, ResolvePreset(Preset::Auto, false, true));
+  ok &= Check(!ultra._CloudsEnabled && !ultra._SunShaftsEnabled && !ultra._NightEnabled && !ultra._FogEnabled,
+              "Windows Auto Ultra respects disabled map effects");
+  return ok;
 }
 
 bool TestGraphicsSettings()
@@ -2057,6 +2096,7 @@ int main( int iArgc, char ** iArgv )
   }
 
   RunTest("unit_hal_graphics_settings", TestGraphicsSettings);
+  RunTest("unit_hal_sky_presets", TestSkyPresets);
   RunTest("unit_hal_config_and_world_pool_persistence", TestConfigAndWorldPoolPersistence);
   RunTest("unit_hal_omnidirectional_kiting_and_air_control", TestOmnidirectionalKitingAndAirControl);
   RunTest("unit_hal_stairs_ramps_crouch_and_rocket_jump", TestGymStairsRampsCrouchAndRocketJump);

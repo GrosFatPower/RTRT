@@ -1,0 +1,403 @@
+{
+  "milestone": "M6.1b.9",
+  "base": "5f3a54b",
+  "platform": "MacBook Air M4, arm64 Metal, shipping Release, 65-entry offline shader pack, Crucible",
+  "command": "./bin/HumorlessHal --preset <low|medium> --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 120",
+  "notes": "Order High and Ultra smoke tests (6 seconds each), then Low and Medium (120 seconds each). Wall frame percentiles and maxima in ms. Seconds and kills cumulative. GPU averages divide by all measured intervals. Pass frames count recorded samples. Sky settings are resolved at startup. Crucible uses fixed direct angles, 38 degrees elevation and 130 degrees azimuth.",
+  "smoke": {
+    "High": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=High aa=Off output=1920x1080 render=1920x1080 gi=1 shadows=rt reflections=1 denoise=1 halfResRtShadows=0 burstStride=1 clipDecals=0",
+      "sky": {
+        "clouds": 1,
+        "cloudShadowStrength": 0.55,
+        "shafts": 0,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0.35,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 212,
+        "p50": 27.7127,
+        "p95": 32.6926,
+        "p99": 33.1275,
+        "avg_fps": 35.27
+      },
+      "windows": [
+        {
+          "seconds": 6.01073,
+          "alive": 200,
+          "kills": 39,
+          "frames": 212,
+          "p50": 27.7127,
+          "p95": 32.6926,
+          "p99": 33.1275,
+          "max": 33.3509
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 0.0270523,
+          "frames": 212
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 1.91985,
+          "frames": 212
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.34581,
+          "frames": 212
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.108682,
+          "frames": 212
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0114125,
+          "frames": 38
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.547277,
+          "frames": 212
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.387645,
+          "frames": 212
+        },
+        "HybridRT_Denoise": {
+          "mean_ms": 2.51271,
+          "frames": 212
+        },
+        "HybridRT_Denoise_ATrous2": {
+          "mean_ms": 2.0252,
+          "frames": 212
+        },
+        "HybridRT_Denoise_ATrous4": {
+          "mean_ms": 2.04534,
+          "frames": 212
+        },
+        "HybridRT_Denoise_ATrous8": {
+          "mean_ms": 2.0381,
+          "frames": 212
+        },
+        "HybridRT_GiReflections": {
+          "mean_ms": 9.00733,
+          "frames": 212
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 1.11414,
+          "frames": 212
+        },
+        "HybridRT_Temporal": {
+          "mean_ms": 2.345,
+          "frames": 212
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0565464,
+          "frames": 212
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.176185,
+          "frames": 212
+        }
+      }
+    },
+    "Ultra": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Ultra aa=Off output=1920x1080 render=1920x1080 gi=2 shadows=rt reflections=1 denoise=1 halfResRtShadows=0 burstStride=1 clipDecals=0",
+      "sky": {
+        "clouds": 1,
+        "cloudShadowStrength": 0.55,
+        "shafts": 1,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0.35,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 164,
+        "p50": 35.3073,
+        "p95": 44.1005,
+        "p99": 45.292,
+        "avg_fps": 27.22
+      },
+      "windows": [
+        {
+          "seconds": 6.02608,
+          "alive": 200,
+          "kills": 39,
+          "frames": 164,
+          "p50": 35.3073,
+          "p95": 44.1005,
+          "p99": 45.292,
+          "max": 45.6512
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 0.0239903,
+          "frames": 164
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 1.90067,
+          "frames": 164
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 2.37706,
+          "frames": 164
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.111332,
+          "frames": 164
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0122668,
+          "frames": 29
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.557516,
+          "frames": 164
+        },
+        "Deferred_SunShaftsComposite": {
+          "mean_ms": 0.786552,
+          "frames": 106
+        },
+        "Deferred_SunShaftsMask": {
+          "mean_ms": 0.0328481,
+          "frames": 106
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.362969,
+          "frames": 164
+        },
+        "HybridRT_Denoise": {
+          "mean_ms": 2.52386,
+          "frames": 164
+        },
+        "HybridRT_Denoise_ATrous2": {
+          "mean_ms": 2.02596,
+          "frames": 164
+        },
+        "HybridRT_Denoise_ATrous4": {
+          "mean_ms": 2.05307,
+          "frames": 164
+        },
+        "HybridRT_Denoise_ATrous8": {
+          "mean_ms": 2.03297,
+          "frames": 164
+        },
+        "HybridRT_GiReflections": {
+          "mean_ms": 16.278,
+          "frames": 164
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 1.10153,
+          "frames": 164
+        },
+        "HybridRT_Temporal": {
+          "mean_ms": 2.39179,
+          "frames": 164
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0619065,
+          "frames": 164
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.180771,
+          "frames": 164
+        }
+      }
+    }
+  },
+  "combat": {
+    "Low": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0 halfResRtShadows=0 burstStride=4 clipDecals=1",
+      "sky": {
+        "clouds": 0,
+        "cloudShadowStrength": 0,
+        "shafts": 0,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 12611,
+        "p50": 9.37629,
+        "p95": 11.6659,
+        "p99": 12.6413,
+        "avg_fps": 105.09
+      },
+      "windows": [
+        {
+          "seconds": 60.0056,
+          "alive": 200,
+          "kills": 308,
+          "frames": 6628,
+          "p50": 8.87796,
+          "p95": 10.9407,
+          "p99": 11.7984,
+          "max": 18.475
+        },
+        {
+          "seconds": 120,
+          "alive": 200,
+          "kills": 447,
+          "frames": 5983,
+          "p50": 9.949,
+          "p95": 12.0798,
+          "p99": 12.9827,
+          "max": 15.295
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.38516,
+          "frames": 11916
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.33065,
+          "frames": 12611
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 3.15474,
+          "frames": 12611
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.209556,
+          "frames": 12579
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0188595,
+          "frames": 1888
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.560759,
+          "frames": 12611
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.374221,
+          "frames": 12611
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0460663,
+          "frames": 12611
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.168581,
+          "frames": 12611
+        },
+        "Sun_Dynamic": {
+          "mean_ms": 0.719637,
+          "frames": 12611
+        },
+        "Sun_Static": {
+          "mean_ms": 0.000748388,
+          "frames": 20
+        }
+      }
+    },
+    "Medium": {
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 halfResRtShadows=1 burstStride=2 clipDecals=1",
+      "sky": {
+        "clouds": 1,
+        "cloudShadowStrength": 0,
+        "shafts": 0,
+        "fog": 0,
+        "night": 1,
+        "milkyWay": 0.35,
+        "hour": 10.5
+      },
+      "overall": {
+        "enemies": 200,
+        "frames": 10861,
+        "p50": 11.1461,
+        "p95": 13.5249,
+        "p99": 14.9275,
+        "avg_fps": 90.5
+      },
+      "windows": [
+        {
+          "seconds": 60.0093,
+          "alive": 200,
+          "kills": 308,
+          "frames": 5761,
+          "p50": 10.2157,
+          "p95": 13.218,
+          "p99": 14.181,
+          "max": 17.1459
+        },
+        {
+          "seconds": 120.005,
+          "alive": 200,
+          "kills": 447,
+          "frames": 5100,
+          "p50": 11.6893,
+          "p95": 13.8205,
+          "p99": 16.172,
+          "max": 22.9507
+        }
+      ],
+      "passes": {
+        "Deferred_Decals": {
+          "mean_ms": 1.45453,
+          "frames": 10279
+        },
+        "Deferred_GBuffer": {
+          "mean_ms": 2.39986,
+          "frames": 10861
+        },
+        "Deferred_Lighting": {
+          "mean_ms": 3.25274,
+          "frames": 10861
+        },
+        "Deferred_Particles_Billboards": {
+          "mean_ms": 0.248286,
+          "frames": 10831
+        },
+        "Deferred_Particles_Meshes": {
+          "mean_ms": 0.0156377,
+          "frames": 1665
+        },
+        "Deferred_PostProcess": {
+          "mean_ms": 0.58216,
+          "frames": 10861
+        },
+        "GpuSkinning": {
+          "mean_ms": 0.638554,
+          "frames": 10861
+        },
+        "HybridRT_Shadows": {
+          "mean_ms": 0.617092,
+          "frames": 10861
+        },
+        "ImGui_Overlay": {
+          "mean_ms": 0.0468033,
+          "frames": 10861
+        },
+        "Sky_AerialPerspLut": {
+          "mean_ms": 0.181175,
+          "frames": 10861
+        },
+        "Sky_SkyLightBake": {
+          "mean_ms": 0.00013748,
+          "frames": 9
+        },
+        "Sky_SkyLightCdf": {
+          "mean_ms": 0.00266405,
+          "frames": 9
+        },
+        "Sky_SkyLightCdfUpload": {
+          "mean_ms": 0.000814926,
+          "frames": 9
+        },
+        "Sky_SkyLightUploadMips": {
+          "mean_ms": 0.000879297,
+          "frames": 9
+        }
+      }
+    }
+  }
+}

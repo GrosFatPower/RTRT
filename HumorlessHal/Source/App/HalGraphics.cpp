@@ -1,4 +1,5 @@
 #include "App/HalGraphics.h"
+#include "SkyAtmosphereSettings.h"
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -78,6 +79,21 @@ Preset ResolvePreset( Preset iPreset, bool iMetal, bool iAutoRt )
   if ( !iAutoRt )
     return Preset::Low;
   return iMetal ? Preset::Medium : Preset::Ultra;
+}
+
+// Limit a copy so switching presets restores the map's authored sky.
+RTRT::SkyAtmosphereSettings ResolveSky( RTRT::SkyAtmosphereSettings iSky, Preset iPreset )
+{
+  if ( iPreset == Preset::Low )
+  {
+    iSky._CloudsEnabled = false;
+    iSky._MilkyWayIntensity = 0.0f;
+  }
+  if ( iPreset == Preset::Low || iPreset == Preset::Medium )
+    iSky._CloudShadowStrength = 0.0f;
+  if ( iPreset == Preset::Low || iPreset == Preset::Medium || iPreset == Preset::High )
+    iSky._SunShaftsEnabled = false;
+  return iSky;
 }
 
 AntiAliasing ResolveAA( AntiAliasing iAA, Preset iPreset, bool iMetal, bool iDlss )

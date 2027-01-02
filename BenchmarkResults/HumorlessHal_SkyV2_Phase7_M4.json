@@ -1,0 +1,302 @@
+{
+  "revision": "5f3a54b",
+  "platform": "MacBook Air M4, arm64 Metal, shipping Release, Phase 7 offline pack, Crucible, 200 enemies, native 1920x1080, AA and VSync off",
+  "command": "./bin/HumorlessHal --preset <low|medium> --aa off --output-size 1920x1080 --render-size native --horde-bench 200 --stress-seconds 60",
+  "order": [
+    "stockMedium",
+    "clear",
+    "fog",
+    "cirrusOff",
+    "dome",
+    "shadows",
+    "shafts",
+    "nightMoon",
+    "nightStars",
+    "nightFull",
+    "dome2",
+    "clear2",
+    "candidateMedium",
+    "candidateLow",
+    "stockLow"
+  ],
+  "units": "GPU means divide by all measured frames. shafts_active_ms rescales mask plus composite by the number of frames reporting both passes. Null if inactive. Frame percentiles are wall times.",
+  "replay_notes": "Temporary Medium fixed-step replay, 1080 updates at 60 Hz. 1048 measured intervals. 200 enemies and identical cumulative kills at every 120-frame checkpoint. Simulated sky clock advances. Wall-time percentiles diagnostic only.",
+  "replay": {
+    "clear": {
+      "frames": 1048,
+      "p50_ms": 8.81829,
+      "p95_ms": 10.7925,
+      "p99_ms": 11.8711,
+      "lighting_ms": 2.8832,
+      "aerial_lut_ms": 0.198738,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.434779
+      }
+    },
+    "fog": {
+      "frames": 1048,
+      "p50_ms": 8.83775,
+      "p95_ms": 10.8921,
+      "p99_ms": 12.3015,
+      "lighting_ms": 3.34315,
+      "aerial_lut_ms": 0.182471,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.432922
+      }
+    },
+    "cirrusOff": {
+      "frames": 1048,
+      "p50_ms": 8.82533,
+      "p95_ms": 10.9896,
+      "p99_ms": 12.2737,
+      "lighting_ms": 3.11573,
+      "aerial_lut_ms": 0.187438,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 1,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.439754
+      }
+    },
+    "dome": {
+      "frames": 1048,
+      "p50_ms": 8.84421,
+      "p95_ms": 10.9457,
+      "p99_ms": 12.2478,
+      "lighting_ms": 3.20254,
+      "aerial_lut_ms": 0.184909,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 1,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.435801
+      }
+    },
+    "shadows": {
+      "frames": 1048,
+      "p50_ms": 8.86063,
+      "p95_ms": 11.1927,
+      "p99_ms": 12.4665,
+      "lighting_ms": 3.44437,
+      "aerial_lut_ms": 0.180483,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 1,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.430186
+      }
+    },
+    "shafts": {
+      "frames": 1048,
+      "p50_ms": 9.10767,
+      "p95_ms": 12.5728,
+      "p99_ms": 14.0444,
+      "lighting_ms": 3.3602,
+      "aerial_lut_ms": 0.172982,
+      "shafts_frames": 586,
+      "shafts_all_ms": 0.69864,
+      "shafts_active_ms": 1.24945,
+      "sky_light_bakes": 1,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.427578
+      }
+    },
+    "nightMoon": {
+      "frames": 1048,
+      "p50_ms": 8.79746,
+      "p95_ms": 10.4136,
+      "p99_ms": 11.8317,
+      "lighting_ms": 2.96736,
+      "aerial_lut_ms": 0.199271,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.459983
+      }
+    },
+    "nightStars": {
+      "frames": 1048,
+      "p50_ms": 8.8055,
+      "p95_ms": 10.699,
+      "p99_ms": 11.9789,
+      "lighting_ms": 2.99231,
+      "aerial_lut_ms": 0.193293,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.448563
+      }
+    },
+    "nightFull": {
+      "frames": 1048,
+      "p50_ms": 8.83292,
+      "p95_ms": 10.9089,
+      "p99_ms": 12.102,
+      "lighting_ms": 3.03667,
+      "aerial_lut_ms": 0.190251,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.447441
+      }
+    },
+    "dome2": {
+      "frames": 1048,
+      "p50_ms": 8.80958,
+      "p95_ms": 11.1934,
+      "p99_ms": 12.4877,
+      "lighting_ms": 3.15829,
+      "aerial_lut_ms": 0.188935,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 1,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.434777
+      }
+    },
+    "clear2": {
+      "frames": 1048,
+      "p50_ms": 8.78187,
+      "p95_ms": 10.7008,
+      "p99_ms": 11.9722,
+      "lighting_ms": 2.93114,
+      "aerial_lut_ms": 0.187094,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.448488
+      }
+    }
+  },
+  "combat": {
+    "stockMedium": {
+      "frames": 5516,
+      "p50_ms": 10.6423,
+      "p95_ms": 14.3262,
+      "p99_ms": 15.2615,
+      "lighting_ms": 3.42391,
+      "aerial_lut_ms": 0.173569,
+      "shafts_frames": 2461,
+      "shafts_all_ms": 0.54555,
+      "shafts_active_ms": 1.22279,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.551419
+      },
+      "seconds": 60.0134,
+      "fps": 91.91,
+      "kills": 308,
+      "max_ms": 17.4581,
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 halfResRtShadows=1 burstStride=2 clipDecals=1"
+    },
+    "candidateMedium": {
+      "frames": 5869,
+      "p50_ms": 10.0125,
+      "p95_ms": 12.7793,
+      "p99_ms": 13.7756,
+      "lighting_ms": 3.14619,
+      "aerial_lut_ms": 0.183661,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 4,
+      "caster_shadow_ms": {
+        "HybridRT_Shadows": 0.56086
+      },
+      "seconds": 60.0091,
+      "fps": 97.8,
+      "kills": 308,
+      "max_ms": 16.5105,
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=hardware preset=Medium aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=rt reflections=0 denoise=0 halfResRtShadows=1 burstStride=2 clipDecals=1"
+    },
+    "candidateLow": {
+      "frames": 6496,
+      "p50_ms": 8.98154,
+      "p95_ms": 11.4825,
+      "p99_ms": 12.3685,
+      "lighting_ms": 3.06793,
+      "aerial_lut_ms": 0.172351,
+      "shafts_frames": 0,
+      "shafts_all_ms": 0,
+      "shafts_active_ms": null,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "Sun_Dynamic": 0.683455,
+        "Sun_Static": 0.000876071
+      },
+      "seconds": 60.0033,
+      "fps": 108.26,
+      "kills": 308,
+      "max_ms": 19.6322,
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0 halfResRtShadows=0 burstStride=4 clipDecals=1"
+    },
+    "stockLow": {
+      "frames": 5807,
+      "p50_ms": 10.1479,
+      "p95_ms": 13.3204,
+      "p99_ms": 14.042,
+      "lighting_ms": 3.81792,
+      "aerial_lut_ms": 0.170983,
+      "shafts_frames": 2652,
+      "shafts_all_ms": 0.59741,
+      "shafts_active_ms": 1.30812,
+      "sky_light_bakes": 0,
+      "caster_shadow_ms": {
+        "Sun_Dynamic": 0.696615,
+        "Sun_Static": 0.000976781
+      },
+      "seconds": 60.0108,
+      "fps": 96.77,
+      "kills": 308,
+      "max_ms": 24.8622,
+      "graphics": "HAL_GRAPHICS gpu=Apple M4 backend=Metal vsync=off rays=off preset=Low aa=Off output=1920x1080 render=1920x1080 gi=0 shadows=raster reflections=0 denoise=0 halfResRtShadows=0 burstStride=4 clipDecals=1"
+    }
+  },
+  "variants": {
+    "stock": "Unmodified Phase 7 game. Crucible daylight, both cloud layers, projected shadows and shafts. Sky clock stationary.",
+    "candidateMedium": "Animate authored sky. Disable projected cloud shadows and shafts.",
+    "candidateLow": "As candidateMedium, with clouds and Milky Way disabled.",
+    "clear": "Crucible daylight with no clouds, shafts or height fog. Aerial perspective stays active.",
+    "fog": "clear with height fog at engine defaults",
+    "cirrusOff": "clear with cumulus only and no projected shadows",
+    "dome": "cirrusOff with cirrus restored",
+    "shadows": "dome with projected cloud shadows restored",
+    "shafts": "shadows with shafts restored",
+    "nightMoon": "MoonlitNight without clouds, shafts, stars or Milky Way. Moonlight remains active.",
+    "nightStars": "nightMoon with star intensity 1.25",
+    "nightFull": "nightStars with Milky Way intensity 0.45",
+    "dome2": "repeat of dome",
+    "clear2": "repeat of clear"
+  },
+  "checkpoint_kills_every_120_steps": [
+    0,
+    0,
+    39,
+    39,
+    108,
+    138,
+    168,
+    168,
+    168
+  ]
+}
