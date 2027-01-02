@@ -12,31 +12,31 @@ add_library(HumorlessHalCore STATIC
   ${HAL_HEADERS}
 )
 
-target_include_directories(HumorlessHalCore
-  PUBLIC
+add_library(HalDependencies INTERFACE)
+target_include_directories(HalDependencies
+  INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source
 )
 
 if(NOT RTRT_SHIPPING)
-  target_include_directories(HumorlessHalCore
-    PUBLIC
+  target_include_directories(HalDependencies
+    INTERFACE
       ${CMAKE_SOURCE_DIR}/Dependencies/imguizmo
   )
 endif()
 
-target_compile_definitions(HumorlessHalCore
-  PUBLIC
+target_compile_definitions(HalDependencies
+  INTERFACE
     NOMINMAX
-    HAL_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_compile_features(HumorlessHalCore
-  PRIVATE
+target_compile_features(HalDependencies
+  INTERFACE
     cxx_std_20
 )
 
-target_link_libraries(HumorlessHalCore
-  PUBLIC
+target_link_libraries(HalDependencies
+  INTERFACE
     RTRTFramework
     RTRTCore
     nlohmann_json::nlohmann_json
@@ -45,10 +45,17 @@ target_link_libraries(HumorlessHalCore
 )
 
 if(NOT RTRT_SHIPPING)
-  target_link_libraries(HumorlessHalCore
-    PUBLIC
+  target_link_libraries(HalDependencies
+    INTERFACE
       imguizmo
   )
+endif()
+
+target_link_libraries(HumorlessHalCore PUBLIC HalDependencies)
+target_compile_definitions(HumorlessHalCore PUBLIC HAL_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+if(WIN32 AND MSVC AND NOT RTRT_SHIPPING AND RTRT_HAS_SLANG)
+  include(Playtest.cmake)
 endif()
 
 # Standalone Executable

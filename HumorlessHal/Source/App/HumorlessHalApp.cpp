@@ -1168,7 +1168,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
         _PendingWeaponCycle = ( io.MouseWheel > 0.0f ) ? -1 : 1;
     }
 
-#if !defined(RTRT_SHIPPING) || !RTRT_SHIPPING
+#if !defined(HAL_COLONNADE_PLAYTEST) && ( !defined(RTRT_SHIPPING) || !RTRT_SHIPPING )
     if ( ImGui::IsKeyPressed(ImGuiKey_F1, false) )
     {
       _EditorMode = !_EditorMode;
@@ -1965,6 +1965,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       _Paused = false;
       UpdateCursorCapture(ioContext);
     }
+#ifndef HAL_COLONNADE_PLAYTEST
     if ( ImGui::Button("Map: Greybox_01_MovementGym", ImVec2(-1.0f, btnH)) )
     {
       _AudioDirector.PlaySfx2D(_Audio, "sfx_ui_click", 0.70f, 1.0f);
@@ -1997,6 +1998,7 @@ void HumorlessHalApp::DrawPauseMenu( RTRT::Framework::AppContext & ioContext )
       _EditorWorkspace.SceneEd().SetShowGreyboxPalette(true);
       UpdateCursorCapture(ioContext);
     }
+#endif
 #endif
     ImGui::Separator();
     DrawGraphicsSettings();

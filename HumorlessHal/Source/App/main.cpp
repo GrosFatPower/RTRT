@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -19,9 +20,11 @@ void PrintUsage( const char * iExeName )
   const char * exeName = ( iExeName && iExeName[0] ) ? iExeName : "HumorlessHal";
   std::cout << "Usage: " << exeName << " [OPTIONS]" << std::endl;
   std::cout << "Options:" << std::endl;
+#ifndef HAL_COLONNADE_PLAYTEST
   std::cout << "  --map <gym|range|crucible|colonnade> Select built-in map (default: gym)" << std::endl;
   std::cout << "  --horde-bench <N>          Spawn N active enemies in Crucible and report p50/p95/p99 ms" << std::endl;
   std::cout << "  --stress-seconds N         Sustain --horde-bench with scripted combat for N seconds" << std::endl;
+#endif
   std::cout << "  --preset auto|low|medium|high|ultra\n"
                "  --output-size WxH          Request a framebuffer size in physical pixels\n"
                "  --render-size auto|native|WxH   Internal size (explicit DLAA/DLSS selects its own size)\n"
@@ -29,8 +32,10 @@ void PrintUsage( const char * iExeName )
                "  --aa auto|off|fxaa|dlaa|dlss\n"
                "  --gi-samples <0..8>        Override preset (0 shadows only, 1 High, 2+ Ultra)\n"
                "  --no-shadows --no-reflections --no-denoiser --compute-bvh   Diagnostic overrides\n";
+#ifndef HAL_COLONNADE_PLAYTEST
   std::cout << "  --world <PATH>             Load a specific .world.json map" << std::endl;
   std::cout << "  --rebuild-gym              Regenerate and save the active Greybox map JSON" << std::endl;
+#endif
   std::cout << "  --smoke-frames <N>         Exit automatically after rendering N frames" << std::endl;
   std::cout << "  --help, -h                 Show this help message" << std::endl;
 }
@@ -42,9 +47,14 @@ void PrintUsage( const char * iExeName )
 // ----------------------------------------------------------------------------
 int main( int iArgc, char ** iArgv )
 {
+#ifdef HAL_COLONNADE_PLAYTEST
+  std::filesystem::current_path(std::filesystem::absolute(iArgv[0]).parent_path());
+  std::string mapPreset = "colonnade";
+#else
+  std::string mapPreset = "gym";
+#endif
   RTRT::PathUtils::Initialize(( iArgc > 0 && iArgv ) ? iArgv[0] : nullptr);
 
-  std::string mapPreset   = "gym";
   std::string worldPath;
   bool        rebuildGym  = false;
   uint32_t    smokeFrames = 0u;
@@ -61,6 +71,7 @@ int main( int iArgc, char ** iArgv )
       PrintUsage(( iArgc > 0 && iArgv ) ? iArgv[0] : nullptr);
       return 0;
     }
+#ifndef HAL_COLONNADE_PLAYTEST
     else if ( ( arg == "--map" ) && ( ( i + 1 ) < iArgc ) )
     {
       mapPreset = iArgv[++i];
@@ -79,6 +90,7 @@ int main( int iArgc, char ** iArgv )
       if ( arg == "--horde-bench" )
         mapPreset = "crucible";
     }
+#endif
     else if ( arg == "--no-shadows" )
       graphics._Shadows = false;
     else if ( arg == "--no-reflections" )
@@ -89,6 +101,7 @@ int main( int iArgc, char ** iArgv )
       graphics._Compute = true;
     else if ( ( i + 1 < iArgc ) && Hal::ParseGraphicsOption(arg, iArgv[i + 1], graphics) )
       ++i;
+#ifndef HAL_COLONNADE_PLAYTEST
     else if ( ( arg == "--world" ) && ( ( i + 1 ) < iArgc ) )
     {
       worldPath = iArgv[++i];
@@ -97,6 +110,7 @@ int main( int iArgc, char ** iArgv )
     {
       rebuildGym = true;
     }
+#endif
     else if ( ( arg == "--smoke-frames" ) && ( ( i + 1 ) < iArgc ) )
     {
       smokeFrames = static_cast<uint32_t>(std::max(0, std::atoi(iArgv[++i])));
