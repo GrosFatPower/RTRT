@@ -197,7 +197,8 @@ private:
   // HUD feedback timers & encounter telemetry
   float               _HitmarkerTimer    = 0.0f;
   bool                _HitmarkerKill     = false;
-  float               _DamageFlashAlpha  = 0.0f;
+  float               _DamagePulse       = 0.0f;
+  float               _DamageStrength    = 0.0f;
   float               _DamageChevronAng  = 0.0f;
   bool                _HasDamageChevron  = false;
   std::string         _PickupToastText;

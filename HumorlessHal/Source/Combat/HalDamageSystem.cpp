@@ -142,6 +142,11 @@ HalDamageResult HalDamageSystem::ApplyDamage( RTRT::World::EntityWorld & ioWorld
       if ( !iIsSelfDamage )
       {
         ioFeedback->_LastDamageOrigin = iHitPos;
+        if ( iInstigator.IsValid() && ioWorld.IsAlive(iInstigator) )
+        {
+          if ( const auto * source = ioWorld.GetTransform(iInstigator) )
+            ioFeedback->_LastDamageOrigin = Vec3(source->_WorldMatrix[3]);
+        }
         ioFeedback->_HasDamageOrigin  = true;
       }
     }
@@ -266,7 +271,11 @@ uint32_t HalDamageSystem::ApplyRadialSplash( RTRT::World::EntityWorld & ioWorld,
       &ioPhysics);
 
     if ( dmgRes._Applied )
+    {
+      if ( ioFeedback && isPlayer && !isSelf )
+        ioFeedback->_LastDamageOrigin = iCenter;
       ++hitsApplied;
+    }
   }
 
   return hitsApplied;

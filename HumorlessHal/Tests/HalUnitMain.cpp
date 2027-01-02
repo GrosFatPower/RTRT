@@ -632,11 +632,19 @@ bool TestArmorOverchargeAndGibMath()
   // Incoming 100 dmg -> ceil(100 * 0.66) = 66 armor dmg, 34 HP dmg
   Hal::HalDamageSystem dmgSys;
   Hal::HalCombatFeedbackBuffer fb;
+  const auto attacker = world.CreateEntity("Attacker");
+  const Vec3 origin(5.0f, 0.0f, -3.0f);
+  world.GetTransform(attacker)->_LocalPos = origin;
+  world.UpdateTransformHierarchy();
   const Hal::HalDamageResult r1 = dmgSys.ApplyDamage(
     world, player, 100.0f, Hal::HalDamageType::Bullet, 0.0f, Vec3(0.0f), Vec3(0.0f, 1.0f, 0.0f),
-    RTRT::Core::EntityHandle::Invalid(), false, 0.0f, &fb);
+    attacker, false, 0.0f, &fb);
 
   bool ok = true;
+  ok &= Check(fb._PlayerDamageTaken == 100.0f && fb._HasDamageOrigin && fb._LastDamageOrigin == origin,
+              "Armored hit points toward the attacker, not the impact on Hal");
+  fb.ClearFrameEvents();
+  ok &= Check(!fb._HasDamageOrigin && fb._PlayerDamageTaken == 0.0f, "Damage feedback clears after consumption");
   ok &= Check(std::fabs(r1._ArmorDamage - 66.0f) < 1e-3f, "66% armor damage == 66");
   ok &= Check(std::fabs(r1._HealthDamage - 34.0f) < 1e-3f, "34% health damage == 34");
   ok &= Check(std::fabs(vit._Armor - 34.0f) < 1e-3f && std::fabs(vit._Health - 66.0f) < 1e-3f, "Remaining 66 HP / 34 AR");

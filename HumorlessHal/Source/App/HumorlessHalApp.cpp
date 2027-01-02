@@ -275,16 +275,14 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
 
   if ( _Feedback._PlayerDamageTaken > 0.0f )
   {
-    _DamageFlashAlpha = std::min(0.65f, _DamageFlashAlpha + _Feedback._PlayerDamageTaken * 0.015f);
+    _DamageStrength = std::min(0.82f, 0.46f + _Feedback._PlayerDamageTaken * 0.012f);
+    _DamagePulse = 1.0f;
+    _HasDamageChevron = false;
     if ( _Feedback._HasDamageOrigin && pl )
     {
       const Vec3 toSrc = _Feedback._LastDamageOrigin - pl->_Position;
-      const Vec3 fwd   = _PlayerController.GetLookForward(*pl);
-      const Vec3 right = _PlayerController.GetLookRight(*pl);
-      const float fx = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(right.x, 0.0f, right.z));
-      const float fz = glm::dot(Vec3(toSrc.x, 0.0f, toSrc.z), Vec3(fwd.x, 0.0f, fwd.z));
-      _DamageChevronAng = std::atan2(fx, fz);
-      _HasDamageChevron = true;
+      _DamageChevronAng = std::atan2(toSrc.x, -toSrc.z);
+      _HasDamageChevron = toSrc.x * toSrc.x + toSrc.z * toSrc.z > 0.001f;
     }
     else if ( pl && !pl->_Grounded && ( pl->_Velocity.y > 9.0f ) )
     {
@@ -304,7 +302,7 @@ void HumorlessHalApp::FlushCombatFeedback( float iFixedDt )
     }
     else if ( ( _Feedback._PlayerDamageTaken > 0.0f ) && !vit->_Dead )
     {
-      _AudioDirector.PlaySfx2D(_Audio, "sfx_player_hurt", 0.78f, 1.0f);
+      _AudioDirector.PlaySfx2D(_Audio, "sfx_player_hurt", 1.0f, 1.0f);
       if ( _LowHealthCalloutArmed && ( vit->_Health > 0.0f ) && ( vit->_Health <= 25.0f ) )
       {
         _LowHealthCalloutArmed = false;
@@ -457,6 +455,7 @@ bool HumorlessHalApp::LoadOrBuildWorld( const std::string & iPath )
   _PrevStationTitle.clear();
   _PrevPlayerHealth       = 100.0f;
   _PrevPlayerDead         = false;
+  _DamagePulse            = 0.0f;
   _LowHealthCalloutArmed  = true;
   _RangeHeavyCalloutPlayed = false;
   _ColonnadeLockCalloutPlayed = false;
@@ -632,6 +631,7 @@ void HumorlessHalApp::RespawnAtDefaultSpawn()
   _PrevStationTitle.clear();
   _PrevPlayerHealth        = 100.0f;
   _PrevPlayerDead          = false;
+  _DamagePulse             = 0.0f;
   _LowHealthCalloutArmed   = true;
   _RangeHeavyCalloutPlayed = false;
   _MinotaurCalloutPlayed   = false;
@@ -1150,7 +1150,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
   PollInputOnce(ioContext, _LastDeltaTime);
 
   _HitmarkerTimer   = std::max(0.0f, _HitmarkerTimer - _LastDeltaTime);
-  _DamageFlashAlpha = std::max(0.0f, _DamageFlashAlpha - _LastDeltaTime * 1.8f);
+  _DamagePulse      = std::max(0.0f, _DamagePulse - _LastDeltaTime / 0.45f);
   _PickupToastTimer = std::max(0.0f, _PickupToastTimer - _LastDeltaTime);
 
   const ImGuiIO & io = ImGui::GetIO();
@@ -1351,14 +1351,30 @@ void HumorlessHalApp::DrawCombatHud( const RTRT::Framework::AppContext & iContex
   const float bannerSz = 30.0f * uiScale;
   const float subSz    = 30.0f * uiScale;
 
-  // Subtle red screen-edge damage flash
-  if ( _DamageFlashAlpha > 0.01f )
+  // Fade inward from the edges, leaving the aiming area clear.
+  if ( _DamagePulse > 0.0f && !_Paused && !IsGameOver() )
   {
-    const ImU32 flashCol = IM_COL32(220, 28, 22, static_cast<int>(_DamageFlashAlpha * 165.0f));
-    dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(w, 26.0f), flashCol);
-    dl->AddRectFilled(ImVec2(0.0f, h - 26.0f), ImVec2(w, h), flashCol);
-    dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(26.0f, h), flashCol);
-    dl->AddRectFilled(ImVec2(w - 26.0f, 0.0f), ImVec2(w, h), flashCol);
+    const float edge = std::min(w, h) * 0.19f;
+    const ImU32 red = IM_COL32(235, 16, 8, int(255 * _DamageStrength * _DamagePulse));
+    const ImU32 clear = IM_COL32(235, 16, 8, 0);
+    dl->AddRectFilledMultiColor({0, 0}, {w, edge}, red, red, clear, clear);
+    dl->AddRectFilledMultiColor({0, h - edge}, {w, h}, clear, clear, red, red);
+    dl->AddRectFilledMultiColor({0, 0}, {edge, h}, red, clear, clear, red);
+    dl->AddRectFilledMultiColor({w - edge, 0}, {w, h}, clear, red, red, clear);
+
+    if ( _HasDamageChevron )
+    {
+      const float angle = _DamageChevronAng - player->_YawRad;
+      const float x = std::sin(angle) * resScale;
+      const float y = -std::cos(angle) * resScale;
+      auto point = [&]( float radius, float side ) {
+        return ImVec2(center.x + radius * x - side * y, center.y + radius * y + side * x);
+      };
+      const ImVec2 marks[] = { point(74, -22), point(86, 0), point(74, 22) };
+      const int alpha = int(255 * std::min(1.0f, _DamagePulse * 2.0f));
+      dl->AddPolyline(marks, 3, IM_COL32(52, 5, 0, alpha), 10.0f * resScale);
+      dl->AddPolyline(marks, 3, IM_COL32(255, 54, 28, alpha), 6.0f * resScale);
+    }
   }
 
   // Center crosshair + hitmarker X-ticks
