@@ -311,6 +311,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float3 radiance;
     float  maxShadowT;
     EvaluateLightSample(light, iIn._WorldPos, float2(0.5f, 0.5f), L, radiance, maxShadowT);
+    if ( ( i == 0u ) && ( cam._SkyParamsAddr != 0u ) && ( light._Type == 2u ) )
+      radiance *= EvaluateCloudShadow(((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0], iIn._WorldPos, L);
 
     // Specular-only GGX contribution (waterBodyColor already handled via refraction)
     float3 directAll = EvaluateDirectPBR(float3(0.0f), 0.0f, roughness, N, V, L, radiance);
@@ -348,9 +350,12 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   if ( cam._SkyParamsAddr != 0u )
   {
     SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
-    float viewDist = length(iIn._WorldPos - cam._CameraPos);
+    float3 toWorld  = iIn._WorldPos - cam._CameraPos;
+    float  viewDist = length(toWorld);
     float4 ap = EvaluateAerialPerspective(skyP, sceneUV, viewDist);
     finalColor = finalColor * ap.a + ap.rgb;
+    float4 fog = EvaluateHeightFog(skyP, cam._CameraPos, iIn._WorldPos, toWorld, viewDist);
+    finalColor = lerp(finalColor, fog.rgb, fog.a);
   }
 
   // Soft alpha feather at shoreline intersection (PremultipliedAlpha)

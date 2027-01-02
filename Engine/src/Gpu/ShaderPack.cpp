@@ -263,6 +263,9 @@ std::vector<ShaderManifestEntry> ShaderPack::GetEngineShaderManifest( bool iIncl
   add("Shaders/Slang/PostProcess/SelectionMask.slang", "FSMain", ShaderStage::Fragment, postPaths);
   add("Shaders/Slang/PostProcess/SelectionOutline.slang", "VSMain", ShaderStage::Vertex, postPaths);
   add("Shaders/Slang/PostProcess/SelectionOutline.slang", "FSMain", ShaderStage::Fragment, postPaths);
+  add("Shaders/Slang/PostProcess/SunShafts.slang", "VSMain", ShaderStage::Vertex, postPaths);
+  add("Shaders/Slang/PostProcess/SunShafts.slang", "FSMask", ShaderStage::Fragment, postPaths);
+  add("Shaders/Slang/PostProcess/SunShafts.slang", "FSComposite", ShaderStage::Fragment, postPaths);
 
   // Deferred Pipeline
   add("Shaders/Slang/Deferred/SunShadow.slang", "VSMain", ShaderStage::Vertex, defPaths);

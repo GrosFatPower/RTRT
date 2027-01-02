@@ -193,6 +193,8 @@ private:
   Gpu::PipelineHandle          _OceanCopyPipeline;
   Gpu::PipelineHandle          _OceanWaterPipeline;
   Gpu::PipelineHandle          _PackDlssGuidesPipeline;
+  Gpu::PipelineHandle          _SunShaftsMaskPipeline;
+  Gpu::PipelineHandle          _SunShaftsCompositePipeline;
   Gpu::PipelineHandle          _PostProcessPipeline;
 
   // Dual-RT Hybrid Deferred compute pipelines

@@ -311,9 +311,12 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   {
     SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
     float2 screenUv = iIn._ClipPos.xy / max(float2(float(cam._Width), float(cam._Height)), float2(1.0f));
-    float  viewDist = length(iIn._WorldPos - cam._CameraPos);
+    float3 toWorld  = iIn._WorldPos - cam._CameraPos;
+    float  viewDist = length(toWorld);
     float4 ap       = EvaluateAerialPerspective(skyP, screenUv, viewDist);
     premulRgb       = premulRgb * ap.a + ap.rgb * outAlpha;
+    float4 fog      = EvaluateHeightFog(skyP, cam._CameraPos, iIn._WorldPos, toWorld, viewDist);
+    premulRgb       = premulRgb * (1.0f - fog.a) + fog.rgb * (fog.a * outAlpha);
   }
 
   return float4(max(premulRgb, float3(0.0f)), outAlpha);

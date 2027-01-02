@@ -188,6 +188,26 @@ struct ParamsAddrPush
   uint64_t _ParamsAddr = 0u;
 };
 
+struct alignas(16) SunShaftsPushParams
+{
+  uint32_t _SourceTexIdx     = 0u;
+  uint32_t _DepthTexIdx      = 0u;
+  uint32_t _LinearSamplerIdx = 0u;
+  uint32_t _PointSamplerIdx  = 0u;
+
+  float    _LightScreenUv[2] = { 0.5f, 0.5f };
+  float    _Aspect           = 1.0f;
+  float    _Intensity        = 0.35f;
+
+  float    _TexelSize[2]     = { 1.0f, 1.0f };
+  float    _Decay            = 0.94f;
+  float    _Density          = 0.85f;
+
+  float    _LightColor[3]    = { 1.0f, 1.0f, 1.0f };
+  float    _Pad0             = 0.0f;
+};
+static_assert(sizeof(SunShaftsPushParams) == 64u, "SunShaftsPushParams size check");
+
 struct OceanWaterPushParams
 {
   uint64_t _ParamsAddr     = 0u;
@@ -566,6 +586,54 @@ bool DeferredPipeline::Initialize(
     }
   }
 
+  // 4c. Screen-Space Sun/Moon Shafts (Half-res mask + additive radial blur)
+  {
+    const std::vector<std::string> postPaths = { "Shaders/Slang/Core", "Shaders/Slang/PostProcess" };
+    const auto vs   = compiler->CompileFile("Shaders/Slang/PostProcess/SunShafts.slang", "VSMain",      Gpu::ShaderStage::Vertex,   postPaths);
+    const auto fsM  = compiler->CompileFile("Shaders/Slang/PostProcess/SunShafts.slang", "FSMask",      Gpu::ShaderStage::Fragment, postPaths);
+    const auto fsC  = compiler->CompileFile("Shaders/Slang/PostProcess/SunShafts.slang", "FSComposite", Gpu::ShaderStage::Fragment, postPaths);
+    if ( !vs._Success || !fsM._Success || !fsC._Success )
+    {
+      if ( oError )
+        *oError = "DeferredPipeline: SunShafts.slang compile failed: " + vs._Diagnostics + "\n" + fsM._Diagnostics + "\n" + fsC._Diagnostics;
+      Shutdown();
+      return false;
+    }
+
+    Gpu::GraphicsPipelineDesc maskDesc;
+    maskDesc._VertexShader     = vs.ToShaderBlob();
+    maskDesc._FragmentShader   = fsM.ToShaderBlob();
+    maskDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
+    maskDesc._CullMode         = Gpu::CullMode::None;
+    maskDesc._DepthTestEnable  = false;
+    maskDesc._DepthWriteEnable = false;
+    maskDesc._BlendMode        = Gpu::BlendMode::None;
+    maskDesc._PushConstantSize = sizeof(SunShaftsPushParams);
+    maskDesc._UseBindlessSet   = true;
+    maskDesc._DebugName        = "Deferred_SunShaftsMask";
+    _SunShaftsMaskPipeline = _Device->CreateGraphicsPipeline(maskDesc, oError);
+
+    Gpu::GraphicsPipelineDesc compDesc;
+    compDesc._VertexShader     = vs.ToShaderBlob();
+    compDesc._FragmentShader   = fsC.ToShaderBlob();
+    compDesc._ColorFormats     = { Gpu::Format::RGBA16Float };
+    compDesc._CullMode         = Gpu::CullMode::None;
+    compDesc._DepthTestEnable  = false;
+    compDesc._DepthWriteEnable = false;
+    compDesc._BlendMode        = Gpu::BlendMode::Additive;
+    compDesc._ColorWriteMask   = 0x07u;
+    compDesc._PushConstantSize = sizeof(SunShaftsPushParams);
+    compDesc._UseBindlessSet   = true;
+    compDesc._DebugName        = "Deferred_SunShaftsComposite";
+    _SunShaftsCompositePipeline = _Device->CreateGraphicsPipeline(compDesc, oError);
+
+    if ( !_SunShaftsMaskPipeline.IsValid() || !_SunShaftsCompositePipeline.IsValid() )
+    {
+      Shutdown();
+      return false;
+    }
+  }
+
   // 4. Dual-RT Hybrid Compute Pipelines (Shadows + GI/Reflections) + NrdDenoiser
   report(0.55f, "Compiling hybrid ray tracing shaders...");
   auto compileRtCompute = [&]( const char * iFile, bool iHw, Gpu::PipelineHandle & oPipe ) -> bool {
@@ -716,6 +784,8 @@ void DeferredPipeline::Shutdown()
     if ( _OceanCopyPipeline.IsValid() )          _Device->DestroyPipeline(_OceanCopyPipeline);
     if ( _OceanWaterPipeline.IsValid() )         _Device->DestroyPipeline(_OceanWaterPipeline);
     if ( _PackDlssGuidesPipeline.IsValid() )     _Device->DestroyPipeline(_PackDlssGuidesPipeline);
+    if ( _SunShaftsMaskPipeline.IsValid() )      _Device->DestroyPipeline(_SunShaftsMaskPipeline);
+    if ( _SunShaftsCompositePipeline.IsValid() ) _Device->DestroyPipeline(_SunShaftsCompositePipeline);
     if ( _PostProcessPipeline.IsValid() )        _Device->DestroyPipeline(_PostProcessPipeline);
     if ( _RtShadowComputePipe.IsValid() )        _Device->DestroyPipeline(_RtShadowComputePipe);
     if ( _RtShadowHwPipe.IsValid() )             _Device->DestroyPipeline(_RtShadowHwPipe);
@@ -750,6 +820,8 @@ void DeferredPipeline::Shutdown()
   _OceanCopyPipeline          = Gpu::PipelineHandle::Invalid();
   _OceanWaterPipeline         = Gpu::PipelineHandle::Invalid();
   _PackDlssGuidesPipeline     = Gpu::PipelineHandle::Invalid();
+  _SunShaftsMaskPipeline      = Gpu::PipelineHandle::Invalid();
+  _SunShaftsCompositePipeline = Gpu::PipelineHandle::Invalid();
   _PostProcessPipeline        = Gpu::PipelineHandle::Invalid();
   _RtShadowComputePipe        = Gpu::PipelineHandle::Invalid();
   _RtShadowHwPipe             = Gpu::PipelineHandle::Invalid();
@@ -1656,6 +1728,110 @@ void DeferredPipeline::RecordFrame(
       rtHdr,
       rtDepth,
       pointSamplerIdx);
+  }
+
+  // Pass 2c-2: Optional Screen-Space Sun/Moon Shafts (Half-Res Mask + Additive Radial Blur into rtHdr)
+  if ( useSkyAtmo && skyInfo._SunShaftsEnabled && _SunShaftsMaskPipeline.IsValid() && _SunShaftsCompositePipeline.IsValid() )
+  {
+    const Vec3 camFwd = ( glm::length(iCamera._CameraForward) > 1e-5f )
+      ? glm::normalize(iCamera._CameraForward)
+      : Vec3(0.0f, 0.0f, -1.0f);
+    const Vec3 lightDir = ( glm::length(skyInfo._DominantLightDir) > 1e-5f )
+      ? glm::normalize(skyInfo._DominantLightDir)
+      : Vec3(0.0f, 1.0f, 0.0f);
+    const float cosFacing = glm::dot(camFwd, lightDir);
+    if ( cosFacing > 0.05f )
+    {
+      const Mat4x4 unjitVP = ( iCamera._UnjitteredViewProj != Mat4x4(1.0f) ) ? iCamera._UnjitteredViewProj : iCamera._ViewProj;
+      const Vec4   clip    = unjitVP * Vec4(iCamera._CameraPos + lightDir * 1000.0f, 1.0f);
+      if ( clip.w > 1e-4f )
+      {
+        const Vec2  lightScreenUv = ( Vec2(clip.x, clip.y) / clip.w ) * 0.5f + Vec2(0.5f);
+        const float t             = std::clamp(( cosFacing - 0.05f ) / 0.40f, 0.0f, 1.0f);
+        const float facingFade    = t * t * ( 3.0f - 2.0f * t );
+        const float effIntensity  = skyInfo._SunShaftIntensity * facingFade;
+
+        if ( effIntensity > 1e-4f )
+        {
+          const uint32_t halfW = std::max(1u, iWidth / 2u);
+          const uint32_t halfH = std::max(1u, iHeight / 2u);
+
+          Gpu::TextureDesc maskDesc;
+          maskDesc._Width     = halfW;
+          maskDesc._Height    = halfH;
+          maskDesc._Format    = Gpu::Format::RGBA16Float;
+          maskDesc._Usage     = Gpu::TextureUsage::ColorAttachment | Gpu::TextureUsage::Sampled;
+          maskDesc._DebugName = "DeferredSunShaftsMask";
+          const Gpu::TextureHandle rtShaftMask = ioGraph.CreateTransientTexture(*_Device, "DeferredSunShaftsMask", maskDesc);
+
+          SunShaftsPushParams maskPush;
+          maskPush._SourceTexIdx     = _Device->GetBindlessTextureIndex(rtHdr);
+          maskPush._DepthTexIdx      = _Device->GetBindlessTextureIndex(rtDepth);
+          maskPush._LinearSamplerIdx = skyInfo._ClampSamplerIdx;
+          maskPush._PointSamplerIdx  = pointSamplerIdx;
+          maskPush._LightScreenUv[0] = lightScreenUv.x;
+          maskPush._LightScreenUv[1] = lightScreenUv.y;
+          maskPush._Aspect           = static_cast<float>(iWidth) / static_cast<float>(std::max(1u, iHeight));
+          maskPush._Intensity        = effIntensity;
+          maskPush._TexelSize[0]     = 1.0f / static_cast<float>(iWidth);
+          maskPush._TexelSize[1]     = 1.0f / static_cast<float>(iHeight);
+          maskPush._Decay            = skyInfo._SunShaftDecay;
+          maskPush._Density          = skyInfo._SunShaftDensity;
+          maskPush._LightColor[0]    = skyInfo._DominantLightColor.x;
+          maskPush._LightColor[1]    = skyInfo._DominantLightColor.y;
+          maskPush._LightColor[2]    = skyInfo._DominantLightColor.z;
+
+          const Gpu::PipelineHandle maskPipe = _SunShaftsMaskPipeline;
+          ioGraph.AddGraphicsPass(
+            "Deferred_SunShaftsMask",
+            {
+              Gpu::PassResourceAccess::ReadTexture(rtHdr,       Gpu::ResourceState::ShaderRead),
+              Gpu::PassResourceAccess::ReadTexture(rtDepth,     Gpu::ResourceState::ShaderRead),
+              Gpu::PassResourceAccess::WriteTexture(rtShaftMask, Gpu::ResourceState::ColorAttachment)
+            },
+            [maskPipe, maskPush, halfW, halfH, rtShaftMask]( Gpu::CommandList & ioCmd ) {
+              Gpu::RenderPassColorAttachment c0;
+              c0._Texture = rtShaftMask;
+              c0._LoadOp  = Gpu::LoadOp::DontCare;
+              ioCmd.BeginRendering(halfW, halfH, { c0 });
+              ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(halfW), static_cast<float>(halfH));
+              ioCmd.SetScissor(0, 0, halfW, halfH);
+              ioCmd.BindPipeline(maskPipe);
+              ioCmd.BindBindlessSet(maskPipe, 0u);
+              ioCmd.PushConstants(maskPipe, &maskPush, sizeof(maskPush));
+              ioCmd.Draw(3u);
+              ioCmd.EndRendering();
+            });
+
+          SunShaftsPushParams compPush = maskPush;
+          compPush._SourceTexIdx = _Device->GetBindlessTextureIndex(rtShaftMask);
+          compPush._TexelSize[0] = 1.0f / static_cast<float>(halfW);
+          compPush._TexelSize[1] = 1.0f / static_cast<float>(halfH);
+
+          const Gpu::PipelineHandle compPipe = _SunShaftsCompositePipeline;
+          ioGraph.AddGraphicsPass(
+            "Deferred_SunShaftsComposite",
+            {
+              Gpu::PassResourceAccess::ReadTexture(rtShaftMask, Gpu::ResourceState::ShaderRead),
+              Gpu::PassResourceAccess::WriteTexture(rtHdr,      Gpu::ResourceState::ColorAttachment)
+            },
+            [compPipe, compPush, iWidth, iHeight, rtHdr]( Gpu::CommandList & ioCmd ) {
+              Gpu::RenderPassColorAttachment c0;
+              c0._Texture = rtHdr;
+              c0._LoadOp  = Gpu::LoadOp::Load;
+              c0._StoreOp = Gpu::StoreOp::Store;
+              ioCmd.BeginRendering(iWidth, iHeight, { c0 });
+              ioCmd.SetViewport(0.0f, 0.0f, static_cast<float>(iWidth), static_cast<float>(iHeight));
+              ioCmd.SetScissor(0, 0, iWidth, iHeight);
+              ioCmd.BindPipeline(compPipe);
+              ioCmd.BindBindlessSet(compPipe, 0u);
+              ioCmd.PushConstants(compPipe, &compPush, sizeof(compPush));
+              ioCmd.Draw(3u);
+              ioCmd.EndRendering();
+            });
+        }
+      }
+    }
   }
 
   // Pass 2d: Optional NVIDIA DLSS Super Resolution / Ray Reconstruction (renderRes -> displayRes linear HDR)

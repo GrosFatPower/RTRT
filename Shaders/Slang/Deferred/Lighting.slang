@@ -243,6 +243,11 @@ float4 FSMain( VSOut iIn ) : SV_Target0
   }
   float3 color = emission + ambient;
 
+  bool hasSkyAtmo = ( cam._SkyParamsAddr != 0u );
+  SkyAtmosphereGpuParams skyP;
+  if ( hasSkyAtmo )
+    skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
+
   for ( uint i = 0u; i < gPush._LightCount; ++i )
   {
     GpuLightData light = gPush._Lights[i];
@@ -251,6 +256,8 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     float  maxShadowT;
     EvaluateLightSample(light, worldPos, float2(0.5f, 0.5f), L, radiance, maxShadowT);
     float vis = ( i == 0u ) ? shadowFactor : 1.0f;
+    if ( ( i == 0u ) && hasSkyAtmo && ( light._Type == 2u ) )
+      vis *= EvaluateCloudShadow(skyP, worldPos, L);
     color += EvaluateDirectPBR(albedo, metallic, roughness, N, V, L, radiance) * vis;
   }
 
@@ -260,12 +267,14 @@ float4 FSMain( VSOut iIn ) : SV_Target0
     color += refl * specSingle * specOcclusion;
   }
 
-  if ( cam._SkyParamsAddr != 0u )
+  if ( hasSkyAtmo )
   {
-    SkyAtmosphereGpuParams skyP = ((SkyAtmosphereGpuParams *)cam._SkyParamsAddr)[0];
-    float viewDist = length(worldPos - cam._CameraPos);
+    float3 toWorld  = worldPos - cam._CameraPos;
+    float  viewDist = length(toWorld);
     float4 ap = EvaluateAerialPerspective(skyP, iIn._Uv, viewDist);
     color = color * ap.a + ap.rgb;
+    float4 fog = EvaluateHeightFog(skyP, cam._CameraPos, worldPos, toWorld, viewDist);
+    color = lerp(color, fog.rgb, fog.a);
   }
 
   return float4(color, 1.0f);
