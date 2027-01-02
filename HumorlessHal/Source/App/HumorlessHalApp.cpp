@@ -1248,8 +1248,7 @@ void HumorlessHalApp::OnUpdate( RTRT::Framework::AppContext & ioContext, float i
     }
   }
 
-  const bool hordeLod = _EffectivePreset == Preset::Low || _EffectivePreset == Preset::Medium;
-  _EnemySys.UpdateVisualLod(_World, _Assets, viewerPos, _Config._DefaultFovDeg, hordeLod);
+  _EnemySys.UpdateVisualLod(_World, _Assets, viewerPos, _Config._DefaultFovDeg, _EffectivePreset);
   if ( playActive )
     _World.UpdateAnimationsLod(_LastDeltaTime, _Assets, viewerPos, _PrevViewProjValid ? &_PrevViewProj : nullptr);
   if ( const auto * inv = _World.GetComponent<HalWeaponInventoryComponent>(_PlayerEntity) )

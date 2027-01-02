@@ -22,6 +22,8 @@
 namespace Hal
 {
 
+enum class Preset;
+
 // ----------------------------------------------------------------------------
 // HalEnemySystem
 // Drives all 5 horde archetypes over RTRT::AI::SpatialHashGrid (zero-alloc
@@ -37,7 +39,7 @@ public:
   void PreloadAssets( const HalEnemyDatabase & iDb, RTRT::Assets::Registry & ioAssets );
 
   void UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ioAssets,
-                        const Vec3 & iViewerPos, float iHorizontalFovDeg, bool iEnabled );
+                        const Vec3 & iViewerPos, float iHorizontalFovDeg, Preset iPreset );
 
   RTRT::Core::EntityHandle SpawnEnemy( HalEnemyArchetype iArchetype,
                                        const Vec3 & iFeetPos,

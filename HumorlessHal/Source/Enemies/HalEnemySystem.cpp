@@ -1,4 +1,5 @@
 #include "Enemies/HalEnemySystem.h"
+#include "App/HalGraphics.h"
 #include "Core/HalWorld.h"
 
 #include <RTRT/Assets/GreyboxPrimitives.h>
@@ -126,10 +127,11 @@ void HalEnemySystem::SetVisualLevel( RTRT::World::EntityWorld & ioWorld,
 }
 
 void HalEnemySystem::UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::Assets::Registry & ioAssets,
-                                      const Vec3 & iViewerPos, float iHorizontalFovDeg, bool iEnabled )
+                                      const Vec3 & iViewerPos, float iHorizontalFovDeg, Preset iPreset )
 {
+  const bool enabled = iPreset == Preset::Low || iPreset == Preset::Medium;
   // Build once before the first scene upload, including prefab parts yet to spawn.
-  if ( iEnabled && !_PendingLodMeshes.empty() )
+  if ( enabled && !_PendingLodMeshes.empty() )
   {
     for ( const auto mesh : _PendingLodMeshes )
     {
@@ -158,22 +160,40 @@ void HalEnemySystem::UpdateVisualLod( RTRT::World::EntityWorld & ioWorld, RTRT::
       continue;
 
     uint8_t level = 0u;
-    if ( iEnabled )
+    const float distance = enabled ? glm::length(tr->_LocalPos - iViewerPos) : 0.0f;
+    if ( enabled )
     {
-      const float distance = glm::length(tr->_LocalPos - iViewerPos);
       const float size = focal * std::max(enemy._HalfHeight, enemy._Radius) / std::max(distance, 0.01f);
       if ( size < 0.28f * ( enemy._VisualLevel > 0u ? 1.1f : 0.9f ) )
         level = 1u;
       if ( size < 0.115f * ( enemy._VisualLevel > 1u ? 1.1f : 0.9f ) )
         level = 2u;
     }
-    if ( level == enemy._VisualLevel )
-      continue;
-    enemy._VisualLevel = level;
-    SetVisualLevel(ioWorld, entity, level);
-    if ( auto * animator = ioWorld.GetAnimator(enemy._AnimatorEntity) )
+    const bool meshChanged = level != enemy._VisualLevel;
+    if ( meshChanged )
     {
-      animator->_MinPoseEvalPeriod = static_cast<uint8_t>(1u << level);
+      enemy._VisualLevel = level;
+      SetVisualLevel(ioWorld, entity, level);
+    }
+
+    auto * animator = ioWorld.GetAnimator(enemy._AnimatorEntity);
+    if ( !animator )
+      continue;
+
+    uint8_t period = static_cast<uint8_t>(1u << level);
+    if ( iPreset == Preset::Medium )
+    {
+      // Small attackers can reach the far mesh at melee range. Restore motion
+      // independently and allow two meters of hysteresis when moving away.
+      const uint8_t previous = animator->_MinPoseEvalPeriod;
+      if ( distance <= ( previous == 1u ? 14.0f : 12.0f ) )
+        period = 1u;
+      else if ( distance <= ( previous <= 2u ? 26.0f : 24.0f ) && period > 2u )
+        period = 2u;
+    }
+    if ( meshChanged || period != animator->_MinPoseEvalPeriod )
+    {
+      animator->_MinPoseEvalPeriod = period;
       animator->_LastPoseEvalFrame = 0u;
     }
   }

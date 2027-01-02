@@ -548,13 +548,17 @@ The worst 1% of billboard and decal pass times fell by 42% and 17% respectively.
 
 #### M6.1b.8 G-buffer geometry and RT sun shadows
 
-**Enemy detail.** Low and Medium use the M6.1b.6 projected hitbox size and 10% hysteresis with earlier transitions. The following settings supersede the M6.1b.6 table. The simplifier targets a fraction of each eligible original mesh. The existing per-archetype exclusions protect small layered parts. Pose intervals remain tied to the selected level, so more enemies also receive staggered pose updates.
+**Enemy detail.** Low and Medium use the M6.1b.6 projected hitbox size and 10% hysteresis with earlier transitions. The following settings supersede the M6.1b.6 table. The simplifier targets a fraction of each eligible original mesh. The existing per-archetype exclusions protect small layered parts. Low uses the mesh-based pose intervals below. Medium also accounts for distance to the viewer.
 
-| Detail | Enter as apparent size shrinks | Leave as size grows | Triangle target | Minimum pose interval |
+| Detail | Enter as apparent size shrinks | Leave as size grows | Triangle target | Base pose interval |
 |---|---:|---:|---:|---:|
 | Near | Default | — | 100% | 1 frame |
 | Middle | Below 25.2% | At least 30.8% | 32% | 2 frames |
 | Far | Below 10.35% | At least 12.65% | 12% | 4 frames |
+
+**Medium close combat follow-up.** A small enemy can use the far mesh while still close enough to attack. Visible enemies approaching within 12 m now update their poses every frame, and those within 24 m update at least every other frame. On retreat the distance limits extend to 14 m and 26 m to avoid rapid switching. A cadence change requests a fresh pose even when the mesh stays the same. The engine still skips off-screen skinning. The original M6.1b.8 measurements below predate this change.
+
+A repeat of the Medium shipping benchmark with the new pose cadence held 200 enemies for 120.003 seconds on M4 at native 1080p with AA off. Across 11,718 intervals it averaged 97.65 FPS with 10.20 ms p50, 12.45 ms p95 and 13.61 ms p99. The two minute windows measured 13.11 and 13.92 ms p99. Mean GPU skinning rose from 0.37 to 0.64 ms. All 19 Hal unit tests passed, including frame-by-frame pose updates on a close Jackal using its far mesh.
 
 **Sun visibility.** Medium alone enables `_HalfResRtShadows`. At native 1080p the shadow shader evaluates 960×540 sample locations, up to 518,400 rays instead of 2,073,600 before early exits. It uses the upper-left receiver of each 2×2 block and writes its visibility to all valid pixels in the full-size mask. Both hardware RT and compute BVH use the same path. The G-buffer, lighting and output remain native. Low keeps cached raster sun shadows. High and Ultra retain original meshes and full-resolution RT shadows. Rebuild the offline shader pack with the executable because the reduced dispatch requires the updated shader.
 

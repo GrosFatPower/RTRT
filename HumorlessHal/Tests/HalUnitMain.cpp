@@ -937,13 +937,16 @@ bool TestEnemyVisualLod()
   if ( !Check(anim != nullptr, "Jackal has an animator") )
     return false;
   const Vec3 origin = world.GetTransform(root)->_LocalPos;
-  auto update = [&]( float iSize, bool iEnabled ) {
-    const Vec3 eye = origin + Vec3(0.0f, 0.0f, enemy->_HalfHeight / iSize);
-    system.UpdateVisualLod(world, assets, eye, 90.0f, iEnabled);
+  auto updateAt = [&]( float iDistance, Hal::Preset iPreset ) {
+    const Vec3 eye = origin + Vec3(0.0f, 0.0f, iDistance);
+    system.UpdateVisualLod(world, assets, eye, 90.0f, iPreset);
     world.UpdateAnimationsLod(1.0f / 60.0f, assets, eye, nullptr);
     world.UpdateTransformHierarchy();
     world.UpdateLodGroups(eye);
     world.UpdateSkinning(assets, false);
+  };
+  auto update = [&]( float iSize, bool iEnabled ) {
+    updateAt(enemy->_HalfHeight / iSize, iEnabled ? Hal::Preset::Low : Hal::Preset::Ultra);
   };
   update(0.05f, false);
   bool ok = Check(assets.MeshCount() == baseMeshCount && world.TryGetPool<RTRT::World::LodGroupComponent>()->Empty(),
@@ -988,6 +991,29 @@ bool TestEnemyVisualLod()
   ok &= Check(enemy->_VisualLevel == 1u, "Retain intermediate detail above the far entry threshold");
   update(0.10f, true);
   ok &= Check(enemy->_VisualLevel == 2u, "Enter far detail below 10.35 percent");
+
+  updateAt(10.0f, Hal::Preset::Medium);
+  ok &= Check(enemy->_VisualLevel == 2u && anim->_LastEvalPeriod == 1u, "Medium restores close motion on a far mesh");
+  for ( int i = 0; i < 4; ++i )
+  {
+    const auto previous = anim->_LastPoseEvalFrame;
+    updateAt(13.0f, Hal::Preset::Medium);
+    ok &= Check(anim->_LastPoseEvalFrame == previous + 1u, "Medium evaluates every close pose");
+  }
+  updateAt(15.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_LastEvalPeriod == 2u, "Medium staggers poses outside close range");
+  updateAt(25.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_MinPoseEvalPeriod == 2u, "Keep intermediate pose cadence when retreating");
+  updateAt(27.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_LastEvalPeriod == 4u, "Medium retains distant pose reuse");
+  updateAt(24.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_LastEvalPeriod == 2u, "Restore intermediate poses on approach");
+  updateAt(13.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_LastEvalPeriod == 2u, "Keep intermediate cadence inside the near band");
+  updateAt(12.0f, Hal::Preset::Medium);
+  ok &= Check(anim->_LastEvalPeriod == 1u, "Restore close poses on approach");
+  updateAt(12.0f, Hal::Preset::Low);
+  ok &= Check(anim->_LastEvalPeriod == 4u, "Low retains mesh-based pose cadence");
   update(0.05f, false);
   for ( const auto & group : groups->Data() )
     ok &= Check(group._ActiveLevel == 0u, "Quality preset restores the original mesh");
